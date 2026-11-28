@@ -64,16 +64,33 @@ object TrayQuickView {
         }
     }
 
-    /** 22px 圆点图标（X11 托盘惯例尺寸；主色取设计令牌 Accent，不内联色值）。 */
-    private fun trayImage(): BufferedImage {
+    /**
+     * 22px 托盘图标 = **应用图标本身**（资源 icon/canopy.png，构建时从 assets/icon/out 并入）。
+     * 原先这里自画一个「accent 圆 + 白点」——托盘自成一派，用户看到的就是「图标没生效」；
+     * 现在与窗口 / 任务栏 / 启动器同一张图（单一出处，判据见 TrayIconTest）。资源缺失时
+     * 退回圆点（防御路径，正常构建不会走到）。
+     */
+    internal fun trayImage(): BufferedImage = trayIconFrom(
+        TrayQuickView::class.java.getResourceAsStream("/icon/canopy.png")?.use { javax.imageio.ImageIO.read(it) },
+    )
+
+    /** 测试入口（TrayIconTest）：trayImage 的纯绘制路径（src = null 走防御圆点）。 */
+    internal fun testTrayIconFrom(src: BufferedImage?): BufferedImage = trayIconFrom(src)
+
+    internal fun trayIconFrom(src: BufferedImage?): BufferedImage {
         val img = BufferedImage(22, 22, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
         try {
             g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-            g.color = Color(Palette.Accent.toArgb())
-            g.fillOval(2, 2, 18, 18)
-            g.color = Color.WHITE
-            g.fillOval(9, 9, 4, 4)
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            if (src != null) {
+                g.drawImage(src, 0, 0, 22, 22, null)
+            } else {
+                g.color = Color(Palette.Accent.toArgb())
+                g.fillOval(2, 2, 18, 18)
+                g.color = Color.WHITE
+                g.fillOval(9, 9, 4, 4)
+            }
         } finally {
             g.dispose()
         }

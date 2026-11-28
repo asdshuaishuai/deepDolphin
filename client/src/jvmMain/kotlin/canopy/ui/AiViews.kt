@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -700,8 +702,18 @@ private fun AboutPane() {
         DocsNav.request.collect { kind -> kind?.let { docTab = it; DocsNav.request.value = null } }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        Text("Canopy", style = Type.section)
-        Text(L10n.t("cmp.about.versionLine"), style = Type.body.copy(color = Palette.TextSecondary))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painterResource("icon/canopy.png"),
+                contentDescription = null,
+                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(Radius.card)),
+            )
+            Spacer(Modifier.width(Space.md))
+            Column {
+                Text("Canopy", style = Type.section)
+                Text(L10n.t("cmp.about.versionLine"), style = Type.body.copy(color = Palette.TextSecondary))
+            }
+        }
         Spacer(Modifier.height(Space.sm))
         MarkdownText(L10n.t("cmp.about.criteriaNote"), style = Type.micro.copy(color = Palette.TextTertiary))
     }
