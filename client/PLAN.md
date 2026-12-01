@@ -1000,10 +1000,10 @@ librsvg 与 cairosvg 对滤镜支持不同，母版要在两台机器上渲染�
 2. **两个包**：用户定「只需要打包一个包含引擎的」——裸包在重打后删除，`package-device.sh` 只产出
    `canopy_0.1.0_amd64-with-engine.deb`（74M）。
 
-**没修、如实报告的**：设备上存在一个**系统级 `/opt/canopy`**（root 装的，2026-12-01 22:03；内含旧
-权限的 engine，非 root 不可用）。`install-user.sh` 的启动器规则是「系统级有 /opt/canopy 就优先走
-那份」——于是用户级装好后，`~/.local/bin/canopy` 启动的还是坏的那份。**删除系统级需要 sudo**
-（密码在用户手里，我不会用 sudo）；用户级安装本身完好（引擎自检过、图标一致）。给用户的命令：
-`sudo rm -rf /opt/canopy && sudo rm -f /usr/share/applications/canopy.desktop`（若有）——
-之后启动器自动走用户级那份（可用的、带引擎的）。
+**追修（同轮）：坏的系统级不再挡道**。系统级 `/opt/canopy`（root 装的）里的引擎 runtime 库是
+`root:root 750`，非 root 读不了——而 `install-user.sh` 的启动器「系统级优先」规则让
+`~/.local/bin/canopy` 每次启动都死在 `/opt/canopy` 上。启动器改为：系统级**且捆绑引擎能自检**
+（`cambium-engine version` 退出码 0）才优先；自检失败走用户级那份（刚解包、必然可用）。
+启动自检实测通过（LAUNCH OK，无残留实例）。删除系统级仍需 sudo（在用户手里）：
+`sudo rm -rf /opt/canopy`——不删也不影响，坏的会被自动绕开。
 

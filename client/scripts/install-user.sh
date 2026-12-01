@@ -92,7 +92,15 @@ rm -rf "$APP_DIR.old"
 cat > "$LAUNCHER" <<EOF
 #!/usr/bin/env bash
 $MARKER。系统级装了 deb（/opt/canopy）就用那份。
-if [ -x "$SYSTEM_LAUNCHER" ]; then exec "$SYSTEM_LAUNCHER" "\$@"; fi
+# 系统级 /opt/canopy 存在**且捆绑引擎能自检**才优先走它——历史上可能有一个坏的
+# （如引擎 runtime 库权限 750 root:root，非 root 读不了），直接 exec 它 = 每次启动都失败。
+# 自检失败就走本脚本装的用户级那份（一定是刚解包、可用的）。
+if [ -x "\$SYSTEM_LAUNCHER" ]; then
+  SYS_ENGINE="\$(dirname "\$(dirname "\$SYSTEM_LAUNCHER")")/engine/bin/cambium-engine"
+  if [ ! -x "\$SYS_ENGINE" ] || "\$SYS_ENGINE" version >/dev/null 2>&1; then
+    exec "\$SYSTEM_LAUNCHER" "\$@"
+  fi
+fi
 exec "$APP_DIR/bin/canopy" "\$@"
 EOF
 chmod 755 "$LAUNCHER"
