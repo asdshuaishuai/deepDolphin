@@ -988,3 +988,22 @@ librsvg 与 cairosvg 对滤镜支持不同，母版要在两台机器上渲染�
 若仍显示旧图属桌面缓存（图标文件已全部换新），重新登录或重启 dde-shell 刷新——本机当时用户在使用
 桌面，没有代做重启。
 
+## 安装包修复：只出一个带引擎的包 + runtime 库权限（2026-12-01）
+
+**用户口径**：「安装失败了啊，好像没法安装哦，还有，打包的时候只需要打包一个包含引擎的哦，先把现在
+安装的卸载了」。
+
+**根因（先量）**
+1. **runtime 库权限**：引擎的 `libcangjie-runtime.so` 在用户家目录里是 750（属主可读），原样打进
+   系统级 deb 后变成 `root:root 750`——非 root 用户读不了，`cambium-engine` 报
+   「cannot open shared object file」。修复：打包时对引擎目录 `chmod -R a+rX`（deb 实测 `r-xr-x`）。
+2. **两个包**：用户定「只需要打包一个包含引擎的」——裸包在重打后删除，`package-device.sh` 只产出
+   `canopy_0.1.0_amd64-with-engine.deb`（74M）。
+
+**没修、如实报告的**：设备上存在一个**系统级 `/opt/canopy`**（root 装的，2026-12-01 22:03；内含旧
+权限的 engine，非 root 不可用）。`install-user.sh` 的启动器规则是「系统级有 /opt/canopy 就优先走
+那份」——于是用户级装好后，`~/.local/bin/canopy` 启动的还是坏的那份。**删除系统级需要 sudo**
+（密码在用户手里，我不会用 sudo）；用户级安装本身完好（引擎自检过、图标一致）。给用户的命令：
+`sudo rm -rf /opt/canopy && sudo rm -f /usr/share/applications/canopy.desktop`（若有）——
+之后启动器自动走用户级那份（可用的、带引擎的）。
+

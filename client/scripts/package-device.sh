@@ -27,14 +27,20 @@ DEB=$(ls -t "$HERE"/build/compose/binaries/main/deb/canopy_*.deb | grep -v -- "-
 echo "  $DEB  $(du -h "$DEB" | cut -f1)"
 
 STAGE=$(mktemp -d)
+
 trap 'rm -rf "$STAGE"' EXIT
 # --raw-extract 保留 DEBIAN/ 控制目录：重打出来的包元数据（包名/版本/依赖/脚本）与原包一致
 dpkg-deb --raw-extract "$DEB" "$STAGE"
+# 引擎 runtime 的库在用户家目录里是 750（属主可读），打进系统级 deb 后变成 root:root 750 ——
+# 非 root 用户读不了，引擎报「cannot open shared object file」。deb 里的文件必须是全局可读/可执行。
 
 E="$STAGE/opt/canopy/engine"
 mkdir -p "$E/bin"
 cp "$ENG_BIN" "$E/cambium.bin"
 cp -r "$RUNTIME" "$E/runtime"
+# 引擎 runtime 的库在用户家目录里是 750（属主可读），打进系统级 deb 后变成 root:root 750 ——
+# 非 root 用户读不了，引擎报「cannot open shared object file」。deb 里的文件必须是全局可读/可执行。
+chmod -R a+rX "$E"
 cat > "$E/bin/cambium-engine" <<'LAUNCH'
 #!/usr/bin/env bash
 # Canopy 应用镜像捆绑的 Cambium 引擎（客户端「设置 → AI Agent 集成」会把它挂到 ~/.local/bin/cambium）。
@@ -45,6 +51,7 @@ chmod +x "$E/bin/cambium-engine"
 
 OUT="${DEB%.deb}-with-engine.deb"
 dpkg-deb --root-owner-group -b "$STAGE" "$OUT"
+rm -f "$DEB"   # 只出一个包：带引擎的才是发行物（2026-11-28 用户定）
 echo "✓ $OUT  $(du -h "$OUT" | cut -f1)"
 echo "  校验："; dpkg-deb -c "$OUT" | grep -E "engine/(bin/cambium-engine|cambium.bin|runtime/$|runtime/lib)" | head -5
 
