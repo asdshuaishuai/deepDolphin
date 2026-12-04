@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,17 +152,23 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 // ── 表单（单个：路径+名称；批量：根目录+深度）──
-                OutlinedTextField(
-                    colors = fluentTextFieldColors(),
-                    value = path,
-                    onValueChange = { path = it },
-                    placeholder = {
-                        Text(if (single) L10n.t("cmp.scan.pathLabel") else L10n.t("cmp.scan.rootLabel"), style = Type.micro)
-                    },
-                    singleLine = true,
-                    textStyle = Type.body,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        colors = fluentTextFieldColors(),
+                        value = path,
+                        onValueChange = { path = it },
+                        placeholder = {
+                            Text(if (single) L10n.t("cmp.scan.pathLabel") else L10n.t("cmp.scan.rootLabel"), style = Type.micro)
+                        },
+                        singleLine = true,
+                        textStyle = Type.body,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val scope = rememberCoroutineScope()
+                    FluentButton(text = L10n.t("cmp.scan.pickDirectory"), onClick = {
+                        scope.launch { pickDirectory(path)?.let { path = it } }
+                    })
+                }
                 if (single) {
                     OutlinedTextField(
                         colors = fluentTextFieldColors(),
