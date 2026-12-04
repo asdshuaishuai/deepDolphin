@@ -43,7 +43,25 @@ object EngineLocator {
         add("cambium")
         add("moongit")
         add("deepgit")
+        // ── 用户级已知位置（2026-12-04）：PATH 候选靠不住——桌面会话（dde-shell → 菜单启动的
+        // 客户端）的 PATH 没有 ~/.local/bin（实测 /usr/local/bin:/usr/bin:/bin:…），从菜单
+        // 启动就「检测不到引擎」。已知位置有四个，按优先级：
+        //   ① 应用镜像捆绑的引擎（APPDIR/engine，deb 装机即有——能力自包含的那份）；
+        //   ② 用户级安装（install-user.sh 装到 ~/.local/opt/canopy，含捆绑引擎与启动器）；
+        //   ③ 系统级安装的捆绑引擎（/opt/canopy/engine）；
+        //   ④ 用户家目录的引擎入口（install.sh 装，PATH 缺失时也能被找到）。
+        // 都过 resolve()（canExecute 校验），候选里没有的自动跳过；顺序在 PATH 之后——
+        // 显式指定的（环境变量 / 仓内构建 / PATH 命中）永远优先。
+        System.getenv("APPDIR")?.takeIf { it.isNotBlank() }?.let {
+            add(File(it, "engine/bin/cambium-engine").absolutePath)
+        }
+        File(System.getProperty("user.home"), ".local/opt/canopy/engine/bin/cambium-engine").absolutePath.let(::add)
+        "/opt/canopy/engine/bin/cambium-engine".let(::add)
+        File(System.getProperty("user.home"), ".local/bin/cambium").absolutePath.let(::add)
     }
+
+    /** 判据入口（EngineLocatorCandidatesTest）：resolve 是私有的，这里只开一个只读窥视。 */
+    fun forTestResolve(bin: String): String? = resolve(bin)?.absolutePath
 
     private fun resolve(bin: String): File? {
         if (bin.contains('/')) {

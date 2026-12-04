@@ -1007,3 +1007,32 @@ librsvg 与 cairosvg 对滤镜支持不同，母版要在两台机器上渲染�
 启动自检实测通过（LAUNCH OK，无残留实例）。删除系统级仍需 sudo（在用户手里）：
 `sudo rm -rf /opt/canopy`——不删也不影响，坏的会被自动绕开。
 
+## 「检测不到引擎」追修：桌面会话 PATH 没有 ~/.local/bin（2026-12-04）
+
+**用户口径**：重启后「能打开，但检测不到引擎」。
+
+**根因（先量）**：菜单启动的客户端继承桌面会话的 PATH——实测 dde-shell 的 PATH 是
+`/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games:…`，**没有 `~/.local/bin`**；
+而 `EngineLocator.candidates()` 的 Cambium 入口只有 PATH 上的 `cambium`。开发态的 shell 有
+`~/.local/bin`（.profile 加的），所以此前的探活测试全绿、真窗口从菜单启动才炸——环境差异被掩盖。
+
+**改法**：候选链追加**用户级已知位置**（恒在候选，resolve 时 canExecute 校验，缺席自动跳过）：
+① 应用镜像捆绑引擎（`$APPDIR/engine/bin/cambium-engine`，deb 装机即有）→ ② 用户级安装
+（`~/.local/opt/canopy/engine/bin/cambium-engine`）→ ③ 系统级（`/opt/canopy/engine/bin/cambium-engine`）
+→ ④ 家目录入口（`~/.local/bin/cambium`）。顺序在环境变量 / 仓内构建 / PATH 之后——显式指定永远优先。
+
+**判据**：`EngineLocatorCandidatesTest`（已知位置恒在、顺序固定、本机解析到用户级捆绑引擎）；
+门禁（禁缓存）`passed=312 skipped=1 failed=0`。
+
+**实证（桌面会话环境仿真）**：`env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=… java ProbeTest`
+（与修复后候选同序）→ `RESOLVED: ~/.local/opt/canopy/engine/bin/cambium-engine`、
+`version → Cambium Engine 0.3.0`。裸 PATH 启动装机版 `canopy --section`：进程起（STARTUP_MS=875）、
+日志零引擎错误。
+
+**附带两笔**
+- 门禁曾红在 `EngineMirrorDriftTest` 真机档：/tmp 清理把活体库 vtest / vtest2 删了（rc=1 是
+  「全部项目读取失败」，不是漂移）。重建两个测试仓库并重新注册后恢复；顺手抓到一个**真漂移**——
+  引擎随 status 发的 `staleBranches`（停滞分支名清单）镜像没接，已补
+  `Project.staleBranches: List<String>`（界面暂未用，先接住防静默吞键）。
+- /tmp 清理把辅助脚本（cmp-gate.sh 等）也带走了，已按原样重建。
+

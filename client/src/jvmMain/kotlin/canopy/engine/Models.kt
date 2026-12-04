@@ -91,6 +91,8 @@ data class Project(
     // ── 分支明细 ──
     val branches: List<Branch> = emptyList(),
     val repoBranchCount: Long? = null,
+    /** 停滞分支名清单（引擎 2026-12 起随 status 发；界面暂未用——先接住，防静默吞键）。 */
+    val staleBranches: List<String> = emptyList(),
     /** 合并建议。null = 当前就在默认分支，不是「没有」。 */
     val mergeHint: MergeHint? = null,
     // ── 日志 ──
