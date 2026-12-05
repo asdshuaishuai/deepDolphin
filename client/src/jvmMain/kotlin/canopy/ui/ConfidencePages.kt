@@ -57,8 +57,13 @@ import java.io.File
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -429,8 +434,13 @@ private fun CoverageDisclosure(r: ConfidenceReport) {
             .background(Palette.Well)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control)),
     ) {
+        // 披露行可点：悬停提亮、按下走按下面（原来是裸 clickable 的 Material 波纹）
+        val rowInteraction = remember { MutableInteractionSource() }
         Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = Space.sm, vertical = Space.sm),
+            Modifier.fillMaxWidth()
+                .subtleLayer(rowInteraction, radius = Radius.control)
+                .clickable(interactionSource = rowInteraction, indication = null) { expanded = !expanded }
+                .padding(horizontal = Space.sm, vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
@@ -446,7 +456,12 @@ private fun CoverageDisclosure(r: ConfidenceReport) {
             )
             IconBox(if (expanded) FluentIcon.ChevronDown else FluentIcon.ChevronRight, size = 12.dp, tint = Palette.TextSecondary)
         }
-        if (expanded) {
+        // 展开有过渡（高度 + 淡入），收起 75ms
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(enterTween()) + fadeIn(enterTween()),
+            exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
+        ) {
             // 引擎说什么就展示什么，一个字不改（全文可能很长：交给竖向滚动，不撑开页面）
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -492,23 +507,23 @@ private fun KindFilterRow(byKind: List<ConfKindCount>, selected: String?, onKind
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        if (selected) Palette.Accent.copy(alpha = 0.12f) else if (hovered) Palette.CardHover else Palette.Card,
-        tween(Motion.normal), label = "chipBg",
-    )
-    val stroke by animateColorAsState(
-        if (selected) Palette.Accent else if (hovered) Palette.StrokeHover else Palette.Stroke,
-        tween(Motion.normal), label = "chipStroke",
-    )
+    val selectedTint = Palette.Accent.copy(alpha = 0.12f)
+    val stroke = animateTone(if (selected) Palette.Accent else if (hovered) Palette.StrokeHover else Palette.Stroke)
     Text(
         label,
         style = Type.label,
         color = if (selected) Palette.AccentText else Palette.TextPrimary,
         maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(Radius.chip))
-            .background(bg)
-            .border(Material.borderWidth, stroke, RoundedCornerShape(Radius.chip))
+            // 未选中：卡片底、悬停提亮；选中：accent 染色层，悬停加深一档，按下同透明度朝黑压（选中态不丢）
+            .subtleLayer(
+                interaction,
+                radius = Radius.chip,
+                idle = if (selected) selectedTint else Palette.Card,
+                hover = if (selected) Palette.Accent.copy(alpha = 0.18f) else Palette.CardHover,
+                pressed = if (selected) tintPressed(selectedTint) else Palette.CardPressed,
+            )
+            .toneStroke(stroke, Material.borderWidth, Radius.chip)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     )
@@ -546,6 +561,8 @@ private fun DisclosureBox(text: String) {
 @Composable
 private fun FindingDisclosureRow(f: ConfFinding, projectPath: String, kindLabel: String) {
     var expanded by remember { mutableStateOf(false) }
+    // 披露行可点：悬停提亮、按下走按下面（原来是裸 clickable 的 Material 波纹）
+    val rowInteraction = remember { MutableInteractionSource() }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
             .background(Palette.Well).padding(Space.sm),
@@ -553,7 +570,9 @@ private fun FindingDisclosureRow(f: ConfFinding, projectPath: String, kindLabel:
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth()
+                .subtleLayer(rowInteraction, radius = Radius.control)
+                .clickable(interactionSource = rowInteraction, indication = null) { expanded = !expanded },
         ) {
             Text(
                 "w${f.weight}",
@@ -573,7 +592,12 @@ private fun FindingDisclosureRow(f: ConfFinding, projectPath: String, kindLabel:
             )
             IconBox(if (expanded) FluentIcon.ChevronDown else FluentIcon.ChevronRight, size = 12.dp, tint = Palette.TextTertiary)
         }
-        if (expanded) {
+        // 展开有过渡（高度 + 淡入），收起 75ms
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(enterTween()) + fadeIn(enterTween()),
+            exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
+        ) {
             Spacer(Modifier.height(Space.xs))
             // 证据为空就不出这一行（原来会留一行光秃秃的「证据：」）
             if (f.evidence.isNotBlank()) Text(L10n.t("cmp.conf.evidence", f.evidence), style = Type.body.copy(color = Palette.TextSecondary))
@@ -842,12 +866,20 @@ private fun VerdictPills(current: String, onVerdict: (String) -> Unit) {
             "ambiguous" to L10n.t("patch.v.unsure"),
         ).forEach { (v, label) ->
             val selected = current == v
+            val pillInteraction = remember { MutableInteractionSource() }
             Text(
                 label, style = Type.micro,
                 color = if (selected) Palette.OnAccent else Palette.TextSecondary,
-                modifier = Modifier.clip(RoundedCornerShape(Radius.control))
-                    .background(if (selected) Palette.Accent else Palette.Card)
-                    .clickable { onVerdict(v) }
+                modifier = Modifier
+                    // 选中的按下还是 accent、只是压暗（守住 OnAccent 字上的对比度）
+                    .subtleLayer(
+                        pillInteraction,
+                        radius = Radius.control,
+                        idle = if (selected) Palette.Accent else Palette.Card,
+                        hover = if (selected) Palette.AccentHover else Palette.CardHover,
+                        pressed = if (selected) pressedOf(Palette.Accent, Palette.OnAccent) else Palette.CardPressed,
+                    )
+                    .clickable(interactionSource = pillInteraction, indication = null) { onVerdict(v) }
                     .padding(horizontal = Space.sm, vertical = Space.xs),
             )
         }
@@ -875,6 +907,8 @@ private fun LowConfidenceSection(entities: List<PatchEntity>, diffText: String) 
 @Composable
 private fun PatchEntityRow(e: PatchEntity, diffText: String) {
     var expanded by remember { mutableStateOf(false) }
+    // 披露行可点：悬停提亮、按下走按下面（原来是裸 clickable 的 Material 波纹）
+    val rowInteraction = remember { MutableInteractionSource() }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
             .background(Palette.Well).padding(Space.sm),
@@ -882,7 +916,9 @@ private fun PatchEntityRow(e: PatchEntity, diffText: String) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth()
+                .subtleLayer(rowInteraction, radius = Radius.control)
+                .clickable(interactionSource = rowInteraction, indication = null) { expanded = !expanded },
         ) {
             Text(
                 "${(e.confidence * 100).toInt()}%",
@@ -899,7 +935,12 @@ private fun PatchEntityRow(e: PatchEntity, diffText: String) {
             )
             IconBox(if (expanded) FluentIcon.ChevronDown else FluentIcon.ChevronRight, size = 12.dp, tint = Palette.TextTertiary)
         }
-        if (expanded) {
+        // 展开有过渡（高度 + 淡入），收起 75ms
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(enterTween()) + fadeIn(enterTween()),
+            exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
+        ) {
             Spacer(Modifier.height(Space.xs))
             val hunk = extractDiffHunk(diffText, e.file, e.line)
             if (hunk != null) {

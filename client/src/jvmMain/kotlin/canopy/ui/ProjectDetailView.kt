@@ -146,9 +146,10 @@ fun ProjectDetailView(model: AppModel) {
             }
         }
     }
-    // 提交单（mac .sheet(commitSheetProject) 对位：页头「提交」按钮是唯一入口）
+    // 提交单（mac .sheet(commitSheetProject) 对位：页头「提交」按钮是唯一入口）。
+    // 常驻组合、按业务状态开合：关闭后窗口还要播 150ms 退场，留住最后的项目名给退场那几帧
     val commitSheet by model.commitSheet.collectAsState()
-    commitSheet?.let { CommitSheet(model, it) }
+    CommitSheet(model, retainLast(commitSheet) ?: name.orEmpty(), present = commitSheet != null)
 }
 
 @Composable

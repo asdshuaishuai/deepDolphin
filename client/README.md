@@ -6,9 +6,9 @@
 > 引擎访问唯一通路：`cambium <命令> --json` CLI 子进程，**没有 HTTP、没有 FFI**。
 > 分批执行手册（计划/红线/判据纪律）见 [PLAN.md](PLAN.md)。
 
-## 状态（2026-11-27）
+## 状态（2026-12-05）
 
-- 判据门禁绿：`scripts/build.sh --test` → **312 判据 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **342 判据 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 本机引擎是 **Cambium**（0.3.0 的开发构建，取自引擎仓库 `feat/sylva-brand`）：启动器 `~/.local/bin/cambium`，
@@ -31,6 +31,11 @@
   ⚠️ 旧包 `deepdolphin` 不会自动卸载：装新包后请 `sudo apt remove deepdolphin`（或等价的包管理器操作）。
   （本机从没装过 deb——`dpkg` 里没有 `canopy` 也没有 `deepdolphin`；本机的客户端是免 root 的用户级安装，
   见「构建与运行 · 免 root 安装」。）
+- **交互与动效批（2026-12-05）**：Fluent 层反馈（静置 / 悬停 / 按下，动画值只在绘制期读）、页面 / 弹层 /
+  折叠区的进出场过渡、确认框升级为窗口级模态（整窗遮罩 + Esc + 红键持焦）、水波纹全局关、骨架画刷与
+  时间解析两笔性能。按下色出处、时长曲线、预乘插值等收口在 `ui/Interactions.kt`；逐皮肤按下色保 4.5
+  由 `MotionTest` 钉，像素级由 `InteractionUiTest` 量。真窗口逐帧数据与「Crossfade 不同版面互 fade 会叠印
+  且冻结」的回归经过见 PLAN.md 本批一节。
 - 图谱两页的**嵌入尺寸融合**（2026-11-26）：产物按拿到的视口排布（引擎侧：架构图泳道折行、热力图按区域选列），
   外壳这边把回执挪进页头、底部不再压条、把控件高 / 圆角令牌递给产物、窗口最小 960×640。详见 PLAN.md。
   客户端退回没有尺寸令牌的写法也不坏——产物那边每个变量都有回退值。
@@ -41,7 +46,7 @@
   7 / 6 / 5）；主文字的极性看主题色——浅色主题纯黑、深色主题纯白，容器上的前景只有纯黑 / 纯白两种，`SkinTest` 逐套守卫；另有只手动触发的离屏体检——`CANOPY_SKIN_AUDIT=<目录> gradle jvmTest
   --rerun-tasks --tests '*SkinContrastAudit*'`（需要显示器；再加 `CANOPY_SKIN_AUDIT_HOVER=1`、
   `CANOPY_SKIN_AUDIT_PRESSED=1` 会把每个可点节点的悬停 / 按下态也量一遍）——按语义树量每段文字的实际像素
-  对比度：14 套 0 冲突，悬停 / 按下与提示条也是 0 冲突。
+  对比度：14 套 0 冲突；悬停 / 按下遍仅 aero 项目页悬停态红 / 绿字 2 处（基线同值，玻璃悬停底的存量边界）。
   **仓库与本地目录不改名**（2026-11-27 定）：两个仓库都开着 GitHub Pages，改名后 Pages 地址不跳转；
   `~/.deepgit` 也不动（用户定）。
   **基线**（2026-11-27）：`next/cmp` 包含本仓全部开发分支（`main`、`dev`、`next/bui`、`docs/agents-md-bootstrap`、
@@ -208,6 +213,12 @@ src/jvmTest/kotlin/
   engine/ContractTest.kt        fixtures 契约回归（真实引擎输出，缺必知键=契约过旧）
   ui/ConfidencePagesTest.kt     置信度/补丁体检判据（17 条：含覆盖面摘要、按类别筛）
   ui/TypeScaleTest.kt           字号档判据（2 条：最小字号 ≥ 12sp、display 档等宽数字）
+  ui/MotionTest.kt              动效令牌与层反馈判据（17 条：时长曲线、预乘插值不经过半透明黑、按下色逐皮肤保 4.5、
+                                页签区间、骨架带、解析缓存、确认框只执行一次、图谱页不参与过渡、水波纹两道守卫、
+                                动画层上不许再叠静态底色）
+  ui/InteractionUiTest.kt       交互反馈离屏像素判据（12 条：层反馈逐态量、退场播完才撤、中途反悔接着淡回、
+                                预乘淡入逐帧不发暗、侧栏层悬停/按下色、动画值只在绘制期读、选中胶囊反馈、
+                                下划线滑动、进入过渡首帧）
   ui/GraphParseTest.kt          render 回执/路径提取/页头紧凑阈值/泳道标签对比度（按皮肤逐条量）判据（26 条）
   ui/IconAssetTest.kt           窗口图标判据：资源与 assets/icon/out 同一份字节、「森林谱系」几何配色、无第二份拷贝（3 条）
   ui/GraphHeaderLayoutTest.kt   图谱页头离屏布局判据（3 条：窄内容区标题单行、副标题让位、无回执时按钮仍在）

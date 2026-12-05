@@ -247,6 +247,27 @@ class AppModel(private val engineBin: String) {
         }
     }
 
+    // ── 确认框（破坏动作的唯一红门；窗口级模态）──
+    //
+    // 【为什么挂在 model 上】原来确认框是里程碑页里的页面级状态：遮罩只盖得住内容区，侧栏、工作条、
+    // 菜单条照样能点——「确认删除」开着的时候还能顺手点一次「深更新」。挂在 model 上由 App 根渲染
+    // （ui/ConfirmDialog.kt 的 ConfirmHost）：遮罩盖整窗，弹窗是模态窗口（Esc 关、关后焦点回原处）。
+    // 请求带自己的回调，回答只走 resolveConfirm：确认 = 先清请求再执行回调
+    // （回调里若再弹新的确认，不会被这一下误清）。
+    private val _confirm = MutableStateFlow<ConfirmRequest?>(null)
+    val confirm: StateFlow<ConfirmRequest?> = _confirm.asStateFlow()
+
+    fun askConfirm(request: ConfirmRequest) {
+        _confirm.value = request
+    }
+
+    /** 回答当前的请求：[answer] 为 true 才执行它的 onConfirm；没有待答的请求 = 什么都不做。 */
+    fun resolveConfirm(answer: Boolean) {
+        val r = _confirm.value ?: return
+        _confirm.value = null
+        if (answer) r.onConfirm()
+    }
+
     /** 关掉页面顶部的反馈条（写操作结果 / 错误）。 */
     fun dismissFeedback() {
         _lastResult.value = null

@@ -21,17 +21,25 @@
 
 package canopy.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,6 +99,7 @@ fun quickViewMoreLine(total: Int): String? =
 @Composable
 fun QuickViewDialog(
     model: AppModel?,
+    present: Boolean,
     onOpenPanel: () -> Unit,
     onQuit: () -> Unit,
     onDismiss: () -> Unit,
@@ -99,8 +108,8 @@ fun QuickViewDialog(
     if (model == null) {
         // missing-engine 态（mac BarView.swift:96-111 对位）：说明 + 重检测；
         // 摘要行如实说引擎缺席（不挂「还没有项目」——那是另一句事实）
-        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            QuickViewShell {
+        SheetPresence(present = present, onDismissRequest = onDismiss) { motion ->
+            QuickViewShell(motion) {
                 Text("⚠ " + L10n.t("bar.noEngine"), style = Type.section, modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm))
                 Text(
                     L10n.t("cmp.quick.noEngineHint"),
@@ -126,11 +135,8 @@ fun QuickViewDialog(
     val projects = status?.projects.orEmpty()
     val summary = status?.let { TrayQuickView.summaryLine(it.projects.size, it.summary.dirtyProjects) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        QuickViewShell {
+    SheetPresence(present = present, onDismissRequest = onDismiss) { motion ->
+        QuickViewShell(motion) {
             // ── 头部：标题 + 摘要行 + 刷新（mac header 对位）──
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -142,9 +148,16 @@ fun QuickViewDialog(
                     Text(it, style = Type.label, color = Palette.TextSecondary, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                if (refreshing) {
-                    CircularProgressIndicator(Modifier.size(12.dp), color = Palette.AccentText, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(Space.xs))
+                // 刷新中的转圈横向展开 / 收起，不把标题挤一下
+                AnimatedVisibility(
+                    visible = refreshing,
+                    enter = fadeIn(enterTween()) + expandHorizontally(enterTween(), expandFrom = Alignment.Start),
+                    exit = fadeOut(exitTween()) + shrinkHorizontally(exitTween(), shrinkTowards = Alignment.Start),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(12.dp), color = Palette.AccentText, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(Space.xs))
+                    }
                 }
                 IconButton(FluentIcon.ArrowSync, onClick = { model.refreshAll() })
             }
@@ -186,13 +199,14 @@ fun QuickViewDialog(
                         }
                     }
                     quickViewMoreLine(projects.size)?.let {
+                        val moreInteraction = remember { MutableInteractionSource() }
                         Text(
                             it,
                             style = Type.label,
                             color = Palette.TextSecondary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(Radius.control))
-                                .clickable {
+                                .subtleLayer(moreInteraction, radius = Radius.control)
+                                .clickable(interactionSource = moreInteraction, indication = null) {
                                     model.goRoute(AppModel.Route.DASHBOARD)
                                     onOpenPanel()
                                     onDismiss()
@@ -218,17 +232,13 @@ fun QuickViewDialog(
     }
 }
 
-/** 380px 外壳（mac BarView .frame(width: 380) 对位）。 */
+/** 380px 外壳（mac BarView .frame(width: 380) 对位）：弹层表面 + 进出场动效（[motion] 由 SheetPresence 给）。 */
 @Composable
-private fun QuickViewShell(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier
-            .width(380.dp)
-            .skinShadow(Radius.card).clip(RoundedCornerShape(Radius.card))
-.shadow(12.dp, RoundedCornerShape(Radius.card))
-            .background(Palette.Popover)
-            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
-            .padding(vertical = Space.sm),
+private fun QuickViewShell(motion: State<Float>, content: @Composable ColumnScope.() -> Unit) {
+    SheetSurface(
+        Modifier.width(380.dp).skinShadow(Radius.card),
+        motion,
+        contentPadding = PaddingValues(vertical = Space.sm),
         content = content,
     )
 }
@@ -253,12 +263,14 @@ private fun QuickViewFooter(onOpenPanel: () -> Unit, onQuit: () -> Unit) {
 /** 单项目行：状态点 + 名 + 未提交徽标 / 副行（错误红 / 状态词+最后提交）。 */
 @Composable
 private fun QuickRow(p: Project, onClick: () -> Unit) {
+    // 悬停提亮、按下走按下面（原来是裸 clickable：没有悬停，按下是一圈 Material 波纹）
+    val interaction = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.control))
-            .clickable(enabled = p.isReadable, onClick = onClick)
+            .subtleLayer(interaction, radius = Radius.control, enabled = p.isReadable)
+            .clickable(interactionSource = interaction, indication = null, enabled = p.isReadable, onClick = onClick)
             .padding(horizontal = Space.md, vertical = 5.dp),
     ) {
         Box(Modifier.size(8.dp).background(quickRowTint(livenessOf(p)), CircleShape))

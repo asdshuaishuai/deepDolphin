@@ -237,10 +237,19 @@ class SkinContrastAudit {
                 return
             }
             for (r in 1 until n) {
+                // 提示条会在「数完根数」与「取浮层位图」之间自己关掉（玻璃拟态仪表盘实测：悬停筛选行的
+                // 帮助控件稳定踩中）——重数一遍，浮层不在了就当单根处理，不让体检死在竞态上
+                val count = roots.fetchSemanticsNodes().size
+                if (count <= r) {
+                    consider(snapshot(), label)
+                    return
+                }
                 val popup = onAllNodes(ANY_TEXT, useUnmergedTree = true).fetchSemanticsNodes().filter { it.id > maxRestId }
                 if (popup.isEmpty()) continue
+                // 取位图前浮层仍可能关闭：失败就跳过这一态（少量一个状态好过整遍报废）
+                val bitmap = runCatching { roots[r].captureToImage() }.getOrNull() ?: continue
                 val frame = Frame(
-                    roots[r].captureToImage(),
+                    bitmap,
                     popup.map { TextSpot(it.config.getOrNull(SemanticsProperties.Text)!!.joinToString(" ") { t -> t.text }.trim(), it.boundsInRoot, it.size.height) },
                 )
                 measure(frame, frame.spots, "$label·浮层").forEach { record(frame, it) }

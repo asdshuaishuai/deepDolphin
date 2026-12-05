@@ -5,10 +5,20 @@
 
 package canopy
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -22,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.Modifier
@@ -29,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import java.awt.Dimension
@@ -41,17 +53,31 @@ import androidx.compose.ui.window.ApplicationScope
 import canopy.engine.EngineLocator
 import canopy.engine.EngineProbe
 import canopy.sysint.TrayQuickView
+import canopy.ui.ConfirmHost
+import canopy.ui.GraphKind
+import canopy.ui.GraphNoProject
+import canopy.ui.GraphPage
+import canopy.ui.NavTrace
+import canopy.ui.NoRippleIndication
+import canopy.ui.animateLayerColor
+import canopy.ui.pageTransitionIsAnimated
+import canopy.ui.ScanSheet
+import canopy.ui.PageRise
+import canopy.ui.SheetScrim
 import canopy.ui.SkinBackdrop
 import canopy.ui.Skins
+import canopy.ui.enterTween
+import canopy.ui.exitTween
+import canopy.ui.retainLast
+import canopy.ui.subtleLayer
+import canopy.ui.tintPressed
 import canopy.ui.AgentBulkResultSheet
 import canopy.ui.AgentSheet
 import canopy.ui.AppMenuBar
 import canopy.ui.AppModel
 import canopy.ui.AppModel.Route
-import canopy.ui.ArchPage
 import canopy.ui.BoardPage
 import canopy.ui.BulkUpdateConfirmDialog
-import canopy.ui.CodeGraphPage
 import canopy.ui.ConfidencePage
 import canopy.ui.DashboardPage
 import canopy.ui.fluentColorScheme
@@ -196,21 +222,28 @@ fun App(
                 }
             }
         }
+        // 模态遮罩与确认框盖在**整窗**之上（菜单条 + 侧栏 + 内容区）：见 ui/ConfirmDialog.kt。
+        // 挂在 App 根而不是页面里——页面级遮罩只盖得住内容区，侧栏和工作条照样能点。
+        model?.let { m ->
+            SheetScrim(m)
+            ConfirmHost(m)
+        }
     }
 
-    // 托盘速览窗（mac BarView 完整形态）：引擎缺席时也开得出（missing-engine 三态在窗内）
-    if (quickViewOpen) {
-        QuickViewDialog(
-            model = model,
-            onOpenPanel = { java.awt.Window.getWindows().filter { it.isVisible }.forEach { it.toFront() } },
-            onQuit = { onQuit?.invoke() },
-            onDismiss = { QuickViewTrigger.open.value = false },
-            onRedetect = {
-                QuickViewTrigger.open.value = false
-                reprobe()
-            },
-        )
-    }
+    // 托盘速览窗（mac BarView 完整形态）：引擎缺席时也开得出（missing-engine 三态在窗内）。
+    // 常驻组合、由 present 开合：退场动画播完才撤窗口，要有人在那 150ms 里留着它
+    // （原来 if (quickViewOpen) 一撤状态窗口就没，没有退场）。
+    QuickViewDialog(
+        model = model,
+        present = quickViewOpen,
+        onOpenPanel = { java.awt.Window.getWindows().filter { it.isVisible }.forEach { it.toFront() } },
+        onQuit = { onQuit?.invoke() },
+        onDismiss = { QuickViewTrigger.open.value = false },
+        onRedetect = {
+            QuickViewTrigger.open.value = false
+            reprobe()
+        },
+    )
 }
 
 /** 关闭钩子的宽限时间：到点进程还在就硬退（见 [armExitWatchdog]）。 */
@@ -286,12 +319,18 @@ fun main(vararg args: String) {
             typography = FluentTypography,
             shapes = FluentShapes,
         ) {
-            App(
-                initialSection = link.section,
-                initialProject = link.project,
-                onTraySummary = tray?.let { t -> { line: String -> t.updateSummary(line) } },
-                onQuit = { exitApp() },
-            )
+            // Material 的水波纹全局关掉：Fluent 的按压反馈是「层」（底色提亮 / 按下面），不扩散波纹。
+            // 原先只有显式写了 indication = null 的调用点没有波纹，裸 clickable {} 的十几处
+            // （导航项、仓库行、chip、确认键…）按下会冒出一圈 Material 波纹——同一屏两套按压语言。
+            // 关掉之后这些调用点统一挂 Interactions.kt 的层反馈。
+            CompositionLocalProvider(LocalIndication provides NoRippleIndication) {
+                App(
+                    initialSection = link.section,
+                    initialProject = link.project,
+                    onTraySummary = tray?.let { t -> { line: String -> t.updateSummary(line) } },
+                    onQuit = { exitApp() },
+                )
+            }
         }
     }
     }
@@ -371,12 +410,9 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
                 )
                 if (projectQuery.isNotEmpty()) {
                     Spacer(Modifier.width(Space.xs))
-                    IconBox(
-                        FluentIcon.Dismiss,
-                        size = 12.dp,
-                        tint = Palette.TextSecondary,
-                        modifier = Modifier.clickable { projectQuery = "" }.padding(4.dp),
-                    )
+                    // 清除钮走 IconButton：32dp 点击区 + 悬停 / 按下 / 焦点环。
+                    // 原先是 12dp 字形 + 4dp 内边距 = 20dp 的裸 clickable，点不准、悬停没反应、按下是波纹
+                    IconButton(FluentIcon.Dismiss, onClick = { projectQuery = "" })
                 }
             }
             Spacer(Modifier.height(Space.sm))
@@ -467,42 +503,110 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
                 // ⚠️ 只在**有项目**时出现——没项目时范围选择器没有第二个选项，
                 // 它就是一根装饰条（mac 原话）。范围选择器 + 双轨链都在这条上。
                 // 设置页不挂工作条（mac 设置是独立窗口，上面没有范围选择器与更新按钮）。
-                if (projects.isNotEmpty() && route != Route.SETTINGS) WorkBar(model)
+                // 进出有过渡（高度 + 淡入淡出）：原来进设置页时工作条「啪」地消失、页面整体上跳 45dp
+                AnimatedVisibility(
+                    visible = projects.isNotEmpty() && route != Route.SETTINGS,
+                    enter = expandVertically(enterTween(), expandFrom = Alignment.Top) + fadeIn(enterTween()),
+                    exit = shrinkVertically(exitTween(), shrinkTowards = Alignment.Top) + fadeOut(exitTween()),
+                ) { WorkBar(model) }
                 // 全局反馈条（mac PanelView 的 lastError / 写操作结果）：在看板、里程碑、置信度、
                 // 体检、设置页点「停止更新」或里程碑增删，原来没有任何可见反馈。
                 // 项目详情页有自己的结果行（带就地「AI 解读」），不重复显示；
                 // 图谱两页没有自己的结果行，渲染失败/置信度快照跳过都在这条上说。
                 if (route != Route.PROJECT) FeedbackStrip(model)
-                Box(Modifier.weight(1f)) {
-                    when (route) {
-                        Route.DASHBOARD -> DashboardPage(model)
-                        Route.BOARD -> BoardPage(model)
-                        Route.MILESTONES -> MilestonesPage(model)
-                        Route.CONFIDENCE -> ConfidencePage(model)
-                        Route.PATCHCHECK -> PatchCheckPage(model)
-                        Route.PROJECT -> ProjectDetailView(model)
-                        // 图谱两页跟着仓库走（用户定稿：不弹窗、专门一页、入口在仓库里）
-                        Route.GRAPH -> CodeGraphPage(model)
-                        Route.ARCH -> ArchPage(model)
-                        Route.SETTINGS -> SettingsPage(model)
-                    }
-                }
+                Box(Modifier.weight(1f)) { PageStage(model, route, selected) }
             }
         }
         }
     }
     // agent sheet（对位 mac .sheet(showAgent)：作用域跟随侧栏选中）
     val agentOpen by model.agentOpen.collectAsState()
-    if (agentOpen) AgentSheet(model)
+    AgentSheet(model, present = agentOpen)
 
-    // 扫描单（对位 mac .sheet(showScan)，PanelView.swift:92-94）：仪表盘 hero「添加/扫描」打开
-    val scanSheet by model.scanSheet.collectAsState()
-    scanSheet?.let { canopy.ui.ScanSheet(model, initialSingle = it) }
+    // 扫描单（对位 mac .sheet(showScan)，PanelView.swift:92-94）：侧栏底部「添加 / 扫描」打开
+    val scanSingle by model.scanSheet.collectAsState()
+    // 关闭时业务值先清空、窗口还在播退场：留住最后一次的模式给退场那几帧
+    val scanShownSingle = retainLast(scanSingle) ?: false
+    ScanSheet(model, initialSingle = scanShownSingle, present = scanSingle != null)
 
     // 全量更新两框（对位 mac CambiumApp.swift:327-356：告知式确认框 + 全量结果面板
-    // 都挂在主面板上——双轨按钮「· 全部」是唯一发起入口）
-    if (model.pendingBulk.collectAsState().value != null) BulkUpdateConfirmDialog(model)
-    if (model.bulkReport.collectAsState().value != null) AgentBulkResultSheet(model)
+    // 都挂在主面板上——双轨按钮「· 全部」是唯一发起入口）。
+    // 三个弹层都常驻组合、各自按业务状态开合（SheetPresence 负责退场播完才撤窗口）
+    BulkUpdateConfirmDialog(model)
+    AgentBulkResultSheet(model)
+}
+
+// ── 主区页面舞台 ──
+
+private fun AppModel.Route.graphKind(): GraphKind? = when (this) {
+    AppModel.Route.GRAPH -> GraphKind.INDEX
+    AppModel.Route.ARCH -> GraphKind.ARCH
+    else -> null
+}
+
+/**
+ * 主区页面舞台（两层）：
+ *
+ * ① **图谱两页**——跟着仓库走的独立页面（用户定稿：不弹窗、专门一页）。进出都是**瞬时**的，不参与过渡。
+ *
+ * ② **其余页面**——AnimatedContent：新页淡入上浮（150ms 减速）、旧页同时快退（75ms 加速），
+ *   任何一帧内容区都不是空的。原来是 when(route) 硬切。
+ *
+ * 【图谱页为什么是硬切、也不能「常驻」在别的页面底下】2026-12-05 真窗口录帧量到的（数据见 PLAN.md）：
+ * 这一版 WebView 库 + Skiko 在 Linux 上是**重型**互操作——WebView 是一个真实的 X 子窗口
+ * （sun-awt-X11-XCanvasPeer），画布上给它留的是一个深色的「洞」：
+ *   · Compose 里的任何内容（别的页面、遮罩、淡入淡出）都盖不住它：回到别的页面后它照样压在最上面；
+ *   · 给它那一层挂透明度、或改它的几何（裁剪 / 报 0×0 / 重新显示）：进出各闪 1–2 帧垃圾画面或深色空白。
+ * 所以藏不住、留不得：进页即建浏览器，离页即销（与改造前相同）。「常驻槽 + 淡出泊车」「常驻槽 + 幕布」
+ * 两种做法都实测过、都不成立，已撤销；重进的耗时靠 NavTrace 打点（CANOPY_NAV_TRACE=1）如实量。
+ */
+@Composable
+private fun PageStage(model: AppModel, route: AppModel.Route, selected: String?) {
+    val density = LocalDensity.current
+    val graphKind = route.graphKind()
+
+    LaunchedEffect(route, selected) { NavTrace.start("route=$route project=$selected") }
+
+    // ① 图谱两页：瞬时进出
+    if (graphKind != null) {
+        // 路由守卫没给出仓库（一个项目都没有）：如实说，不画没有主体的图
+        if (selected.isNullOrBlank()) GraphNoProject() else GraphPage(model, graphKind, selected)
+    }
+
+    // ② 其余页面
+    AnimatedContent(
+        targetState = if (graphKind != null) null else route,
+        transitionSpec = {
+            val rise = with(density) { PageRise.roundToPx() }
+            if (!pageTransitionIsAnimated(initialState, targetState)) {
+                // 进图谱页：这一页直接让位（图谱页是瞬时进来的，旧页不淡出——淡出的那几帧会压在 WebView 上）
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else if (initialState == null) {
+                // 出图谱页：WebView 已经销毁，新页照常淡入上浮
+                (fadeIn(enterTween()) + slideInVertically(enterTween()) { rise }) togetherWith fadeOut(snap())
+            } else {
+                (fadeIn(enterTween()) + slideInVertically(enterTween()) { rise }) togetherWith fadeOut(exitTween())
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "page",
+    ) { key ->
+        LaunchedEffect(key) {
+            withFrameNanos { }
+            NavTrace.mark("page-first-frame key=$key")
+        }
+        when (key) {
+            Route.DASHBOARD -> DashboardPage(model)
+            Route.BOARD -> BoardPage(model)
+            Route.MILESTONES -> MilestonesPage(model)
+            Route.CONFIDENCE -> ConfidencePage(model)
+            Route.PATCHCHECK -> PatchCheckPage(model)
+            Route.PROJECT -> ProjectDetailView(model)
+            Route.SETTINGS -> SettingsPage(model)
+            // 图谱两页在舞台的第一层（瞬时进出；用户定稿：不弹窗、专门一页、入口在仓库里）
+            else -> {}
+        }
+    }
 }
 
 /** 分组小标题（mac List Section header 对位：大写微字号 + tertiary 色）。 */
@@ -519,25 +623,37 @@ fun NavGroupLabel(label: String) {
 @Composable
 fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentIcon? = null, onClick: () -> Unit) {
     // Fluent NavigationView 形态：选中 = 左 accent pill 指示条 + accent 10% 分层底（150ms 渐变），
-    // 文字保持 primary（Fluent 选中不改文字色为白）
-    val bg by animateColorAsState(
-        if (selected) Palette.Accent.copy(alpha = 0.10f) else Color.Transparent,
-        animationSpec = tween(Motion.normal), label = "navBg",
+    // 文字保持 primary（Fluent 选中不改文字色为白）。悬停提亮、按下走按下面（层反馈见 Interactions.kt）——
+    // 原来只有「选中」有动画，鼠标扫过整列导航没有任何反应，按下是一圈 Material 波纹。
+    val interaction = remember { MutableInteractionSource() }
+    val idle = if (selected) Palette.Accent.copy(alpha = 0.10f) else Color.Transparent
+    val layer = Modifier.subtleLayer(
+        interaction,
+        radius = Radius.control,
+        idle = idle,
+        hover = if (selected) Palette.Accent.copy(alpha = 0.15f) else Palette.CardHover,
+        pressed = if (selected) tintPressed(idle) else Palette.CardPressed,
+        // 静置透明的导航项落在侧栏上：悬停 / 按下相对侧栏底色算（直接用 CardHover 只差 3 个灰阶，真窗口实测）
+        backdrop = Palette.Sidebar,
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.control))
-            .background(bg)
-            .clickable { onClick() }
+            .then(layer)
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        // Fluent 选中 pill 指示条（3dp 宽 16dp 高圆条，accent）
+        // Fluent 选中 pill 指示条（3dp 宽 16dp 高圆条，accent）：选中时 75ms 到位、取消时 150ms 退
+        // 与透明之间的颜色动画走预乘插值（Interactions.kt 的 animateLayerColor）：非预乘的话它会先闪一下黑
+        val pill by animateLayerColor(
+            if (selected) Palette.AccentText else Color.Transparent,
+            if (selected) Motion.fast else Motion.normal,
+            label = "navPill",
+        )
         Box(
             Modifier.width(3.dp).height(16.dp)
-                .background(if (selected) Palette.AccentText else Color.Transparent,
-                    androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                .drawBehind { drawRoundRect(pill, cornerRadius = CornerRadius(2.dp.toPx())) }
         )
         Spacer(Modifier.width(10.dp))
         // 图标（Fluent NavigationView：选中项图标转 accent，未选中跟随次级文字）
@@ -559,55 +675,74 @@ fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentI
     }
 }
 
-/** 页面顶部的反馈条：写操作结果一行 / 最近的读取错误；可关。 */
+/**
+ * 页面顶部的反馈条：写操作结果一行 / 最近的读取错误；可关。
+ * 出现 / 消失有过渡（高度展开 + 淡入；收起 75ms）：原来一出现整页内容被顶下去、一关又弹回来。
+ * 退场的那几帧业务值已清空而条还在收——留住最后一条给退场用，不在收的半途变成一条空白。
+ */
 @Composable
 private fun FeedbackStrip(model: AppModel) {
     val result by model.lastResult.collectAsState()
     val error by model.lastError.collectAsState()
-    if (result == null && error == null) return
-    Row(
-        Modifier.fillMaxWidth().background(Palette.Inlay)
-            .drawBehind {
-                drawRect(color = Palette.Stroke, size = size.copy(height = 1.dp.toPx()))
-            }
-            .padding(horizontal = Space.xl, vertical = Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
+    var lastMsg by remember { mutableStateOf<Pair<String?, String?>?>(null) }
+    if (result != null || error != null) lastMsg = result to error
+    AnimatedVisibility(
+        visible = result != null || error != null,
+        enter = expandVertically(enterTween(), expandFrom = Alignment.Top) + fadeIn(enterTween()),
+        exit = shrinkVertically(exitTween(), shrinkTowards = Alignment.Top) + fadeOut(exitTween()),
     ) {
-        val shown = result
-        val failed = shown != null && "✗" in shown
-        val (mark, markTint) = when {
-            error != null -> FluentIcon.Warning to Palette.AmberText
-            failed -> FluentIcon.ErrorCircle to Palette.AmberText
-            else -> FluentIcon.CheckmarkCircle to Palette.GreenText
+        val shown = lastMsg?.first
+        val shownError = lastMsg?.second
+        Row(
+            Modifier.fillMaxWidth().background(Palette.Inlay)
+                .drawBehind {
+                    drawRect(color = Palette.Stroke, size = size.copy(height = 1.dp.toPx()))
+                }
+                .padding(horizontal = Space.xl, vertical = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val failed = shown != null && "✗" in shown
+            val (mark, markTint) = when {
+                shownError != null -> FluentIcon.Warning to Palette.AmberText
+                failed -> FluentIcon.ErrorCircle to Palette.AmberText
+                else -> FluentIcon.CheckmarkCircle to Palette.GreenText
+            }
+            IconBox(mark, size = 16.dp, tint = markTint)
+            Spacer(Modifier.width(Space.sm))
+            Text(
+                shown ?: shownError.orEmpty().removePrefix("⚠ "),
+                style = Type.label,
+                color = if (shownError != null || failed) Palette.AmberText else Palette.TextSecondary,
+                maxLines = 3,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(FluentIcon.Dismiss, onClick = { model.dismissFeedback() })
         }
-        IconBox(mark, size = 16.dp, tint = markTint)
-        Spacer(Modifier.width(Space.sm))
-        Text(
-            shown ?: error.orEmpty().removePrefix("⚠ "),
-            style = Type.label,
-            color = if (error != null || failed) Palette.AmberText else Palette.TextSecondary,
-            maxLines = 3,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(FluentIcon.Dismiss, onClick = { model.dismissFeedback() })
     }
 }
 
 /** 仓库行（小字号版导航项；读不出来的项目用暗红名 + 问号 badge）。 */
 @Composable
 fun RepoItem(label: String, status: String?, dirtyCount: Long?, unreadable: Boolean, selected: Boolean, onClick: () -> Unit) {
-    // Fluent：选中 = accent 8% 分层底（150ms 渐变），pill 指示条交给 NavItem 一级导航
-    val bg by animateColorAsState(
-        if (selected) Palette.Accent.copy(alpha = 0.08f) else Color.Transparent,
-        animationSpec = tween(Motion.normal), label = "repoBg",
+    // Fluent：选中 = accent 8% 分层底（150ms 渐变），pill 指示条交给 NavItem 一级导航。
+    // 悬停提亮、按下走按下面——原来仓库行完全没有悬停反应，按下是 Material 波纹。
+    val interaction = remember { MutableInteractionSource() }
+    val idle = if (selected) Palette.Accent.copy(alpha = 0.08f) else Color.Transparent
+    val layer = Modifier.subtleLayer(
+        interaction,
+        radius = Radius.control,
+        idle = idle,
+        hover = if (selected) Palette.Accent.copy(alpha = 0.13f) else Palette.CardHover,
+        pressed = if (selected) tintPressed(idle) else Palette.CardPressed,
+        backdrop = Palette.Sidebar,
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.control))
-            .background(bg)
-            .clickable { onClick() } // 读不出的行也能点进去看原因（enabled = !unreadable 等于把失败藏起来）
+            .then(layer)
+            // 读不出的行也能点进去看原因（enabled = !unreadable 等于把失败藏起来）
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         // 状态点读引擎的分支档位（mac StatusDot(status:) 对位）；读不出来 = 红点

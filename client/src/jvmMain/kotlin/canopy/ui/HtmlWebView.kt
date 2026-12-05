@@ -380,6 +380,11 @@ private fun WebViewBody(
     WebView(
         state = webViewState,
         navigator = navigator,
-        modifier = modifier.onSizeChanged { if (it.width > 0 && it.height > 0) laidOut = true },
+        modifier = modifier.onSizeChanged {
+            if (it.width > 0 && it.height > 0 && !laidOut) {
+                laidOut = true
+                NavTrace.mark("webview-laid-out")
+            }
+        },
     )
 }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -93,12 +94,30 @@ enum class Liveness {
  */
 fun daysSinceLastCommit(p: Project, nowMs: Long = System.currentTimeMillis()): Int? {
     if (p.lastCommitAt.isBlank()) return null
-    return try {
-        val at = java.time.OffsetDateTime.parse(p.lastCommitAt).toInstant().toEpochMilli()
-        ((nowMs - at) / 86_400_000L).toInt()
+    val at = epochMillisOf(p.lastCommitAt) ?: return null
+    return ((nowMs - at) / 86_400_000L).toInt()
+}
+
+// lastCommitAt 的解析结果缓存：同一个串每次重组都要解析一遍（仪表盘每张卡 2 次、看板每张卡 1 次、
+// 速览每行 1 次），而串相同结果必然相同——按串记住。解析不了记 -1（「读不出来」也值得记住）。
+private val epochCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+/** 真正做过的解析次数（判据用：命中缓存时不增长）。 */
+internal val epochParseCount = java.util.concurrent.atomic.AtomicInteger()
+
+/** ISO 时间串 → 毫秒纪元；解析不了 = null。 */
+internal fun epochMillisOf(iso: String): Long? {
+    epochCache[iso]?.let { return it.takeIf { hit -> hit >= 0L } }
+    epochParseCount.incrementAndGet()
+    val v = try {
+        java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
     } catch (_: java.time.format.DateTimeParseException) {
-        null
+        -1L
     }
+    // 上限兜底：正常用一辈子也到不了（每个项目的每个提交时间一条），到得了就清一次
+    if (epochCache.size >= 4096) epochCache.clear()
+    epochCache[iso] = v
+    return v.takeIf { it >= 0L }
 }
 
 /**
@@ -302,39 +321,37 @@ fun BoardPage(model: AppModel) {
         }
 
         // ── 读取三态分开说（「还没读到」「读不出来」「读到 0 个」是三句话）──
-        when (statusState) {
-            // 还没读到：骨架占位（loading 姿态）——列头一行 + 两张卡的形先在，
-            // 与实列同容器同间距，内容到了原位落进，不闪一屏文字再跳版。
-            LoadState.Loading -> {
-                ScrollLazyColumn(
-                    Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Space.lg),
-                ) {
-                    BoardColumnId.entries.forEach { id ->
-                        item(key = "skel-" + id.name) { BoardSkeletonColumn() }
+        // 三态之间是**硬切**，不做交叉淡入：Crossfade 的骨架 / 横幅 / 真列三支版面高度不同，过渡期间
+        // 两棵树按透明度叠印，中间帧在真窗口里还会冻住不走（仪表盘那处同款，2026-12-05 实测后一并撤）。
+        // 列区只在 status 读到了才渲染（失败/读取中不渲染，避免「空看板」冒充真相）。
+        Box(Modifier.weight(1f)) {
+            when (val st = statusState) {
+                // 还没读到：骨架占位（loading 姿态）——列头一行 + 两张卡的形先在，
+                // 与实列同容器同间距，内容到了原位落进，不闪一屏文字再跳版。
+                LoadState.Loading -> {
+                    ScrollLazyColumn(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(Space.lg),
+                    ) {
+                        BoardColumnId.entries.forEach { id ->
+                            item(key = "skel-" + id.name) { BoardSkeletonColumn() }
+                        }
                     }
                 }
-            }
-            // 读不出来：持久结果行，保留常驻横幅（转瞬即逝的 toast 回答不了「为什么失败」）。
-            is LoadState.Failed ->
-                Banner(
-                    L10n.t("cmp.board.loadFailed", (statusState as LoadState.Failed).reason),
-                    Palette.Amber,
-                )
-            LoadState.Loaded -> {}
-        }
-
-        // ── 列区（status 读到了才渲染列；失败/读取中不渲染，避免「空看板」冒充真相）──
-        if (statusState is LoadState.Loaded) {
-            // List + Section 分组形态（对位 mac：窄窗口一列纵排、原生分组标题，不横向滚动）。
-            ScrollLazyColumn(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Space.lg),
-            ) {
-                BoardColumnId.entries.forEach { id ->
-                    item(key = "col-" + id.name) {
-                        BoardColumnUi(id, board, model) { p ->
-                            model.goRoute(AppModel.Route.PROJECT, p)
+                // 读不出来：持久结果行，保留常驻横幅（转瞬即逝的 toast 回答不了「为什么失败」）。
+                is LoadState.Failed -> Banner(L10n.t("cmp.board.loadFailed", st.reason), Palette.Amber)
+                LoadState.Loaded -> {
+                    // List + Section 分组形态（对位 mac：窄窗口一列纵排、原生分组标题，不横向滚动）。
+                    ScrollLazyColumn(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(Space.lg),
+                    ) {
+                        BoardColumnId.entries.forEach { id ->
+                            item(key = "col-" + id.name) {
+                                BoardColumnUi(id, board, model) { p ->
+                                    model.goRoute(AppModel.Route.PROJECT, p)
+                                }
+                            }
                         }
                     }
                 }
@@ -402,11 +419,17 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
     // focusRing 读键盘焦点——整卡可点就该有 hover 提亮上浮，Tab 落上出 accent 环。
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    // 悬停换底色走 Card → CardHover，与 GlassCard 同一套（表面模型里的抬升面）。原先由 hoverLift 在内容之后
-    // 叠一层加法混合来「提亮」：浅色皮肤里整张卡的字被一起冲淡（Aqua 悬停实拍 2.1–2.4，体检的状态遍抓到）
-    val bg by androidx.compose.animation.animateColorAsState(
-        if (hovered) Palette.CardHover else Palette.Card,
-        androidx.compose.animation.core.tween(Motion.normal),
+    val pressed by interaction.collectIsPressedAsState()
+    // 悬停换底色走 Card → CardHover，与 GlassCard 同一套（表面模型里的抬升面）；按下走皮肤的按下面（75ms 到位）。
+    // 原先由 hoverLift 在内容之后叠一层加法混合来「提亮」：浅色皮肤里整张卡的字被一起冲淡
+    //（Aqua 悬停实拍 2.1–2.4，体检的状态遍抓到）。动画值在绘制期读：逐帧只重绘这张卡。
+    val bg = animateTone(
+        when {
+            pressed -> Palette.CardPressed
+            hovered -> Palette.CardHover
+            else -> Palette.Card
+        },
+        fast = pressed,
         label = "projectCardBg",
     )
     Column(
@@ -416,8 +439,7 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
             .skinShadow(Radius.card)
             .hoverLift(interaction)
             .focusRing(radius = Radius.card)
-            .clip(RoundedCornerShape(Radius.card))
-            .background(bg)
+            .toneFill(bg, Radius.card)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
             .clickable(interactionSource = interaction, indication = null) { onOpenProject(c.name) }
             .padding(Space.md),

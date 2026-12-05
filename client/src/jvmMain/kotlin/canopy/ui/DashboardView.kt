@@ -9,12 +9,14 @@
 
 package canopy.ui
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,23 +52,35 @@ private val Mono = FontFamily.Monospace
  * （hover 只属于能按的东西，全卡无差别提亮是最坏的一种噪音）；可点卡（项目进度卡、
  * 里程碑行）interactive=true——提亮仍走自己的 Card→CardHover 底色动画（hoverLift 传
  * brighten=false 免得叠亮），另挂 hoverLift 上浮 2dp、描边同步提亮。
+ * [onClick] = 整卡可点的卡从这里接点击：与悬停共用同一个 interaction 源，按下才有反馈
+ * （原来调用点自己挂 clickable，按下事件落在它自己的源上，卡片的按下面永远收不到）。
+ * 底色 / 描边的动画值在绘制期读（toneFill / toneStroke）：逐帧只重绘这张卡，不重组卡里的内容。
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     interactive: Boolean = false,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Fluent reveal：hover 分层 4%→6% 白渐变（150ms），描边同步提亮；不抬升几何
+    // Fluent reveal：hover 分层 4%→6% 白渐变（150ms），描边同步提亮；按下走皮肤的按下面（75ms 到位）
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val bg by androidx.compose.animation.animateColorAsState(
-        if (interactive && hovered) Palette.CardHover else Palette.Card,
-        androidx.compose.animation.core.tween(Motion.normal), label = "cardBg",
+    val pressed by interaction.collectIsPressedAsState()
+    val pressNow = interactive && pressed
+    val bg = animateTone(
+        when {
+            pressNow -> Palette.CardPressed
+            interactive && hovered -> Palette.CardHover
+            else -> Palette.Card
+        },
+        fast = pressNow,
+        label = "cardBg",
     )
-    val stroke by androidx.compose.animation.animateColorAsState(
-        if (interactive && hovered) Palette.StrokeHover else Palette.Stroke,
-        androidx.compose.animation.core.tween(Motion.normal), label = "cardStroke",
+    val stroke = animateTone(
+        if (interactive && (hovered || pressed)) Palette.StrokeHover else Palette.Stroke,
+        fast = pressNow,
+        label = "cardStroke",
     )
     Column(
         modifier
@@ -74,10 +88,10 @@ fun GlassCard(
             // 链序与 ButtonChrome 同构：skinShadow 下游、clip/background 上游（hoverLift 契约）
             .hoverLift(interaction, enabled = interactive, radius = Radius.card)
             .hoverable(interaction, enabled = interactive)
-            .clip(RoundedCornerShape(Radius.card))
-            .background(bg)
+            .toneFill(bg, Radius.card)
             .skinGloss(Radius.card)
-            .border(Material.borderWidth, stroke, RoundedCornerShape(Radius.card))
+            .toneStroke(stroke, Material.borderWidth, Radius.card)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
             .padding(Space.lg),
         content = content,
     )
@@ -222,6 +236,9 @@ fun DashboardPage(model: AppModel) {
     ) {
         if (registryEmpty(status)) EmptyRegistryCta(model)
 
+        // 骨架/横幅 → 内容是**硬切**，不做交叉淡入：Crossfade 的两支版面高度不同（骨架 5 个占位 vs 整页内容），
+        // 过渡期间两棵树同时在场、按透明度叠印——真窗口实测（2026-12-05）：中间帧不仅难看，还会**冻住**不走
+        //（仪表盘叠印着一份上方塌缩的内容，几分钟不消；皮肤体检量到 17–43 处假冲突）。与上一批发布的基线行为一致。
         val d = dash
         if (d != null) {
             // ── 段 1：页头（标题 + KPI 汇总行；对位 mac dashboardContent 的 hero）──
@@ -276,15 +293,19 @@ fun DashboardPage(model: AppModel) {
                             ) {
                                 DashSpan.entries.forEach { s ->
                                     val selected = filter.span == s
+                                    val chipInteraction = remember { MutableInteractionSource() }
                                     Text(
                                         s.label, style = Type.label,
                                         color = if (selected) Palette.TextPrimary else Palette.TextSecondary,
                                         modifier = Modifier
                                             // 焦点环挂在 clickable 上游：键盘焦点画 accent 环，指针会话压环
                                             .focusRing(radius = Radius.chip)
-                                            .clip(RoundedCornerShape(Radius.chip))
-                                            .background(if (selected) Palette.CardHover else Color.Transparent)
-                                            .clickable { model.dashFilter = filter.copy(span = s) }
+                                            // 选中 = 悬停底那一档常驻；未选中悬停才出底；按下走按下面
+                                            .subtleLayer(
+                                                chipInteraction, radius = Radius.chip,
+                                                idle = if (selected) Palette.CardHover else Color.Transparent,
+                                            )
+                                            .clickable(interactionSource = chipInteraction, indication = null) { model.dashFilter = filter.copy(span = s) }
                                             .padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
                                 }
@@ -294,6 +315,7 @@ fun DashboardPage(model: AppModel) {
                     // 提交类型下拉：只列真实出现过的类型；一个都没有时禁用并说明原因
                     val commitTypes = availableCommitTypes(projects)
                     var typesOpen by remember { mutableStateOf(false) }
+                    val typesInteraction = remember { MutableInteractionSource() }
                     Box {
                         HelpTooltip(
                             if (commitTypes.isEmpty()) L10n.t("dash.filter.nocommits") else L10n.t("dash.filter.commits.help"),
@@ -302,9 +324,15 @@ fun DashboardPage(model: AppModel) {
                                 filter.commits.label, style = Type.label,
                                 color = if (commitTypes.isEmpty()) Palette.TextTertiary else Palette.TextPrimary,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(Radius.control))
-                                    .background(if (commitTypes.isEmpty()) Palette.BgBase else Palette.CardHover)
-                                    .let { m -> if (commitTypes.isEmpty()) m else m.clickable { typesOpen = !typesOpen } }
+                                    .let { m ->
+                                        if (commitTypes.isEmpty()) {
+                                            m.clip(RoundedCornerShape(Radius.control)).background(Palette.BgBase)
+                                        } else {
+                                            // 可点：静置就是悬停底那一档，按下走按下面
+                                            m.subtleLayer(typesInteraction, radius = Radius.control, idle = Palette.CardHover, hover = Palette.CardHover)
+                                                .clickable(interactionSource = typesInteraction, indication = null) { typesOpen = !typesOpen }
+                                        }
+                                    }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                                     .width(170.dp),
                             )
@@ -318,19 +346,13 @@ fun DashboardPage(model: AppModel) {
                                     .background(Palette.Popover).border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
                                     .padding(Space.xs),
                             ) {
-                                Text(
-                                    DashCommitFilter.All.label, style = Type.body,
-                                    modifier = Modifier.fillMaxWidth()
-                                        .clickable { model.dashFilter = filter.copy(commits = DashCommitFilter.All); typesOpen = false }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
+                                CommitTypeLine(DashCommitFilter.All.label) {
+                                    model.dashFilter = filter.copy(commits = DashCommitFilter.All); typesOpen = false
+                                }
                                 commitTypes.forEach { t ->
-                                    Text(
-                                        t, style = Type.body,
-                                        modifier = Modifier.fillMaxWidth()
-                                            .clickable { model.dashFilter = filter.copy(commits = DashCommitFilter.Only(t)); typesOpen = false }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    )
+                                    CommitTypeLine(t) {
+                                        model.dashFilter = filter.copy(commits = DashCommitFilter.Only(t)); typesOpen = false
+                                    }
                                 }
                             }
                           }
@@ -528,6 +550,19 @@ fun DashboardPage(model: AppModel) {
     }
 }
 
+/** 提交类型下拉里的一行：悬停提亮、按下走按下面（原来是裸 clickable 的 Material 波纹）。 */
+@Composable
+private fun CommitTypeLine(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Text(
+        label, style = Type.body,
+        modifier = Modifier.fillMaxWidth()
+            .subtleLayer(interaction, radius = Radius.chip)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
 /** 空态 CTA 磁贴（对位 mac/bui `.empty`「还没有注册项目」+ 扫描/添加入口）。 */
 @Composable
 private fun EmptyRegistryCta(model: AppModel) {
@@ -641,9 +676,10 @@ fun ProjectProgressCard(
 ) {
     GlassCard(
         // 整卡可点：焦点环挂在 clickable 上游（键盘焦点画 accent 环，指针会话压环）；
-        // hover 上浮/提亮在 GlassCard（interactive=true）里挂，链序与 ButtonChrome 同构
-        modifier.fillMaxWidth().focusRing(radius = Radius.card).clickable { onOpen() },
+        // hover 上浮/提亮/按下都在 GlassCard 里挂（同一个 interaction 源），链序与 ButtonChrome 同构
+        modifier.fillMaxWidth().focusRing(radius = Radius.card),
         interactive = true,
+        onClick = onOpen,
     ) {
         // 行 1：项目名（等宽）+ 状态词
         val l = livenessOf(p)
@@ -731,16 +767,24 @@ fun ProjectProgressCard(
             }
             Spacer(Modifier.width(Space.sm))
             // 可点入口归 chip 语义：形状跟皮肤圆角（Badge.chipShape），内边距统一 chip 档（h12/v6）；
-            // 焦点环挂 clickable 上游——键盘用户 Tab 到这里也有可见落点
+            // 焦点环挂 clickable 上游——键盘用户 Tab 到这里也有可见落点。
+            // accent 染色的层：悬停加深一档，按下同透明度朝黑压（见 tintPressed）
+            val enterInteraction = remember { MutableInteractionSource() }
+            val enterTint = Palette.AccentText.copy(alpha = 0.12f)
             Text(
                 L10n.t("detail.enter") + " →",
                 style = Type.label,
                 color = Palette.AccentText,
                 modifier = Modifier
                     .focusRing()
-                    .clip(Badge.chipShape)
-                    .background(Palette.AccentText.copy(alpha = 0.12f))
-                    .clickable { onOpen() }
+                    .subtleLayer(
+                        enterInteraction,
+                        radius = Radius.control,
+                        idle = enterTint,
+                        hover = Palette.AccentText.copy(alpha = 0.18f),
+                        pressed = tintPressed(enterTint),
+                    )
+                    .clickable(interactionSource = enterInteraction, indication = null) { onOpen() }
                     .padding(horizontal = Badge.chipPadH, vertical = Badge.chipPadV),
             )
         }

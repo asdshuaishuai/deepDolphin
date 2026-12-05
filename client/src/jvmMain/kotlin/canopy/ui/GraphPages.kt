@@ -26,7 +26,14 @@
 
 package canopy.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,9 +67,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -258,37 +269,27 @@ enum class GraphKind(
 
 // ── 页面形态（用户定稿：跟着仓库走的独立页面，不弹窗）──
 
+/** 路由守卫没给出仓库（一个项目都没有）：如实说，不画没有主体的图（由 Main 的页面舞台直接摆）。 */
+@Composable
+fun GraphNoProject() {
+    Box(Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.Center) {
+        Text(L10n.t("cmp.graph.noProject"), style = Type.body.copy(color = Palette.TextSecondary))
+    }
+}
+
 /**
- * 代码图谱页：跑 `render index <仓库> --confidence`，回执一行显示状态，HtmlWebView 装载引擎 HTML 产物。
- * 仓库取自路由的 selectedProject——页面跟着仓库走，换仓库即换页；busy/error 三态诚实。
+ * 图谱页本体：跑 `render <kind> <仓库>`（复用或重绘，回执带版本），页头一行回执，整页装引擎的 HTML 产物。
+ * 进页即建浏览器、离页即销（页面舞台按路由直接摆它）；进页先秒出已有产物，同时在后台核验一次新鲜度。
+ * WebView 在 Linux 上是真实的子窗口——藏不住也留不得，见 Main.PageStage 的说明。
  */
 @Composable
-fun CodeGraphPage(model: AppModel) {
-    GraphPage(model, GraphKind.INDEX)
-}
-
-/** 架构图页：同机制跑 `render arch <仓库>`。 */
-@Composable
-fun ArchPage(model: AppModel) {
-    GraphPage(model, GraphKind.ARCH)
-}
-
-@Composable
-private fun GraphPage(model: AppModel, kind: GraphKind) {
-    val project by model.selectedProject.collectAsState()
-    val name = project
-    // 路由守卫下进页必带仓库；真没有时如实说，不画一张没有主体的图
-    if (name == null) {
-        Box(Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.Center) {
-            Text(L10n.t("cmp.graph.noProject"), style = Type.body.copy(color = Palette.TextSecondary))
-        }
-        return
-    }
+internal fun GraphPage(model: AppModel, kind: GraphKind, name: String) {
     val vm = remember(name, kind) { GraphPageModel(name, kind, model) }
     val scope = rememberCoroutineScope()
-    // 进页即渲染；有缓存路径时已先秒出旧图，这里只是后台核验新鲜度（mac .task 对位）
-    LaunchedEffect(vm) { vm.render(background = vm.htmlPath != null) }
-
+    LaunchedEffect(vm) {
+        NavTrace.mark("graph-enter ${kind.name}")
+        vm.render(background = vm.htmlPath != null)
+    }
     Column(Modifier.fillMaxSize()) {
         GraphPageHeader(
             kind = kind,
@@ -297,7 +298,7 @@ private fun GraphPage(model: AppModel, kind: GraphKind) {
             status = vm.status,
             onDismissStatus = { vm.clearStatus() },
             onRefresh = { scope.launch { vm.render(background = false, userRefresh = true) } },
-            onBack = { model.backToRepo() },
+            onBack = { model.goRoute(AppModel.Route.PROJECT, name) },
             onOpenExternal = vm.htmlPath?.let { path ->
                 {
                     openArtifactExternally(path)?.let { err ->
@@ -365,10 +366,17 @@ internal fun GraphPageHeader(
                     Text("$repo · ${kind.subtitle()}", style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (rendering) {
-                CircularProgressIndicator(Modifier.size(14.dp), color = Palette.AccentText, strokeWidth = 2.dp)
-                Spacer(Modifier.width(Space.sm))
-                Text(L10n.t("graph.rendering"), style = Type.label, color = Palette.TextSecondary)
+            // 渲染中的转圈 + 文案：横向展开 / 收起（原来一出现就把右边的按钮挤一下）
+            AnimatedVisibility(
+                visible = rendering,
+                enter = fadeIn(enterTween()) + expandHorizontally(enterTween(), expandFrom = Alignment.Start),
+                exit = fadeOut(exitTween()) + shrinkHorizontally(exitTween(), shrinkTowards = Alignment.Start),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), color = Palette.AccentText, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(Space.sm))
+                    Text(L10n.t("graph.rendering"), style = Type.label, color = Palette.TextSecondary)
+                }
                 Spacer(Modifier.width(Space.md))
             }
             status?.let { receipt ->
@@ -415,10 +423,14 @@ private fun GraphReceiptChip(receipt: GraphReceipt, onDismiss: (() -> Unit)?, mo
         )
         if (onDismiss != null) {
             Spacer(Modifier.width(Space.sm))
-            IconBox(
-                FluentIcon.Dismiss, size = 12.dp, tint = Palette.TextSecondary,
-                modifier = Modifier.clickable(onClick = onDismiss).padding(4.dp),
-            )
+            // 关闭钮 20dp 点击区 + 悬停 / 按下（原来是 12dp 字形 + 4dp 的裸 clickable）
+            val dismiss = remember { MutableInteractionSource() }
+            Box(
+                Modifier.size(20.dp)
+                    .subtleLayer(dismiss, radius = Radius.chip)
+                    .clickable(interactionSource = dismiss, indication = null, onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) { IconBox(FluentIcon.Dismiss, size = 12.dp, tint = Palette.TextSecondary) }
         }
     }
 }
@@ -441,24 +453,14 @@ internal fun graphHeaderCompact(contentWidthDp: Float): Boolean = contentWidthDp
  */
 @Composable
 fun GraphEntryChip(label: String, icon: FluentIcon, tint: Color, enabled: Boolean, onClick: () -> Unit) {
-    // Fluent reveal：hover 分层提亮 + 描边同步（与 GlassCard 同一节奏）
+    // Fluent reveal：hover 分层提亮 + 描边同步（与 GlassCard 同一节奏）；按下走按下面
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        if (hovered && enabled) Palette.CardHover else Palette.Card,
-        androidx.compose.animation.core.tween(Motion.normal),
-        label = "entryBg",
-    )
-    val stroke by animateColorAsState(
-        if (hovered && enabled) Palette.StrokeHover else Palette.Stroke,
-        androidx.compose.animation.core.tween(Motion.normal),
-        label = "entryStroke",
-    )
+    val stroke = animateTone(if (hovered && enabled) Palette.StrokeHover else Palette.Stroke)
     Row(
         Modifier
-            .clip(RoundedCornerShape(Radius.control))
-            .background(bg)
-            .border(Material.borderWidth, stroke, RoundedCornerShape(Radius.control))
+            .subtleLayer(interaction, radius = Radius.control, idle = Palette.Card, hover = Palette.CardHover, enabled = enabled)
+            .toneStroke(stroke, Material.borderWidth, Radius.control)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -495,6 +497,7 @@ private fun GraphContentArea(modifier: Modifier, vm: GraphPageModel) {
                                 text = L10n.t("cmp.graph.scaleMismatch", scaleText(ev.hostScale), scaleText(ev.pageScale)),
                             )
                         }
+                        is HtmlWebEvent.Loaded -> NavTrace.mark("graph-webview-loaded ${vm.kind.name}")
                         else -> {}
                     }
                 },

@@ -21,6 +21,7 @@ package canopy.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -84,7 +85,7 @@ fun canSubmitCommitSheet(
 // ── 提交单（sheet 形态对位 mac：标题行 / 清单四态 / 底部信息+提交）──
 
 @Composable
-fun CommitSheet(model: AppModel, project: String) {
+fun CommitSheet(model: AppModel, project: String, present: Boolean) {
     val detail by model.detail.collectAsState()
     val detailState by model.detailState.collectAsState()
     val busy by model.busyAction.collectAsState()
@@ -115,21 +116,8 @@ fun CommitSheet(model: AppModel, project: String) {
         }
     }
 
-    Dialog(
-        onDismissRequest = { model.closeCommitSheet() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.5f)
-                .fillMaxHeight(0.66f)
-                .clip(RoundedCornerShape(Radius.card))
-                .shadow(12.dp, RoundedCornerShape(Radius.card))
-                .background(Palette.Popover)
-                .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
-                .padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.md),
-        ) {
+    SheetPresence(present = present, onDismissRequest = { model.closeCommitSheet() }) { motion ->
+        SheetSurface(Modifier.fillMaxWidth(0.5f).fillMaxHeight(0.66f), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
             // ── 标题行（mac：标题 + 项目名副行 + 关闭）──
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -188,13 +176,20 @@ fun CommitSheet(model: AppModel, project: String) {
                 ) {
                     files.forEach { f ->
                         val checked = f in selected
+                        val rowInteraction = remember { MutableInteractionSource() }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(Radius.control))
-                                .background(if (checked) Palette.CardHover else Color.Transparent)
-                                .clickable {
+                                // 勾选 = 悬停底那一档常驻；未勾选悬停才出底；按下走按下面
+                                .subtleLayer(
+                                    rowInteraction,
+                                    radius = Radius.control,
+                                    idle = if (checked) Palette.CardHover else Color.Transparent,
+                                    hover = Palette.CardHover,
+                                    pressed = Palette.CardPressed,
+                                )
+                                .clickable(interactionSource = rowInteraction, indication = null) {
                                     selected = if (checked) selected - f else selected + f
                                 }
                                 .padding(horizontal = Space.sm, vertical = 5.dp),
@@ -228,12 +223,17 @@ fun CommitSheet(model: AppModel, project: String) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         Text(L10n.t("gitop.commitSheet.selectedCount", selected.size, files.size), style = Type.label)
+                        val toggleInteraction = remember { MutableInteractionSource() }
                         Text(
                             if (selected.size == files.size) L10n.t("gitop.commitSheet.deselectAll") else L10n.t("gitop.commitSheet.selectAll"),
                             style = Type.label.copy(color = Palette.AccentText, fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.clickable {
-                                selected = if (selected.size == files.size) emptySet() else defaultCommitSelection(files)
-                            },
+                            modifier = Modifier
+                                // 文字动作：悬停出底、按下走按下面（与 ActionText 同一套层反馈）
+                                .subtleLayer(toggleInteraction, radius = Radius.chip)
+                                .clickable(interactionSource = toggleInteraction, indication = null) {
+                                    selected = if (selected.size == files.size) emptySet() else defaultCommitSelection(files)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
@@ -251,14 +251,22 @@ fun CommitSheet(model: AppModel, project: String) {
                         Spacer(Modifier.width(Space.xs))
                         listOf(null).plus(COMMIT_TYPE_WORDS).forEach { t ->
                             val sel = commitType == t
+                            val typeInteraction = remember { MutableInteractionSource() }
                             Text(
                                 t ?: L10n.t("cmp.commit.noKind"),
                                 style = Type.micro.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal),
                                 color = if (sel) Palette.OnAccent else Palette.TextSecondary,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (sel) Palette.Accent else Palette.CardHover)
-                                    .clickable { commitType = t }
+                                    // 未选中的胶囊静置就是悬停底那一档（放在浮层底上要看得见是个胶囊）；
+                                    // 选中的按下还是 accent、只是压暗——选中态不丢
+                                    .subtleLayer(
+                                        typeInteraction,
+                                        radius = 999.dp,
+                                        idle = if (sel) Palette.Accent else Palette.CardHover,
+                                        hover = if (sel) Palette.AccentHover else Palette.CardHover,
+                                        pressed = if (sel) pressedOf(Palette.Accent, Palette.OnAccent) else Palette.CardPressed,
+                                    )
+                                    .clickable(interactionSource = typeInteraction, indication = null) { commitType = t }
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }

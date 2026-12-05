@@ -10,6 +10,7 @@
 package canopy.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,25 +33,32 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.launch
 
 /** Fluent 控件的标准高度。 */
 val ControlHeight: Dp = 32.dp
@@ -167,19 +175,13 @@ fun IconButton(
     tint: Color = Color.Unspecified,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        if (hovered && enabled) Palette.CardHover else Color.Transparent,
-        tween(Motion.normal),
-        label = "iconBtnBg",
-    )
     Box(
         modifier
             .size(ControlHeight)
             // 键盘 Tab 落上出 accent 环（鼠标取焦不出现）；环画在 clip 上游才不被裁掉（WorkBar 同款）
             .focusRing(enabled = enabled)
-            .clip(RoundedCornerShape(Radius.control))
-            .background(bg)
+            // 静置透明、悬停提亮、按下走皮肤的按下面（与其它可点表面同一套层反馈）
+            .subtleLayer(interaction, radius = Radius.control, enabled = enabled)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -189,7 +191,7 @@ fun IconButton(
 }
 
 /**
- * 按钮外壳：底色 hover 渐变、皮肤描边与阴影、按下位移（硬偏移阴影的皮肤按下时把按钮挪进阴影里，
+ * 按钮外壳：底色 hover / 按下渐变、皮肤描边与阴影、按下位移（硬偏移阴影的皮肤按下时把按钮挪进阴影里，
  * namethatui Neobrutalism 的标准姿态）、内容色与字重下发给内容。
  */
 @Composable
@@ -207,17 +209,28 @@ private fun ButtonChrome(
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val active = hovered && enabled
-    val bg by animateColorAsState(
+    val pressedNow = pressed && enabled
+    // 按下色：描边次按钮 = 皮肤令牌 CardPressed；实心 = 朝黑压暗并守住字上的对比度（见 pressedOf）。
+    // 原先实心按钮的「按下」是 bgIdle.copy(alpha *= 0.88)——不透明底上 RGB 一点没变，等于没有按下态。
+    // 实心那支要算对比度，按 (底色, 字色) 记住，换肤 / 换色才重算。
+    val pressedBg = if (outlined) {
+        Palette.CardPressed
+    } else {
+        remember(bgIdle, fg) { pressedOf(bgIdle, fg) }
+    }
+    // 动画值只在绘制期读（toneFill / toneStroke）：逐帧只重绘这个按钮，不重组它的内容
+    val bg = animateTone(
         when {
-            pressed && enabled -> bgIdle.copy(alpha = bgIdle.alpha * 0.88f).let { if (outlined) Palette.CardPressed else it }
+            pressedNow -> pressedBg
             active -> bgHover
             else -> bgIdle
         },
-        tween(Motion.normal), label = "btnBg",
+        fast = pressedNow,
+        label = "btnBg",
     )
-    val border by animateColorAsState(
-        if (outlined) (if (active || pressed) Palette.StrokeHover else Palette.Stroke) else Color.Transparent,
-        tween(Motion.normal),
+    val border = animateTone(
+        if (outlined) (if (active || pressedNow) Palette.StrokeHover else Palette.Stroke) else Color.Transparent,
+        fast = pressedNow,
         label = "btnBorder",
     )
     val contentColor = if (enabled) fg else fg.copy(alpha = 0.45f)
@@ -235,10 +248,9 @@ private fun ButtonChrome(
                 // 放 graphicsLayer 下游是让环跟着按下位移走（环与按钮始终同位）
                 .focusRing(enabled = enabled)
                 .height(ControlHeight)
-                .clip(RoundedCornerShape(Radius.control))
-                .background(bg)
+                .toneFill(bg, Radius.control)
                 .skinGloss(Radius.control)
-                .border(Material.borderWidth, border, RoundedCornerShape(Radius.control))
+                .toneStroke(border, Material.borderWidth, Radius.control)
                 .hoverable(interaction)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
                 .padding(horizontal = 12.dp),
@@ -249,43 +261,58 @@ private fun ButtonChrome(
 }
 
 /**
- * Fluent Pivot（页签条）：一条 40 高的导航，选中项文字转主色并压一条 3dp accent 下划线；
- * 未选中项坐一层浅底，hover 提亮。设置页主导航用它——原来是一排 accent 胶囊，
- * 选中的那一颗又亮又圆，看着像按钮而不是「我在哪一页」。
+ * Fluent Pivot（页签条）：一条 40 高的导航，选中项文字转主色、底下压一条 3dp accent 下划线，
+ * **切换页签时下划线滑过去**（WinUI Pivot 的标准动效：下划线连着两个页签走，说明「同一层里换了页」；
+ * 原来是各页签各画各的，一换就闪现）；未选中项坐一层浅底，hover 提亮、按下走按下面。
+ * 设置页主导航用它——原来是一排 accent 胶囊，选中的那一颗又亮又圆，看着像按钮而不是「我在哪一页」。
  */
 @Composable
 fun Pivot(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().drawBehind {
-        // 整条底部 1px 分隔线；选中项的下划线压在它上面，与下方内容连成一层
-        drawRect(Palette.Stroke, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
-    }) {
+    // 各页签在页签行里的横向区间（px；没量到的为 null）。目标在组合期算，动画值在绘制期读：
+    // 窗口缩放让区间变了只重绘，不重组页签。
+    val tracks = remember(items.size) { mutableStateListOf<Rect?>().also { list -> repeat(items.size) { list.add(null) } } }
+    val target = indicatorTrack(tracks, selected)
+    val lineLeft = remember { Animatable(0f) }
+    val lineWidth = remember { Animatable(0f) }
+    LaunchedEffect(target) {
+        val t = target ?: return@LaunchedEffect
+        if (lineWidth.value <= 0f) {
+            // 第一次量到：直接落位，不从行首滑进来
+            lineLeft.snapTo(t.left)
+            lineWidth.snapTo(t.width)
+        } else {
+            launch { lineLeft.animateTo(t.left, tween(Motion.normal, easing = Motion.decelerate)) }
+            launch { lineWidth.animateTo(t.width, tween(Motion.normal, easing = Motion.decelerate)) }
+        }
+    }
+    Column(
+        modifier.fillMaxWidth().drawWithContent {
+            drawContent()
+            // 整条底部 1px 分隔线 + 选中项下划线，都压在页签的底色之上（下划线滑过未选中页签时不被盖住）
+            drawRect(Palette.Stroke, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
+            val w = lineWidth.value
+            if (w > 0f) {
+                drawRect(
+                    Palette.AccentText,
+                    topLeft = Offset(lineLeft.value, size.height - 3.dp.toPx()),
+                    size = Size(w, 3.dp.toPx()),
+                )
+            }
+        },
+    ) {
         Row(Modifier.fillMaxWidth().height(40.dp)) {
             items.forEachIndexed { i, label ->
                 val sel = i == selected
                 val interaction = remember { MutableInteractionSource() }
-                val hovered by interaction.collectIsHoveredAsState()
-                val bg by animateColorAsState(
-                    when {
-                        sel -> Color.Transparent
-                        hovered -> Palette.CardHover
-                        else -> Palette.Card
-                    },
-                    tween(Motion.normal),
-                    label = "pivotBg",
-                )
                 Box(
                     Modifier
                         .fillMaxHeight()
+                        .onGloballyPositioned { c -> tracks[i] = c.boundsInParent() }
                         // 页签是键盘导航的主路径：Tab 落上出 accent 环（环画在底色上游，界外不被盖）
                         .focusRing()
-                        .background(bg)
+                        .subtleLayer(interaction, radius = 0.dp, idle = if (sel) Color.Transparent else Palette.Card)
                         .clickable(interactionSource = interaction, indication = null) { onSelect(i) }
-                        .padding(horizontal = 16.dp)
-                        .drawBehind {
-                            if (sel) {
-                                drawRect(Palette.AccentText, topLeft = Offset(0f, size.height - 3.dp.toPx()), size = Size(size.width, 3.dp.toPx()))
-                            }
-                        },
+                        .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

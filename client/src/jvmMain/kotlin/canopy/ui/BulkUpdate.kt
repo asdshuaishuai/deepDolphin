@@ -160,23 +160,12 @@ data class BulkReport(
 @Composable
 fun BulkUpdateConfirmDialog(model: AppModel) {
     val pending by model.pendingBulk.collectAsState()
-    val deep = pending ?: return
+    // 退场期间业务值已清空、窗口还在播退场：留住最后一次的轨道给退场那几帧
+    val deep = retainLast(pending) ?: false
     val status by model.status.collectAsState()
     val projectCount = status?.projects?.size ?: 0
-    Dialog(
-        onDismissRequest = { model.cancelBulkUpdate() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(Radius.card))
-                .shadow(12.dp, RoundedCornerShape(Radius.card))
-                .background(Palette.Popover)
-                .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
-                .padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.md),
-        ) {
+    SheetPresence(present = pending != null, onDismissRequest = { model.cancelBulkUpdate() }) { motion ->
+        SheetSurface(Modifier.width(420.dp), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(bulkConfirmTitle(deep), style = Type.title)
             Text(bulkUpdateMessage(projectCount, deep), style = Type.body.copy(color = Palette.TextSecondary))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -208,20 +197,14 @@ fun BulkUpdateConfirmDialog(model: AppModel) {
 @Composable
 fun AgentBulkResultSheet(model: AppModel) {
     val report by model.bulkReport.collectAsState()
-    val r = report ?: return
-    Dialog(
-        onDismissRequest = { model.closeBulkResult() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.52f)
-                .fillMaxHeight(0.72f)
-                .clip(RoundedCornerShape(Radius.card))
-                .shadow(12.dp, RoundedCornerShape(Radius.card))
-                .background(Palette.Popover)
-                .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
-                .padding(Space.lg),
+    // 退场那几帧报告已清空：留住最后一份
+    // 退场那几帧报告已清空：留住最后一份；两样都没有 = 不画
+    val r = retainLast(report)
+    if (r != null) {
+    SheetPresence(present = report != null, onDismissRequest = { model.closeBulkResult() }) { motion ->
+        SheetSurface(
+            Modifier.fillMaxWidth(0.52f).fillMaxHeight(0.72f),
+            motion,
             verticalArrangement = Arrangement.spacedBy(Space.md),
         ) {
             // ── 标题 + 总账（mac markdown 头对位：注册/执行/成功/失败四个数）──
@@ -281,5 +264,6 @@ fun AgentBulkResultSheet(model: AppModel) {
                 ) { Text(L10n.t("common.close")) }
             }
         }
+    }
     }
 }

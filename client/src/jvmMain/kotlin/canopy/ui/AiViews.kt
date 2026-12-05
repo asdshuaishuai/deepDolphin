@@ -230,6 +230,8 @@ fun SettingsPage(model: AppModel) {
             contentPadding = PaddingValues(horizontal = Space.xl, vertical = Space.lg),
             verticalArrangement = Arrangement.spacedBy(Space.md),
         ) {
+            // 页签内容切换是**硬切**，不包进入过渡：Animatable 驱动的图形层过渡在本环境会叠印过期层
+            //（详见 Interactions.kt「为什么没有 enterMotion」）；下划线的滑动在 Pivot 里，那个量过是好的
             when (tab) {
                 0 -> GeneralPane()
                 1 -> AiSettingsPane(model)
@@ -270,20 +272,15 @@ private fun AppearanceCard() {
                     // 可点就该有 hover 反馈：chip 只原地提亮（Card→CardHover，Pivot/IconButton 同一笔
                     // 令牌动画），不上浮——lift 是给可点卡片的
                     val interaction = remember { MutableInteractionSource() }
-                    val hovered by interaction.collectIsHoveredAsState()
-                    val chipBg by animateColorAsState(
-                        when {
-                            selected -> Palette.Accent
-                            hovered -> Palette.CardHover
-                            else -> Palette.Card
-                        },
-                        tween(Motion.normal),
-                        label = "skinChipBg",
-                    )
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(Radius.control))
-                            .background(chipBg)
+                            .subtleLayer(
+                                interaction,
+                                radius = Radius.control,
+                                idle = if (selected) Palette.Accent else Palette.Card,
+                                hover = if (selected) Palette.AccentHover else Palette.CardHover,
+                                pressed = if (selected) pressedOf(Palette.Accent, Palette.OnAccent) else Palette.CardPressed,
+                            )
                             .clickable(interactionSource = interaction, indication = null) { message = Skins.select(skin.id) }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -460,23 +457,17 @@ private fun SchedulePane(model: AppModel) {
 @Composable
 private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        when {
-            selected && hovered -> Palette.AccentHover
-            selected -> Palette.Accent
-            hovered -> Palette.CardHover
-            else -> Palette.Card
-        },
-        tween(Motion.normal),
-        label = "choicePillBg",
+    val layer = Modifier.subtleLayer(
+        interaction,
+        radius = Radius.control,
+        idle = if (selected) Palette.Accent else Palette.Card,
+        hover = if (selected) Palette.AccentHover else Palette.CardHover,
+        pressed = if (selected) pressedOf(Palette.Accent, Palette.OnAccent) else Palette.CardPressed,
     )
     Text(
         label, style = Type.body,
         color = if (selected) Palette.OnAccent else Palette.TextSecondary,
-        modifier = Modifier
-            .clip(Badge.chipShape)
-            .background(bg)
+        modifier = layer
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = Badge.chipPadH, vertical = Badge.chipPadV),
     )
@@ -750,25 +741,18 @@ private fun FieldRow(label: String, value: String, password: Boolean = false, on
  * 底部输入行可就地追问（多轮）。
  */
 @Composable
-fun AgentSheet(model: AppModel) {
-    val selected by model.selectedProject.collectAsState()
-    val task by model.agentTask.collectAsState()
-    val title by model.agentTitle.collectAsState()
+fun AgentSheet(model: AppModel, present: Boolean) {
+    // 关闭时任务 / 标题先清空、窗口还在播退场：留住最后一次给退场那几帧
+    val task = retainLast(model.agentTask.collectAsState().value)
+    val title = retainLast(model.agentTitle.collectAsState().value)
+    val selected = retainLast(model.selectedProject.collectAsState().value)
     val projectCount = model.status.value?.projects?.size ?: 0
     val scopeLabel = selected ?: L10n.t("cmp.agent.scopeAll", projectCount)
-    Dialog(
-        onDismissRequest = { model.closeAgent() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier.fillMaxWidth(0.62f).fillMaxHeight(0.8f)
-                .clip(RoundedCornerShape(Radius.card))
-.shadow(12.dp, RoundedCornerShape(Radius.card))
-                .background(Palette.Popover)
-                .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
-                .padding(Space.lg),
-        ) {
-            AgentConversation(model, scopeLabel, task, title)
+    SheetPresence(present = present, onDismissRequest = { model.closeAgent() }) { motion ->
+        SheetSurface(Modifier.fillMaxWidth(0.62f).fillMaxHeight(0.8f), motion) {
+            Box(Modifier.fillMaxSize()) {
+                AgentConversation(model, scopeLabel, task, title)
+            }
         }
     }
 }

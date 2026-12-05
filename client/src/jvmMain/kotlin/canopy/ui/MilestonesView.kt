@@ -18,6 +18,11 @@
 
 package canopy.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -113,42 +118,7 @@ object DashMilestoneScope {
 // 渲染
 // ══════════════════════════════════════════════════════════════════════
 
-/** 确认弹窗（Modal：焦点在主按钮、Esc 关闭）。 */
-@Composable
-fun ConfirmDialog(title: String, body: String, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(Color(0x88000000)).clickable(enabled = false) {},
-        contentAlignment = Alignment.Center,
-    ) {
-        GlassCard(Modifier.width(460.dp)) {
-            Text(title, style = Type.section)
-            Spacer(Modifier.height(Space.sm))
-            Text(body, style = Type.body.copy(color = Palette.TextSecondary))
-            Spacer(Modifier.height(Space.lg))
-            // 破坏动作红门的键盘可达性：两个裸文字键都挂焦点环（accent outline，画在键外不挤布局），
-            // 确认键初始持焦——键盘用户进弹窗就能 Enter 确认 / Tab 取消，不必摸鼠标。
-            val confirmFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { confirmFocus.requestFocus() }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.align(Alignment.End)) {
-                Text(
-                    L10n.t("common.cancel"), style = Type.body,
-                    color = Palette.TextSecondary,
-                    modifier = Modifier.focusRing(radius = 8.dp)
-                        .clip(RoundedCornerShape(8.dp)).clickable { onDismiss() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                Text(
-                    confirmLabel, style = Type.body.copy(fontWeight = FontWeight.Bold),
-                    color = readableOn(Palette.Red),
-                    modifier = Modifier.focusRequester(confirmFocus).focusRing(radius = 8.dp)
-                        .clip(RoundedCornerShape(8.dp)).background(Palette.Red)
-                        .clickable { onConfirm() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-        }
-    }
-}
+// 确认框（破坏动作的红门）在 ConfirmDialog.kt：挂在 AppModel 上、由 App 根当窗口级模态渲染。
 
 /**
  * 文字动作（Fluent「subtle」次按钮）：平时只有文字，hover 才出底色——页头动作条、行内操作用它。
@@ -163,19 +133,13 @@ fun ActionText(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        if (hovered && enabled) Palette.CardHover else Color.Transparent,
-        tween(Motion.normal),
-        label = "actionBg",
-    )
     // 文字画在透明 / 卡片悬停底上：语义基色换成文字级
     val content = if (enabled) ink(color) else ink(color).copy(alpha = 0.4f)
     Row(
         Modifier
             .height(ControlHeight)
-            .clip(RoundedCornerShape(Radius.control))
-            .background(bg)
+            // 层反馈（悬停提亮、按下走按下面；动画值在绘制期读）挂在 clickable 上游
+            .subtleLayer(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -216,8 +180,7 @@ fun MilestonesPage(model: AppModel) {
     var query by remember { mutableStateOf("") }
 
     var showForm by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<Pair<String, String>?>(null) } // (project, name) 待删除
-    var confirmDrop by remember { mutableStateOf<Pair<String, String>?>(null) } // 待放弃
+    // 删除 / 放弃的确认是窗口级模态（AppModel.askMilestoneConfirm），本页不再各持一份待确认状态
 
     // 新建表单草稿
     var fProject by remember { mutableStateOf("") }
@@ -253,61 +216,72 @@ fun MilestonesPage(model: AppModel) {
             ) { Text(if (showForm) L10n.t("cmp.ms.collapseForm") else L10n.t("ms.new")) }
         }
 
-        // ── 筛选条（常驻内容区顶部，对位 mac milestoneFilterBar：仓库下拉 + 搜索 + 筛出计数）──
-        MilestoneFilterBar(
-            knownProjects = knownProjects,
-            projectFilter = projectFilter,
-            onSelect = { projectFilter = it },
-            query = query,
-            onQuery = { query = it },
-            scopedCount = scoped.size,
-            shownCount = shown.size,
-        )
-
-        // ── 新建表单（卡片化 + 收起 + 项目下拉）──
-        if (showForm) {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Text(L10n.t("ms.new"), style = Type.section)
-                Spacer(Modifier.height(Space.md))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Column {
-                        Text(L10n.t("ms.form.project"), style = Type.micro)
-                        FluentDropdown(
-                            options = projects.map { it.name to it.name },
-                            selectedKey = fProject.ifBlank { null },
-                            placeholder = L10n.t("cmp.form.selectProject"),
-                            onSelect = { fProject = it },
-                            modifier = Modifier.width(180.dp),
-                        )
-                    }
-                    LabeledField(L10n.t("ms.name"), fName) { fName = it }
-                    LabeledField(L10n.t("cmp.ms.tagOptional"), fTag) { fTag = it }
-                    LabeledField(L10n.t("cmp.ms.dateOptional"), fDate) { fDate = it }
-                }
-                Spacer(Modifier.height(Space.sm))
-                LabeledField(L10n.t("cmp.ms.descOptional"), fDesc, singleLine = false) { fDesc = it }
-                formError?.let {
-                    Spacer(Modifier.height(Space.xs))
-                    Text(it, style = Type.body.copy(color = Palette.RedText))
-                }
-                Spacer(Modifier.height(Space.md))
-                Button(
-                    onClick = {
-                        when {
-                            fProject.isBlank() -> formError = L10n.t("cmp.ms.errProject")
-                            fName.isBlank() -> formError = L10n.t("cmp.ms.errName")
-                            else -> {
-                                formError = null
-                                model.milestoneAdd(fProject, fName, fTag.ifBlank { null }, fDate.ifBlank { null }, fDesc.ifBlank { null })
-                                fName = ""; fTag = ""; fDate = ""; fDesc = ""
-                                showForm = false
+        // ── 筛选条 + 新建表单（同属「输入区」，包成一组，间距纪律见下）──
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+            // 筛选条（常驻内容区顶部，对位 mac milestoneFilterBar：仓库下拉 + 搜索 + 筛出计数）
+            MilestoneFilterBar(
+                knownProjects = knownProjects,
+                projectFilter = projectFilter,
+                onSelect = { projectFilter = it },
+                query = query,
+                onQuery = { query = it },
+                scopedCount = scoped.size,
+                shownCount = shown.size,
+            )
+            // 新建表单（卡片化 + 收起 + 项目下拉）。展开 / 收起有过渡（高度 + 淡入淡出）；
+            // 【间距纪律】它上方那段间距放在过渡容器的**里面**——外层列是 spacedBy，
+            // 一个高度为 0 的兄弟节点照样占一格间距，放在外面收起时就多出 12dp 空白。
+            AnimatedVisibility(
+                visible = showForm,
+                enter = expandVertically(enterTween()) + fadeIn(enterTween()),
+                exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
+            ) {
+                Column {
+                    Spacer(Modifier.height(Space.lg))
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Text(L10n.t("ms.new"), style = Type.section)
+                        Spacer(Modifier.height(Space.md))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            Column {
+                                Text(L10n.t("ms.form.project"), style = Type.micro)
+                                FluentDropdown(
+                                    options = projects.map { it.name to it.name },
+                                    selectedKey = fProject.ifBlank { null },
+                                    placeholder = L10n.t("cmp.form.selectProject"),
+                                    onSelect = { fProject = it },
+                                    modifier = Modifier.width(180.dp),
+                                )
                             }
+                            LabeledField(L10n.t("ms.name"), fName) { fName = it }
+                            LabeledField(L10n.t("cmp.ms.tagOptional"), fTag) { fTag = it }
+                            LabeledField(L10n.t("cmp.ms.dateOptional"), fDate) { fDate = it }
                         }
-                    },
-                    enabled = !busyAction,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
-                ) { Text(L10n.t("ms.form.create")) }
+                        Spacer(Modifier.height(Space.sm))
+                        LabeledField(L10n.t("cmp.ms.descOptional"), fDesc, singleLine = false) { fDesc = it }
+                        formError?.let {
+                            Spacer(Modifier.height(Space.xs))
+                            Text(it, style = Type.body.copy(color = Palette.RedText))
+                        }
+                        Spacer(Modifier.height(Space.md))
+                        Button(
+                            onClick = {
+                                when {
+                                    fProject.isBlank() -> formError = L10n.t("cmp.ms.errProject")
+                                    fName.isBlank() -> formError = L10n.t("cmp.ms.errName")
+                                    else -> {
+                                        formError = null
+                                        model.milestoneAdd(fProject, fName, fTag.ifBlank { null }, fDate.ifBlank { null }, fDesc.ifBlank { null })
+                                        fName = ""; fTag = ""; fDate = ""; fDesc = ""
+                                        showForm = false
+                                    }
+                                }
+                            },
+                            enabled = !busyAction,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
+                        ) { Text(L10n.t("ms.form.create")) }
+                    }
+                }
             }
         }
 
@@ -383,8 +357,8 @@ fun MilestonesPage(model: AppModel) {
                                     busy = busyAction,
                                     onDone = { model.milestoneAction(m.projectId, m.name, "done") },
                                     onReopen = { model.milestoneAction(m.projectId, m.name, "reopen") },
-                                    onDrop = { confirmDrop = m.projectId to m.name },
-                                    onRemove = { confirm = m.projectId to m.name },
+                                    onDrop = { model.askMilestoneConfirm(drop = true, project = m.projectId, name = m.name) },
+                                    onRemove = { model.askMilestoneConfirm(drop = false, project = m.projectId, name = m.name) },
                                     onOpenProject = { model.goRoute(AppModel.Route.PROJECT, m.projectName) },
                                 )
                             }
@@ -431,26 +405,6 @@ fun MilestonesPage(model: AppModel) {
                 }
             }
         }
-    }
-
-    // 确认弹窗（破坏动作唯一红门）
-    confirm?.let { (proj, name) ->
-        ConfirmDialog(
-            title = L10n.t("cmp.ms.confirmDelete"),
-            body = L10n.t("cmp.ms.confirmDeleteBody", name, proj),
-            confirmLabel = L10n.t("ms.row.delete"),
-            onConfirm = { model.milestoneRemove(proj, name); confirm = null },
-            onDismiss = { confirm = null },
-        )
-    }
-    confirmDrop?.let { (proj, name) ->
-        ConfirmDialog(
-            title = L10n.t("cmp.ms.confirmDrop"),
-            body = L10n.t("cmp.ms.confirmDropBody", name, proj),
-            confirmLabel = L10n.t("ms.action.drop"),
-            onConfirm = { model.milestoneAction(proj, name, "drop"); confirmDrop = null },
-            onDismiss = { confirmDrop = null },
-        )
     }
 }
 
@@ -605,30 +559,16 @@ internal fun MilestoneRow(
     }
 }
 
-/** 带破坏性操作守卫的里程碑行（详情页里程碑卡用；放弃/删除先确认，文案与里程碑页同一份）。 */
+/** 带破坏性操作守卫的里程碑行（详情页里程碑卡用；放弃/删除先确认，确认框与文案见 ConfirmDialog.kt）。 */
 @Composable
 internal fun GuardedMilestoneRow(model: AppModel, m: Milestone) {
     val busy by model.busyAction.collectAsState()
-    var pending by remember { mutableStateOf<String?>(null) } // "drop" | "remove"
     MilestoneRow(
         m = m, busy = busy,
         onDone = { model.milestoneAction(m.projectId, m.name, "done") },
         onReopen = { model.milestoneAction(m.projectId, m.name, "reopen") },
-        onDrop = { pending = "drop" },
-        onRemove = { pending = "remove" },
+        onDrop = { model.askMilestoneConfirm(drop = true, project = m.projectId, name = m.name) },
+        onRemove = { model.askMilestoneConfirm(drop = false, project = m.projectId, name = m.name) },
         onOpenProject = { model.goRoute(AppModel.Route.PROJECT, m.projectName) },
     )
-    pending?.let { kind ->
-        val drop = kind == "drop"
-        ConfirmDialog(
-            title = if (drop) L10n.t("cmp.ms.confirmDrop") else L10n.t("cmp.ms.confirmDelete"),
-            body = if (drop) L10n.t("cmp.ms.confirmDropBody", m.name, m.projectName) else L10n.t("cmp.ms.confirmDeleteBody", m.name, m.projectName),
-            confirmLabel = if (drop) L10n.t("ms.action.drop") else L10n.t("ms.row.delete"),
-            onConfirm = {
-                pending = null
-                if (drop) model.milestoneAction(m.projectId, m.name, "drop") else model.milestoneRemove(m.projectId, m.name)
-            },
-            onDismiss = { pending = null },
-        )
-    }
 }

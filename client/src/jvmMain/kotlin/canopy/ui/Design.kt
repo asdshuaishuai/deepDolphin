@@ -4,7 +4,8 @@
 //   描边一律白 alpha hairline；不再使用多色大渐变（Fluent 不用张扬渐变）。
 // 【圆角三档】chip 4 / control 4 / card 8（Fluent overlay 8）。
 // 【文字】白三级：primary 100% / secondary 66% / tertiary 45%。
-// 【动效】150ms 常规 / 300ms 浮层（Motion 令牌；曲线用默认减速近似 Fluent decelerate）。
+// 【动效】按下 75ms / 常规 150ms / 浮层 300ms（Motion 令牌）；进入减速、退出加速、退出时长 = 进入的一半
+//   ——过渡的共享件在 Interactions.kt（层反馈 / 页面进入 / 弹层宿主），调用点不裸写时长与曲线。
 // 【姿态原语】骨架占位 / 焦点环 / 悬停抬升 / 截断文本 / 徽章胶囊是三个区域共用的「姿态」层：
 //   只定形状与动效，颜色一律读令牌（骨架微光 CardHover/StrokeHover、焦点环 accent、悬停提亮 CardHover），
 //   不出现硬编码深底色——换肤（Skins.apply 写令牌）即全量换姿态外观；无限动画有总开关（Motion.animate）。
@@ -14,6 +15,8 @@ package canopy.ui
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -106,6 +109,13 @@ object Palette {
     /** 语言分布条底轨。 */
     var BarTrack by mutableStateOf(Color(0xFF303030))
 
+    /**
+     * 模态遮罩（Fluent ContentDialog 的 smoke layer）：黑 53%，压在菜单条 / 侧栏 / 内容区**整窗**之上，
+     * 弹层坐在它上面。常量不随皮肤换——浅色皮肤上同样用黑遮罩压暗（白遮罩在暗内容上会像褪色，
+     * 读不出「底下那层现在不可点」）。
+     */
+    val Scrim: Color get() = Color(0x88000000)
+
     // ── 文字三级（白 100/66/53%）──
     // 三级文字按 53% 定：原来 45% 在卡片底（#292929）上只有 4.2:1，不到正文 4.5:1 的底线；
     // 提到 53% 后在底/卡片/侧栏三种底色上都 ≥ 5:1（次级 66% 约 7.9:1）。
@@ -195,15 +205,31 @@ object Radius {
     var card by mutableStateOf(8.dp)
 }
 
-/** 动效时长（Fluent：常规 150ms / 浮层 300ms）。 */
+/**
+ * 动效时长与曲线（Fluent：常规 150ms / 浮层 300ms）。
+ *
+ * 【档位怎么用】hover / 选中这类状态变化走 [normal]；浮层（弹窗、确认框）的出现走 [slow]；
+ * 按下走 [fast]——按下是指针底下**已经发生**的事，150ms 的渐变让它像慢半拍才响应，
+ * 松开恢复再回到 [normal]。曲线：进入用减速（[decelerate]，变化集中在前段、收尾轻），
+ * 退出用加速（[accelerate]，起步轻、收尾快，看着像「被收走」而不是「闪没」）；
+ * 退出时长取进入的一半（Interactions.kt 的 exitDurationOf）。所有过渡只从这里取数。
+ */
 object Motion {
     const val normal = 150
     const val slow = 300
+    /** 按下反馈：常规档的一半。 */
+    const val fast = normal / 2
+
+    /** Fluent decelerate 曲线（全程减速）：页面 / 浮层 / 展开这类「出现」。 */
+    val decelerate: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+
+    /** Fluent accelerate 曲线（全程加速）：「消失」。 */
+    val accelerate: Easing = CubicBezierEasing(1f, 0f, 1f, 1f)
 
     /**
      * 无障碍总开关：**无限循环**动画（骨架微光这类「永远在动」的东西）必须能被关——
      * 持续运动对前庭敏感的用户不友好。false 时骨架退化为静态色块。一次性的 150ms
-     * 过渡（hover / 焦点环）不受它管：状态变化的即时反馈不属于持续运动。
+     * 过渡（hover / 焦点环 / 页面切换）不受它管：状态变化的即时反馈不属于持续运动。
      */
     var animate by mutableStateOf(true)
 }
@@ -387,22 +413,42 @@ private fun Modifier.skeletonSurface(shape: Shape): Modifier {
         animationSpec = infiniteRepeatable(tween(SkeletonSweepMillis, easing = LinearEasing)),
         label = "skeletonBand",
     )
-    return clip(shape).drawBehind {
-        drawRect(Palette.CardHover)
-        // 高光带从左扫到右：带宽与位移按最长边归一，长条与方块两种占位节奏一致
-        val band = maxOf(size.width, size.height) * 0.6f
-        val left = (size.width + band) * x - band
-        drawRect(
+    // 高光带的画刷按条带尺寸记一次（换肤换了 StrokeHover 也重记）。原先在 drawBehind 里每帧
+    // new 一个线性渐变：看板加载态 12 个骨架 × 60 帧 = 每秒七百多个渐变对象，而它们的形状
+    // 只取决于条带宽高。尺寸在绘制期才知道：首帧只画底色，把量到的尺寸记下来，下一帧换上新画刷。
+    var bandSize by remember { mutableStateOf(Size.Zero) }
+    val bandBrush = remember(bandSize, Palette.StrokeHover) {
+        if (bandSize == Size.Zero) {
+            null
+        } else {
             Brush.linearGradient(
                 0f to Color.Transparent,
                 0.5f to Palette.StrokeHover,
                 1f to Color.Transparent,
-                start = Offset(left, 0f),
-                end = Offset(left + band, size.height),
-            ),
-        )
+                start = Offset.Zero,
+                end = Offset(bandSize.width, 0f),
+            )
+        }
+    }
+    return clip(shape).drawBehind {
+        drawRect(Palette.CardHover)
+        // 高光带从左扫到右：带宽与位移按最长边归一，长条与方块两种占位节奏一致
+        val band = maxOf(size.width, size.height) * 0.6f
+        val strip = Size(band, size.height)
+        val brush = bandBrush
+        if (brush != null && bandSize == strip) {
+            drawRect(brush, topLeft = Offset(sweepLeft(size.width, band, x), 0f), size = strip)
+        } else {
+            bandSize = strip
+        }
     }
 }
+
+/**
+ * 骨架高光带左缘的位置（纯函数，判据见 MotionTest）：[x] 0 → 整条带在左侧外，1 → 整条带在右侧外——
+ * 两端都不露半截，扫过一轮的头尾不跳。
+ */
+internal fun sweepLeft(width: Float, band: Float, x: Float): Float = (width + band) * x - band
 
 /**
  * 单行文字占位（loading 姿态）。圆角走 Radius.chip 令牌——粗野皮肤 radius=0 时骨架自然变方块，

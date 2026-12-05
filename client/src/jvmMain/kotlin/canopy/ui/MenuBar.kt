@@ -12,6 +12,7 @@ package canopy.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -119,13 +120,16 @@ private fun MenuAnchor(
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    // 悬停提亮、按下走按下面（原来是裸 clickable：没有悬停，按下是一圈 Material 波纹）
+    val interaction = remember { MutableInteractionSource() }
     Box {
         Text(
             label,
             style = Type.body,
             color = Palette.TextPrimary,
             modifier = Modifier
-                .clickable { open = true }
+                .subtleLayer(interaction, radius = Radius.control)
+                .clickable(interactionSource = interaction, indication = null) { open = true }
                 .padding(horizontal = Space.md, vertical = 4.dp),
         )
         DropdownMenu(

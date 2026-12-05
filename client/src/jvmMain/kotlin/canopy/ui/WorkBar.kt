@@ -18,8 +18,11 @@
 
 package canopy.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -150,8 +153,6 @@ fun WorkBar(model: AppModel) {
 private fun ScopePicker(model: AppModel, projects: List<Project>, current: ScopeChoice) {
     var open by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(if (hovered) Palette.CardHover else Color.Transparent, tween(Motion.normal), label = "scopeBg")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -159,8 +160,7 @@ private fun ScopePicker(model: AppModel, projects: List<Project>, current: Scope
             // 工作条常驻全页，范围选择器是键盘路径最先摸到的裸点击点之一：
             // Tab 落上出 accent 环（鼠标取焦不出现），环画在 clip 上游才不被裁掉。
             .focusRing()
-            .clip(RoundedCornerShape(Radius.control))
-            .background(bg)
+            .subtleLayer(interaction, radius = Radius.control)
             .clickable(interactionSource = interaction, indication = null) { open = true }
             .padding(horizontal = 8.dp),
     ) {
@@ -235,12 +235,20 @@ private fun DualTrackPipeline(model: AppModel, scoped: String?, busy: Boolean, p
             enabled = !busy,
             container = Palette.Deep,
         )
-        if (busy) {
-            CircularProgressIndicator(
-                Modifier.size(14.dp),
-                color = Palette.AccentText,
-                strokeWidth = 2.dp,
-            )
+        // 忙碌转圈横向展开 / 收起（原来一出现就把左边的按钮挤一下、一消失又弹回去）
+        AnimatedVisibility(
+            visible = busy,
+            enter = fadeIn(enterTween()) + expandHorizontally(enterTween(), expandFrom = Alignment.Start),
+            exit = fadeOut(exitTween()) + shrinkHorizontally(exitTween(), shrinkTowards = Alignment.Start),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(Space.sm))
+                CircularProgressIndicator(
+                    Modifier.size(14.dp),
+                    color = Palette.AccentText,
+                    strokeWidth = 2.dp,
+                )
+            }
         }
     }
 }

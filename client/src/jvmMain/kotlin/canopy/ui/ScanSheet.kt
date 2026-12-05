@@ -13,29 +13,22 @@
 
 package canopy.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import canopy.engine.ScanCandidate
 import canopy.engine.ScanPayload
-import androidx.compose.foundation.layout.PaddingValues
 
 // ── 路径判定（mac PathInput 对位；三态不压成 Bool——「不存在」和「是文件」是两句不同的话）──
 
@@ -97,7 +90,7 @@ fun scanAggregateLine(r: ScanPayload): String = buildString {
 // ── 扫描单（sheet 形态对位 mac：模式切换 + 表单 + 逐项目结果 + 失败原因）──
 
 @Composable
-fun ScanSheet(model: AppModel, initialSingle: Boolean) {
+fun ScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) {
     var single by remember { mutableStateOf(initialSingle) }
     var path by remember { mutableStateOf(System.getProperty("user.home") ?: "") }
     var name by remember { mutableStateOf("") }
@@ -118,21 +111,8 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean) {
     val depthProblem = if (single) null else if (depthInt == null || depthInt !in 1..6) L10n.t("cmp.scan.depthRange") else null
     val canRun = !busy && preparedPath != null && depthProblem == null
 
-    Dialog(
-        onDismissRequest = { model.closeScanSheet() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.46f)
-                .fillMaxHeight(0.7f)
-                .clip(RoundedCornerShape(Radius.card))
-.shadow(12.dp, RoundedCornerShape(Radius.card))
-                .background(Palette.Popover)
-                .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))
-                .padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.md),
-        ) {
+    SheetPresence(present = present, onDismissRequest = { model.closeScanSheet() }) { motion ->
+        SheetSurface(Modifier.fillMaxWidth(0.46f).fillMaxHeight(0.7f), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
             // ── 标题 + 模式切换（mac segmented Picker 对位：scan.tab.single / scan.tab.batch）──
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -169,30 +149,32 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean) {
                         scope.launch { pickDirectory(path)?.let { path = it } }
                     })
                 }
+                // 单个 / 批量的第二行（名称 ↔ 深度）硬切：两行同高（36），切换不跳版。
+                // 不做交叉淡入——两个输入框叠印的中间帧是「重影」，输入框不是可以叠的表面（同仪表盘/看板，2026-12-05 撤）
                 if (single) {
-                    OutlinedTextField(
-                        colors = fluentTextFieldColors(),
-                        value = name,
-                        onValueChange = { name = it },
-                        placeholder = { Text(L10n.t("cmp.scan.nameOptional"), style = Type.micro) },
-                        singleLine = true,
-                        textStyle = Type.body,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         OutlinedTextField(
                             colors = fluentTextFieldColors(),
-                            value = depth,
-                            onValueChange = { depth = it },
-                            placeholder = { Text(L10n.t("bulk.deepWord"), style = Type.micro) },
+                            value = name,
+                            onValueChange = { name = it },
+                            placeholder = { Text(L10n.t("cmp.scan.nameOptional"), style = Type.micro) },
                             singleLine = true,
                             textStyle = Type.body,
-                            modifier = Modifier.width(90.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Text(L10n.t("cmp.scan.depthLabel"), style = Type.micro)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            OutlinedTextField(
+                                colors = fluentTextFieldColors(),
+                                value = depth,
+                                onValueChange = { depth = it },
+                                placeholder = { Text(L10n.t("bulk.deepWord"), style = Type.micro) },
+                                singleLine = true,
+                                textStyle = Type.body,
+                                modifier = Modifier.width(90.dp),
+                            )
+                            Text(L10n.t("cmp.scan.depthLabel"), style = Type.micro)
+                        }
                     }
-                }
                 pathProblem?.let { Text("⚠ $it", style = Type.micro.copy(color = Palette.AmberText)) }
                 depthProblem?.let { Text("⚠ $it", style = Type.micro.copy(color = Palette.AmberText)) }
 
@@ -278,18 +260,27 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean) {
 private fun extractCount(aggregate: String, label: String): Long =
     Regex("$label (\\d+)").find(aggregate)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
 
-/** 模式切换胶囊（mac segmented picker 的近似：选中 accent 底、未选中描边）。 */
+/** 模式切换胶囊（mac segmented picker 的近似：选中 accent 底、未选中描边）。判据要量像素，放开到模块内。 */
 @Composable
-private fun ScanModeTab(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ScanModeTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Text(
         label,
         style = Type.micro.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
         color = if (selected) Palette.OnAccent else Palette.TextSecondary,
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) Palette.Accent else Color.Transparent)
+            // 悬停提亮、按下走按下面（选中的 accent 胶囊按下还是 accent，只是压暗——选中态不丢）。
+            // 静置色也由这一层画：后面**不许**再挂静态 background——链上靠后的画在上面，
+            // 会把动画层整个盖住（选中的那颗曾因此怎么点都没反应，MotionTest 逐文件守着）
+            .subtleLayer(
+                interaction,
+                radius = 999.dp,
+                idle = if (selected) Palette.Accent else Color.Transparent,
+                hover = if (selected) Palette.AccentHover else Palette.CardHover,
+                pressed = if (selected) pressedOf(Palette.Accent, Palette.OnAccent) else Palette.CardPressed,
+            )
             .border(Material.borderWidth, if (selected) Palette.Accent else Palette.Stroke, RoundedCornerShape(999.dp))
-            .clickable { onClick() }
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }

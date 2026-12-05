@@ -162,22 +162,14 @@ fun FluentDropdown(
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
     val focusedLook = open
-    val border by androidx.compose.animation.animateColorAsState(
+    val border = animateTone(
         when {
             !enabled -> Palette.Stroke
             focusedLook -> Palette.AccentText
-            hovered -> Palette.StrokeHover
             else -> Palette.StrokeHover
         },
-        androidx.compose.animation.core.tween(Motion.normal),
         label = "dropdownBorder",
-    )
-    val bg by androidx.compose.animation.animateColorAsState(
-        if (hovered && enabled) Palette.CardHover else Color.Transparent,
-        androidx.compose.animation.core.tween(Motion.normal),
-        label = "dropdownBg",
     )
     val selectedLabel = options.firstOrNull { it.first == selectedKey }?.second
     Box(modifier) {
@@ -188,9 +180,9 @@ fun FluentDropdown(
                 // 键盘聚焦挂 accent 环（鼠标取焦不出现），与文本框聚焦 accent 描边同一语义——
                 // open 只是「菜单张着」的视觉，键盘用户 Tab 落上也得看得出焦点在这
                 .focusRing(enabled = enabled)
-                .clip(RoundedCornerShape(Radius.control))
-                .background(bg)
-                .border(Material.borderWidth, border, RoundedCornerShape(Radius.control))
+                // 悬停提亮、按下走按下面（层反馈见 Interactions.kt）；描边在绘制期读动画值
+                .subtleLayer(interaction, radius = Radius.control, enabled = enabled)
+                .toneStroke(border, Material.borderWidth, Radius.control)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled) { open = true }
                 .padding(horizontal = 12.dp),
         ) {
