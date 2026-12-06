@@ -1211,3 +1211,23 @@ GlassCard 两方向 / 解析缓存 / 骨架带 / 曲线方向 / NoRipple 接线 
 **判据**：`DirectoryPickerTest` 守卫更新为三道（`SELECT_FOLDER` 在、`DIRECTORIES_ONLY` 兜底在、
 结果过 `isDirectory`）+ 不许换回 FileDialog；负控 2 条真红（原生分支改文件模式、兜底改文件模式）；
 门禁（禁缓存）`passed=343 skipped=1 failed=0`。
+
+## 目录选择器第六版：Linux 走 portal——选择器跟系统版本来（2026-12-06，用户两次定调）
+
+第五版在 Linux 固定 python3+GTK 的 FileChooserDialog，用户再次纠正方向：「linux 的原生是根据系统
+的版本来搞的，你看 deepin，他有自己的，你用啥 gtk 的」。**Linux 的「原生」= 该桌面自己的选择器**
+（deepin 上就是 deepin 文管的那个——用户第一张截图里「想要的样子」）。
+
+**实现**：Linux 走 **xdg-desktop-portal 的 FileChooser 接口**（`gdbus call` 发起 `OpenFile` +
+`directory=true` + `current_folder` 字节预置；后台 `gdbus monitor` 等 `Response` 信号拿 `file://`
+结果，再过 `isDirectory` 验证；`handle_token` 定位、结束 `Request.Close` 收尾）。本机 `default=dde`
++ `xdg-desktop-portal-dde` 在跑——deepin 上弹 deepin 文管的目录选择（图 1 的样子）；GNOME/KDE
+各自 portal 后端弹各自的原生选择器——**跟系统版本来**，这正是 portal 的设计意图。
+mac = osascript `choose folder`（NSOpenPanel）、Windows = PowerShell + FolderBrowserDialog（Win32），
+都是系统自带零依赖。每平台只弹自己那一个对话框：取消 = 直接结束（结构上不存在第二层；
+「两层打开」事故的根源——取消被当成不可用落兜底——已随三态分派移除）。
+
+**判据**：`platformOf` 分派判据（前缀匹配、未来系统名落对分支）+ 源码守卫（三平台原生路全接线、
+Swing 最后防线每平台恰一条、禁 FileDialog / FileChooserNative / 自绘 GTK 对话框）；负控 2 条真红
+（portal 改选文件 → 红；mac 分派错到 Linux → 红）。门禁（禁缓存）`passed=343 skipped=1 failed=0`。
+设备包重打（含本修复，不安装）。

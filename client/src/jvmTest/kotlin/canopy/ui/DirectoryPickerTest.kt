@@ -4,14 +4,15 @@
 // ① 预置路径的推导 [seedFor]（「选中的起点 = 已填的值」）：目录 → 直接用作起点；文件/不存在 → 用父目录 +
 //    文件名（原生对话框里会预选中它）；空 → 用户家目录。判据直接调**生产函数**——早期这文件里
 //    揣着一份拷贝，生产逻辑改了这里不红（2026-12-06 顺手改掉）；
-// ② 纯目录模式不退回文件模式：AWT 的 FileDialog + 文件名过滤器只管**显示**不管**选择**（Linux 上
-//    文件照样能选，2026-12-06 用户截图反馈）；项目 JDK 的 FileDialog 又没有 DIRECTORY 常量、
-//    setMode(2) 实抛 IllegalArgumentException（探针实测），原生 AWT 目录模式写不出来；
-//    本机 zenity 是阉割构建（「此对话框不支持 --directory」）。第三版起选择器是「原生优先」：
-//    桌面系统自有的 python3 + PyGObject（GTK3）开 Gtk.FileChooserNative 的 SELECT_FOLDER——
-//    跟桌面完全同主题（用户要的「图 1 那种样子」）、GTK 层面只能选目录；没有 python3 + GTK 的
-//    机器退回 JFileChooser 纯目录兜底。两条路都必须保证**选不出文件**，且返回结果再过一道
-//    isDirectory 守卫（源码级，防有人换成文件模式）；
+// ② 平台分派 [platformOf]（纯函数）：用户定调（2026-12-06）「无论是 win，还是 mac 都要用系统原始的，
+//    linux 也是」「linux 的原生是根据系统的版本来搞的——deepin 他有自己的」——
+//    Linux 走 **xdg-desktop-portal 的 FileChooser**（default=dde：deepin 上弹 deepin 文管的目录选择，
+//    GNOME/KDE 各自原生——「跟系统版本来」；本机 xdg-desktop-portal-dde 在跑，链路探针实测通过）；
+//    macOS 走 osascript `choose folder`（NSOpenPanel）；Windows 走 PowerShell + FolderBrowserDialog
+//    （Win32）。前缀匹配：未来系统名也落对分支；
+// ③ 源码守卫：三平台的原生路全部接线、每平台只挂一条 Swing 最后防线（原生命令拉不起的 stripped
+//    环境才走到，正常机器只见原生对话框、且取消绝不弹第二层）、不许换回 FileDialog（此 JDK 目录
+//    模式实抛）/ FileChooserNative（绕 portal）/ 自绘 GTK 对话框（用户：「你用啥 gtk 的」）。
 package canopy.ui
 
 import java.io.File
@@ -35,28 +36,34 @@ class DirectoryPickerTest {
     }
 
     @Test
-    fun thePickerIsDirectoryOnly() {
-        // FileDialog + 文件名过滤器 = 文件可被选中的那条弯路（已出过事故）；「好丑」的 Swing 外观也是
-        // 一版教训。现在：原生 python3+GTK 的 SELECT_FOLDER 目录选择器优先、JFileChooser 纯目录兜底，
-        // 两条路都选不出文件。
-        // 只查**代码行**（滤掉注释——文件头把 FileDialog 的来历写了一整段，守卫不能咬自己的说明）
+    fun platformDispatchFollowsTheUserRuling() {
+        // 用户定调：三平台都用系统原生目录选择器——分派不能把平台送错原生路
+        assertEquals(PickerPlatform.WINDOWS, platformOf("Windows 11"))
+        assertEquals(PickerPlatform.WINDOWS, platformOf("Windows Server 2022"))
+        assertEquals(PickerPlatform.WINDOWS, platformOf("Windows 12"), "未来系统名：前缀匹配落对分支")
+        assertEquals(PickerPlatform.MAC, platformOf("Mac OS X"))
+        assertEquals(PickerPlatform.LINUX, platformOf("Linux"))
+        assertEquals(PickerPlatform.LINUX, platformOf(""), "未知系统按 Linux（portal 路）处理")
+    }
+
+    @Test
+    fun everyPlatformGetsItsNativeFolderPicker() {
+        // 三平台的系统原生路全部接线；Swing 只允许作为每平台一条的「最后防线」（3 个分支各一处）；
+        // FileDialog（此 JDK 目录模式实抛）、FileChooserNative（绕 portal）、自绘 GTK 对话框
+        // （用户点名否掉）都不许回来。
+        // 只查**代码行**（滤掉注释——文件头把来历写了一整段，守卫不能咬自己的说明）
         val code = java.io.File("src/jvmMain/kotlin/canopy/ui/DirectoryPicker.kt")
             .readLines().filter { it.trimStart().startsWith("//") == false }.joinToString("\n")
+        assertTrue(code.contains("osascript") && code.contains("choose folder"), "macOS：osascript choose folder（NSOpenPanel 原生）")
+        assertTrue(code.contains("FolderBrowserDialog"), "Windows：PowerShell + FolderBrowserDialog（Win32 原生）")
         assertTrue(
-            code.contains("Gtk.FileChooserAction.SELECT_FOLDER"),
-            "原生分支必须是 GTK 的 SELECT_FOLDER（桌面同主题、只能选目录）",
+            code.contains("org.freedesktop.portal.FileChooser.OpenFile") && code.contains("'directory': <true>"),
+            "Linux：portal 的 FileChooser OpenFile(directory=true)——选择器跟系统版本来（deepin 弹 deepin 的）",
         )
-        assertTrue(
-            code.contains("JFileChooser.DIRECTORIES_ONLY"),
-            "没有 python3+GTK 时兜底必须是 JFileChooser 的纯目录模式（文件不可选）",
-        )
-        assertTrue(
-            code.contains("isDirectory"),
-            "选出的结果必须再过一道 isDirectory 守卫（防哪条路漏进文件）",
-        )
-        assertTrue(
-            !code.contains("FileDialog("),
-            "AWT FileDialog 的目录模式在这个 JDK 上不存在 / 只管显示不管选择，不许再走回头路",
-        )
+        assertEquals(3, Regex(Regex.escape("?: swingDirectoryPicker(")).findAll(code).count(),
+            "Swing 最后防线每个平台分支只允许一条（取消/成功路径绝不落到它——「两层打开」事故）")
+        assertTrue(!code.contains("FileDialog("), "AWT FileDialog 目录模式在此 JDK 实抛，不许走回头路")
+        assertTrue(!code.contains("FileChooserNative"), "FileChooserNative 绕 portal 行为不受控，不许走回头路")
+        assertTrue(!code.contains("Gtk.FileChooserDialog"), "自绘 GTK 对话框用户点名否掉（deepin 有自己的），不许走回头路")
     }
 }
