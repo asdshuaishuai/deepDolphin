@@ -1171,3 +1171,22 @@ GlassCard 两方向 / 解析缓存 / 骨架带 / 曲线方向 / NoRipple 接线 
 - **测试环境隔离缺口（顺手补上）**：`devapp.sh` 此前只隔离 `DEEPGIT_HOME`；客户端自己的 settings.conf
   （皮肤 / 语言 / 定时档）走 `XDG_CONFIG_HOME`，测试实例读写的是用户真实那份——查证本轮未被写过
   （mtime 2026-12-04 早于实例启动），启动脚本已补 `XDG_CONFIG_HOME=/tmp/canopy-ui/xdg-config`。
+
+## 目录选择器：真目录模式（2026-12-06，用户截图反馈）
+
+**用户口径**：「这个选择目录你需要优化一下啊，现在必须选择具体文件才行，得改成文件目录」。
+
+**根因（先量）**：第一版（2026-12-04）用 AWT `FileDialog` + 文件名过滤器「只显示目录」——
+在 Linux（GTK）上过滤器只过滤**显示**，不限制**选择**：文件列表照样能点、还能手敲文件名
+（用户截图里 `~/.local/opt` 下面列的全是 `cambium` 文件）。
+另一个候选方案（Win/Mac 用原生 `FileDialog` DIRECTORY 模式）也验掉了：项目 JDK
+（`~/.local/jdk` 的 jdk-21.0.13.1）的 `java.awt.FileDialog` **只有 `LOAD` / `SAVE` 两个模式常量，
+没有 `DIRECTORY`**（javap 实测）——原生分支在这个构建上根本写不出来。
+
+**改法**：全平台统一 Swing `JFileChooser` 的纯目录模式（`DIRECTORIES_ONLY`，过滤器保持「全部文件」
+——`.config` / `.local` 这类点目录也看得见）；预置推导（选中的起点 = 已填的值）抽成生产函数 `seedFor`。
+**判据**：`DirectoryPickerTest` 两条——预置推导（改判据直接调生产函数，不再揣拷贝）+
+源码级守卫（选择器必须是 `JFileChooser.DIRECTORIES_ONLY`、不许换回 `FileDialog`，只查代码行不咬注释）。
+负控 2 条真红（摘纯目录模式 → 守卫红；改坏预置推导 → seed 判据红）。门禁（禁缓存）
+`passed=343 skipped=1 failed=0`。真窗口核对待用户实例退出后自动补做（后台看门狗，
+`/tmp/ui/verify-pickdir.sh`）。设备包将重打（含本修复，不安装——安装由用户自己做）。
