@@ -1259,3 +1259,19 @@ L10n 新键 5 个 ×4 语言（cmp.pick.up / home / empty / unreadable / confirm
 重启，列表永远停在骨架（用户实测「打不开」）。修法：effect key 加上 present，翻 true 即重读
 （DirectoryPickerDialog.kt 注释有完整推理）。测试驱动器（/tmp/ui/uiinput.py）守卫同步放宽：
 指针落在本实例任何窗口（含 Compose Dialog 的独立 X 窗口，按 _NET_WM_PID→进程祖先链认）都放行。
+
+## 全局间距收敛：4px 网格（2026-12-06，用户：「我要的是全局的优化」）
+
+扫描单页签那处只是例子——全局把**文字与组件之间的间距**统一规整。量出 ui/ 全部 85 处裸 dp，
+其中**间距类**（spacedBy / Spacer / padding）约 40 处散落在档位外：6dp 图标-文字间距 ×16、
+spacedBy(2/3/6)、Spacer(2/3/5/10)、chip 内边距 horizontal=10（×11）、padding(start=18/23)。
+
+**收敛**（全部落到 4px 网格 = Space 令牌档 4/8/12/16/20/24）：6 → sm(8)（图标-文字与密集组内行距，
+Fluent 同款）；3/4 → xs(4)；5/10 → sm 或 md；chip 内边距 10 → md(12)、垂直 4/5/6 → xs(4)；
+`padding(start = 23)` 提为命名常量 `NavTextIndent`（刻意对齐值，导航项内边距上档位时同步 23→25）。
+2dp / 1dp（分段条内、发丝线）保留为极紧凑白名单。
+
+**守卫**：`DesignRefinementTest.spacingStaysOnTheFourPixelGrid`——界面代码的间距类裸 dp
+（spacedBy / Spacer / padding 三类，只查代码行）必须是 4 的倍数或 ≤2dp，任何 3/5/6/10/18 之类
+回来即红。**验收**：守卫绿 + 全量门禁（禁缓存）`passed=345 skipped=1 failed=0`（净增 1 条）+
+真窗口对照（扫描单排版段落清晰、侧栏对齐未破坏）。

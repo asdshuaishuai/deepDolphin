@@ -233,7 +233,7 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                                 .clickable(interactionSource = toggleInteraction, indication = null) {
                                     selected = if (selected.size == files.size) emptySet() else defaultCommitSelection(files)
                                 }
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                .padding(horizontal = Space.md, vertical = Space.xs),
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
@@ -243,7 +243,7 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                     }
                     // 类型前缀（复用既有类型选择：词表 + 拼装判定都在 ProjectDetailView.kt 纯函数层）
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Space.xs),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     ) {
@@ -299,7 +299,7 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                     feedback?.let { fb ->
                         if (fb.op == "commit" && fb.project == project && !fb.ok) {
                             IconBox(FluentIcon.ErrorCircle, size = 14.dp, tint = Palette.AmberText)
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(Space.sm))
                             Text(
                                 fb.text.trim().take(200).ifEmpty { "（引擎未给出原因）" },
                                 style = Type.micro.copy(color = Palette.AmberText),

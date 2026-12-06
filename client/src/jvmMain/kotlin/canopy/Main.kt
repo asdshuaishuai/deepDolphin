@@ -392,7 +392,7 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
                     .padding(horizontal = Space.sm, vertical = 6.dp),
             ) {
                 IconBox(FluentIcon.Search, size = 16.dp, tint = Palette.TextSecondary)
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(Space.sm))
                 BasicTextField(
                     value = projectQuery,
                     onValueChange = { projectQuery = it },
@@ -609,6 +609,10 @@ private fun PageStage(model: AppModel, route: AppModel.Route, selected: String?)
     }
 }
 
+/** 导航文字左缘的缩进常量：导航项 padding(horizontal = Space.md) + 图标偏移 13dp 之和；
+ * 有名字防止被「顺手归档」改掉破坏对齐（导航项内边距上 4px 网格时同步 +2）。 */
+private val NavTextIndent = 25.dp
+
 /** 分组小标题（mac List Section header 对位：大写微字号 + tertiary 色）。 */
 @Composable
 fun NavGroupLabel(label: String) {
@@ -616,7 +620,7 @@ fun NavGroupLabel(label: String) {
         label.uppercase(),
         style = Type.micro.copy(fontWeight = FontWeight.Bold),
         color = Palette.TextTertiary,
-        modifier = Modifier.padding(start = 23.dp, top = Space.md, bottom = Space.xs), // 与导航文字左缘对齐
+        modifier = Modifier.padding(start = NavTextIndent, top = Space.md, bottom = Space.xs), // 与导航文字左缘对齐
     )
 }
 
@@ -642,7 +646,7 @@ fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentI
             .fillMaxWidth()
             .then(layer)
             .clickable(interactionSource = interaction, indication = null) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = Space.md, vertical = Space.sm),
     ) {
         // Fluent 选中 pill 指示条（3dp 宽 16dp 高圆条，accent）：选中时 75ms 到位、取消时 150ms 退
         // 与透明之间的颜色动画走预乘插值（Interactions.kt 的 animateLayerColor）：非预乘的话它会先闪一下黑
@@ -655,11 +659,11 @@ fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentI
             Modifier.width(3.dp).height(16.dp)
                 .drawBehind { drawRoundRect(pill, cornerRadius = CornerRadius(2.dp.toPx())) }
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(Space.sm))
         // 图标（Fluent NavigationView：选中项图标转 accent，未选中跟随次级文字）
         icon?.let {
             IconBox(it, size = 18.dp, tint = if (selected) Palette.AccentText else Palette.TextSecondary)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(Space.sm))
         }
         Text(
             label,
@@ -743,13 +747,13 @@ fun RepoItem(label: String, status: String?, dirtyCount: Long?, unreadable: Bool
             .then(layer)
             // 读不出的行也能点进去看原因（enabled = !unreadable 等于把失败藏起来）
             .clickable(interactionSource = interaction, indication = null) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = Space.md, vertical = Space.xs),
     ) {
         // 状态点读引擎的分支档位（mac StatusDot(status:) 对位）；读不出来 = 红点
         Box(
             Modifier.size(8.dp).background(repoRowTint(status, unreadable), androidx.compose.foundation.shape.CircleShape)
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(Space.sm))
         Text(
             label,
             style = Type.micro.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
@@ -760,7 +764,7 @@ fun RepoItem(label: String, status: String?, dirtyCount: Long?, unreadable: Bool
         dirtyCount?.let {
             Spacer(Modifier.width(Space.xs))
             Box(Modifier.size(6.dp).background(Palette.Amber, androidx.compose.foundation.shape.CircleShape))
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(Space.xs))
             Text(it.toString(), style = Type.micro, color = Palette.AmberText)
         }
     }

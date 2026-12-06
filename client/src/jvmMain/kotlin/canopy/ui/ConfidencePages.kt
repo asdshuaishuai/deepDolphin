@@ -525,7 +525,7 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             )
             .toneStroke(stroke, Material.borderWidth, Radius.chip)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = Space.md, vertical = Space.xs),
     )
 }
 

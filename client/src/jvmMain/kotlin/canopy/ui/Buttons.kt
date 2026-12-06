@@ -143,7 +143,7 @@ fun FluentButton(
     ButtonChrome(onClick, modifier, enabled, bgIdle, bgHover, fg, outlined = container == null && emphasis == Emphasis.Standard) {
         icon?.let {
             IconBox(it, size = 16.dp, tint = fg)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.sm))
         }
         // 标签不带颜色：跟 ButtonChrome 给的内容色走（Type.body 自带主文字色，会把它盖掉——实心按钮上就成了白字压粉彩）
         Text(text, style = Type.body.copy(fontWeight = FontWeight.Medium, color = Color.Unspecified), maxLines = 1, overflow = TextOverflow.Clip)
@@ -152,7 +152,7 @@ fun FluentButton(
         // 原来固定白底在浅色皮肤上贴浅绿/浅紫按钮对比不够；形状与内边距收敛到 pill 令牌（h8/v2），
         // 与 DashboardView.Pill 同形同距
         if (badge != null) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.sm))
             Text(
                 badge,
                 style = Type.micro.copy(fontWeight = FontWeight.Bold, color = readableOn(Palette.TextPrimary)),

@@ -403,7 +403,7 @@ private fun GraphReceiptChip(receipt: GraphReceipt, onDismiss: (() -> Unit)?, mo
             .clip(RoundedCornerShape(Radius.chip))
             .background(if (receipt.ok) Palette.Card else Palette.Amber.copy(alpha = 0.10f))
             .border(Material.borderWidth, if (receipt.ok) Palette.Stroke else Palette.Amber.copy(alpha = 0.45f), RoundedCornerShape(Radius.chip))
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = Space.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBox(
@@ -462,11 +462,11 @@ fun GraphEntryChip(label: String, icon: FluentIcon, tint: Color, enabled: Boolea
             .subtleLayer(interaction, radius = Radius.control, idle = Palette.Card, hover = Palette.CardHover, enabled = enabled)
             .toneStroke(stroke, Material.borderWidth, Radius.control)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = Space.md, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBox(icon, size = 16.dp, tint = if (enabled) tint else Palette.TextTertiary)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(Space.sm))
         Text(label, style = Type.body, color = if (enabled) Palette.TextPrimary else Palette.TextTertiary)
     }
 }

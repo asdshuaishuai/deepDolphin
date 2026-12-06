@@ -266,7 +266,7 @@ private fun AppearanceCard() {
         Text(L10n.t("cmp.settings.appearance"), style = Type.section)
         Spacer(Modifier.height(Space.sm))
         Skins.all.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.padding(vertical = 3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.padding(vertical = Space.xs)) {
                 row.forEach { skin ->
                     val selected = skin.id == current
                     // 可点就该有 hover 反馈：chip 只原地提亮（Card→CardHover，Pivot/IconButton 同一笔
@@ -282,21 +282,21 @@ private fun AppearanceCard() {
                                 pressed = if (selected) pressedOf(Palette.Accent, Palette.OnAccent) else Palette.CardPressed,
                             )
                             .clickable(interactionSource = interaction, indication = null) { message = Skins.select(skin.id) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = Space.md, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // 三色预览点：底 / 卡片 / 强调——一眼看出这套皮肤的成色
                         listOf(skin.bgBase, skin.card, skin.accent).forEach { c ->
                             androidx.compose.foundation.layout.Box(
                                 Modifier
-                                    .padding(end = 3.dp)
+                                    .padding(end = Space.xs)
                                     .size(9.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .border(Material.borderWidth.coerceAtMost(1.dp), Palette.StrokeHover, RoundedCornerShape(999.dp))
                                     .background(c),
                             )
                         }
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(Space.xs))
                         Text(
                             if (L10n.language == AppLanguage.EN) skin.titleEn else skin.titleZh,
                             style = Type.label,
@@ -834,7 +834,7 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
                     Role.user -> Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         Box(
                             Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.Accent.copy(alpha = 0.18f))
-                                .padding(10.dp)
+                                .padding(Space.md)
                         ) { Text(m.text, style = Type.body) }
                     }
                     // 助手回答全部原生 Markdown（不再只给最新一条走 WebView）：不起 JCEF，
@@ -844,7 +844,7 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
                     }
                     else -> if (m.isError) Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(Space.sm))
                         Text(m.text.take(120), style = Type.micro.copy(color = Palette.AmberText))
                     }
                 }

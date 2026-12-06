@@ -126,7 +126,7 @@ fun Pill(text: String, color: Color, dot: Boolean = false) {
         val on = readableOn(color)
         if (dot) {
             Box(Modifier.size(6.dp).background(on, androidx.compose.foundation.shape.CircleShape))
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(Space.xs))
         }
         Text(text, style = Type.micro.copy(fontWeight = FontWeight.SemiBold), color = on)
     }
@@ -174,9 +174,9 @@ fun FlowLegend(items: List<Triple<String, String, Color>>) {
         items.forEach { (label, count, color) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(color, RoundedCornerShape(2.dp)))
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(Space.xs))
                 Text(label, style = Type.micro)
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(Space.xs))
                 Text(count, style = Type.micro.copy(fontWeight = FontWeight.Medium), color = Palette.TextSecondary)
             }
         }
@@ -257,7 +257,7 @@ fun DashboardPage(model: AppModel) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(L10n.t("dash.title"), style = Type.display)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(Space.xs))
                     Text(dashSummaryLine(kpis), style = Type.label)
                 }
                 // 一键项目群说明（mac GroupBriefButton 对位）：AI 融进操作——固定问题预填打开 agent sheet
@@ -306,7 +306,7 @@ fun DashboardPage(model: AppModel) {
                                                 idle = if (selected) Palette.CardHover else Color.Transparent,
                                             )
                                             .clickable(interactionSource = chipInteraction, indication = null) { model.dashFilter = filter.copy(span = s) }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            .padding(horizontal = Space.md, vertical = Space.xs),
                                     )
                                 }
                             }
@@ -333,7 +333,7 @@ fun DashboardPage(model: AppModel) {
                                                 .clickable(interactionSource = typesInteraction, indication = null) { typesOpen = !typesOpen }
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = Space.md, vertical = Space.xs)
                                     .width(170.dp),
                             )
                         }
@@ -366,11 +366,11 @@ fun DashboardPage(model: AppModel) {
                     ) {
                         if (reindexBusy) {
                             CircularProgressIndicator(Modifier.size(12.dp), color = Palette.AccentText, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(Space.sm))
                             Text(L10n.t("cmp.dash.reindexing"), style = Type.body)
                         } else {
                             IconBox(FluentIcon.ArrowSync, size = 16.dp)
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(Space.sm))
                             Text(L10n.t("dash.reindex"), style = Type.body)
                         }
                     }
@@ -476,7 +476,7 @@ fun DashboardPage(model: AppModel) {
                         }
                     } else {
                         val slice = milestoneCardSlice(items.size)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             items.take(slice.shown).forEach { m ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     val done = m.status == "done"
@@ -513,7 +513,7 @@ fun DashboardPage(model: AppModel) {
             if (d.activeProjects.isNotEmpty()) {
                 SectionCard(L10n.t("dash.active.title", d.activeProjects.size), Modifier.fillMaxWidth()) {
                     d.activeProjects.forEach { a ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(7.dp).background(Palette.GreenText, CircleShape))
                             Spacer(Modifier.width(Space.sm))
                             Text(a.name, style = Type.body)
@@ -559,7 +559,7 @@ private fun CommitTypeLine(label: String, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
             .subtleLayer(interaction, radius = Radius.chip)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = Space.md, vertical = Space.xs),
     )
 }
 

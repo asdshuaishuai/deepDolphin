@@ -123,4 +123,23 @@ class DesignRefinementTest {
         assertEquals(12, Composition12.size)
         assertEquals(12, Composition12.distinct().size, "12 色不许取模复用")
     }
+
+    @Test
+    fun spacingStaysOnTheFourPixelGrid() {
+        // 间距纪律（2026-12-06 全局收敛后钉住）：界面代码里的间距类裸 dp 只允许 4px 网格值
+        // （4/8/12/16/20/24…= Space 令牌档）或 ≤2dp 的极紧凑/hairline 白名单；此前散落的
+        // 3 / 5 / 6 / 10 / 18dp 各写各的，文字与组件的间距全应用不一致。
+        // 只查**间距类**调用（spacedBy / Spacer / padding）；height( / width( 是组件尺寸不归它管；
+        // 只查**代码行**（滤掉注释）。
+        val dir = java.io.File("src/jvmMain/kotlin/canopy")
+        val bad = dir.walkTopDown().filter { it.extension == "kt" }.flatMap { f ->
+            val text = f.readLines().filter { it.trimStart().startsWith("//") == false }.joinToString("\n")
+            Regex("(spacedBy\\(|Spacer\\(Modifier\\.(?:width|height)\\(|\\.padding\\((?:start|end|top|bottom|horizontal|vertical)? ?=? ?)(\\d+)\\.dp")
+                .findAll(text).mapNotNull { m ->
+                    val n = m.groupValues[2].toInt()
+                    if (n % 4 == 0 || n <= 2) null else "${f.name}:${text.substring(0, m.range.first).count { c -> c == '\n' } + 1}=${n}dp"
+                }
+        }.toList()
+        assertTrue(bad.isEmpty(), "间距必须走 4px 网格（Space 令牌档）或 ≤2dp 极紧凑白名单：$bad")
+    }
 }

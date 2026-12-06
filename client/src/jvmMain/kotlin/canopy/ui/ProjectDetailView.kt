@@ -49,11 +49,11 @@ fun ProjectDetailView(model: AppModel) {
             Column(Modifier.weight(1f)) {
                 Text(name ?: L10n.t("nav.projectDetail"), style = Type.title)
                 p?.headline?.let {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(Space.xs))
                     Text(it, style = Type.label)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 ActionText(L10n.t("workbar.shallow"), Palette.Accent, enabled = !busyAction && refreshing.not()) {
                     name?.let { model.updateProject(it, deep = false) }
                 }
@@ -246,7 +246,7 @@ private fun BranchCard(p: Project) {
                         Text(L10n.t("detail.baseline.reset"), style = Type.label, color = Palette.TextTertiary)
                     }
                 }
-                Column(Modifier.padding(start = 18.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.padding(start = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(b.summary, style = Type.label, color = Palette.TextSecondary, maxLines = 2)
                     Text("${b.headShort} · ${b.headAgo}", style = Type.micro)
                     b.highlights.forEach { h -> Text("· $h", style = Type.micro, maxLines = 1) }
@@ -262,7 +262,7 @@ private fun BranchCard(p: Project) {
                     b.nextSteps.forEach { n ->
                         Row {
                             IconBox(FluentIcon.ArrowRight, size = 12.dp, tint = Palette.AccentText)
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(Space.sm))
                             Text(n, style = Type.micro, color = Palette.AccentText, maxLines = 2, modifier = Modifier.weight(1f))
                         }
                     }
@@ -333,7 +333,7 @@ private fun GitCard(model: AppModel, p: Project, busy: Boolean) {
     val feedback by model.gitFeedback.collectAsState()
 
     SectionCard(L10n.t("detail.gitOps"), Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             // 提交（mac 用户定稿：放推送旁边的本地提交入口——点开选文件提交单）
             ActionText(L10n.t("gitop.commit"), Palette.Accent, enabled = !busy && p.isGit) { model.openCommitSheet(p.name) }
             listOf("pull", "push", L10n.t("dash.stash"), "unstash", "fetch").forEach { op ->
@@ -387,7 +387,7 @@ private fun JournalCard(p: Project) {
                 Text(
                     journalModeLabel(e.mode), style = Type.micro, color = Palette.TextSecondary,
                     modifier = Modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Stroke)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        .padding(horizontal = Space.xs, vertical = 1.dp),
                 )
                 Spacer(Modifier.width(Space.sm + 2.dp))
                 Text(

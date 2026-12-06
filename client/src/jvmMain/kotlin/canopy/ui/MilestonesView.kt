@@ -146,7 +146,7 @@ fun ActionText(
     ) {
         icon?.let {
             IconBox(it, size = 16.dp, tint = content)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.sm))
         }
         Text(label, style = Type.body.copy(fontWeight = FontWeight.Medium), color = content, maxLines = 1)
     }
@@ -206,7 +206,7 @@ fun MilestonesPage(model: AppModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(L10n.t("ms.page.title"), style = Type.title)
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(Space.xs))
                 Text(L10n.t("cmp.ms.healthLine", ms?.readCount ?: 0, ms?.storeHealth ?: "?"), style = Type.label)
             }
             Button(
@@ -494,7 +494,7 @@ internal fun MilestoneRow(
                         .background(iconTint.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) { IconBox(stateIcon, size = 12.dp, tint = iconTint) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         Text(m.projectName, style = Type.label)
                         // 长名：weight 吃掉剩余宽度 + ellipsis（真截到才出 tooltip 全文）——
@@ -517,7 +517,7 @@ internal fun MilestoneRow(
                         }
                     }
                 }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     val statusTint = when {
                         m.status == "done" -> Palette.GreenText
                         m.status == "dropped" -> Palette.TextSecondary

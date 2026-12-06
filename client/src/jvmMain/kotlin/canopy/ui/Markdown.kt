@@ -260,7 +260,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, style: TextStyle =
                 is MarkdownBlock.Bullet -> b.items.forEach { item ->
                     Row(Modifier.fillMaxWidth()) {
                         Text("•", style = body.copy(color = Palette.TextSecondary))
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(Space.sm))
                         Text(markdownInline(item, body), style = body, modifier = Modifier.weight(1f))
                     }
                 }

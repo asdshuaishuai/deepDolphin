@@ -288,6 +288,6 @@ internal fun ScanModeTab(label: String, selected: Boolean, onClick: () -> Unit) 
             )
             .border(Material.borderWidth, if (selected) Palette.Accent else Palette.Stroke, RoundedCornerShape(999.dp))
             .clickable(interactionSource = interaction, indication = null) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = Space.md, vertical = Space.xs),
     )
 }

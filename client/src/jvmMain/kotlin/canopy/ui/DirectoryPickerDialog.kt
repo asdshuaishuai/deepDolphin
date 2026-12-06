@@ -90,7 +90,7 @@ fun DirectoryPickerDialog(
             Box(Modifier.weight(1f)) {
                 val list = entries
                 when {
-                    list == null -> Column { repeat(5) { SkeletonCard(Modifier.fillMaxWidth().padding(vertical = 3.dp), height = 30.dp) } }
+                    list == null -> Column { repeat(5) { SkeletonCard(Modifier.fillMaxWidth().padding(vertical = Space.xs), height = 30.dp) } }
                     list.isEmpty() -> Text(
                         L10n.t("cmp.pick.empty"), style = Type.body.copy(color = Palette.TextTertiary),
                         modifier = Modifier.align(Alignment.Center).padding(Space.lg),

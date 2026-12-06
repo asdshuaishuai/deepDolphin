@@ -470,7 +470,7 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
             c.warnings.forEach { w ->
                 Row(verticalAlignment = Alignment.Top) {
                     IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(Space.sm))
                     Text(w, style = Type.micro.copy(color = Palette.AmberText), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

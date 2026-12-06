@@ -169,7 +169,7 @@ private fun ScopePicker(model: AppModel, projects: List<Project>, current: Scope
             size = 16.dp,
             tint = Palette.TextSecondary,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(Space.sm))
         val label = when (current) {
             ScopeChoice.Group -> WorkBarScope.globalLabel(projects.size)
             is ScopeChoice.Project -> current.name
@@ -182,7 +182,7 @@ private fun ScopePicker(model: AppModel, projects: List<Project>, current: Scope
             style = Type.body,
             color = Palette.TextPrimary,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(Space.xs))
         IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = Palette.TextSecondary)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             // 只列真实存在的项目（mac 同款）：projects 为空时全局项也不会指向不存在的仓库

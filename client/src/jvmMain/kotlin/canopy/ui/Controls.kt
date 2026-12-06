@@ -199,7 +199,7 @@ fun FluentDropdown(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.sm))
             IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = Palette.TextSecondary)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -213,7 +213,7 @@ fun FluentDropdown(
                                     IconBox(FluentIcon.Checkmark, size = 14.dp, tint = Palette.AccentText)
                                 }
                             }
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(Space.sm))
                             BasicText(
                                 text = label,
                                 style = Type.body.copy(
