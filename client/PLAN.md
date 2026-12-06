@@ -1251,3 +1251,11 @@ Palette / Dispatchers.IO）；负控真红（塞回 JFileChooser 字样 → 守�
 门禁（禁缓存）`passed=344 skipped=1 failed=0`（L10nTest 顺带校验新键四语言键集）。
 L10n 新键 5 个 ×4 语言（cmp.pick.up / home / empty / unreadable / confirm，L10nCmpKeys）。
 设备包重打（含本修复，不安装）。
+
+**验收补记（同轮）**：真窗口全链路点按验证通过（XTest 驱动测试实例）——开对话框（列表加载，
+不再卡骨架）→ 单击 `.cache` 进入（路径与列表跟随、行悬停高亮可见）→「选择此目录」→ 扫描单
+输入框回填 `/home/superShuai/.cache`。途中修掉第⑧坑：`remember(present)` 在打开时把 entries
+重置成新 State（null），而 `LaunchedEffect(dir)` 的 key（File 按路径 equals）不变——effect 不
+重启，列表永远停在骨架（用户实测「打不开」）。修法：effect key 加上 present，翻 true 即重读
+（DirectoryPickerDialog.kt 注释有完整推理）。测试驱动器（/tmp/ui/uiinput.py）守卫同步放宽：
+指针落在本实例任何窗口（含 Compose Dialog 的独立 X 窗口，按 _NET_WM_PID→进程祖先链认）都放行。

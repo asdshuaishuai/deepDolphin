@@ -62,7 +62,10 @@ fun DirectoryPickerDialog(
     // 起点只在「打开」那一刻取一次：再打开是新组合，remember 重新初始化，天然回到新起点
     var dir by remember(present) { mutableStateOf(File(seed.directory ?: "/")) }
     var entries by remember(present) { mutableStateOf<List<File>?>(null) }
-    LaunchedEffect(dir) {
+    // 【key 必须带 present】present 翻 true 时 remember(present) 把 entries 重置成新 State（null），
+    // 但只挂 dir 的话——新旧 File 按路径 equals 相等，effect 不会重启，列表永远停在骨架
+    //（2026-12-06 用户实测「打不开」）。present 进 key，翻 true 即重读。
+    LaunchedEffect(present, dir) {
         entries = null
         entries = withContext(Dispatchers.IO) { listDirs(dir) }
     }
