@@ -310,6 +310,35 @@ class InteractionUiTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun buttonTextSitsVerticallyCentered() = runComposeUiTest {
+        // 中文字体的 metrics 让单行文字在固定高组件里**偏下 ~2px**（真窗口实测：32dp 按钮内
+        // 字形上空 8 / 下空 6，文字贴近底缘）——ButtonChrome 用内容整体上移 1px 补偿
+        // （Buttons.kt）。这里钉住矫正：下空与上空之差不许超过 1px；补偿方向反了 / 被移除，红。
+        setContent {
+            Box(Modifier.size(160.dp, 60.dp).background(Color.Black)) {
+                FluentButton(text = "开始扫描", onClick = {}, emphasis = Emphasis.Primary,
+                    modifier = Modifier.align(Alignment.Center).testTag("btn"))
+            }
+        }
+        waitForIdle()
+        val pm = onNodeWithTag("btn").captureToImage().toPixelMap()
+        val baseLum = pm[2, pm.height / 2].luminance()     // 按钮内边距处的底色（皮肤无关）
+        var top = -1; var bot = -1
+        for (y in 2 until pm.height - 2) {          // 避开圆角边缘露出的外背景
+            var ink = 0
+            for (x in 2 until pm.width - 2) if (kotlin.math.abs(pm[x, y].luminance() - baseLum) > 0.18f) ink++
+            if (ink >= 3) { if (top < 0) top = y; bot = y }
+        }
+        assertTrue(top >= 0, "量到按钮内的文字字形")
+        val upper = top - 2
+        val lower = (pm.height - 3) - bot
+        assertTrue(kotlin.math.abs(upper - lower) <= 1,
+            "按钮文字必须垂直居中（上空 $upper 下空 $lower——metrics 补偿方向或量值不对）")
+        println("CENTERPROBE upper=$upper lower=$lower")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun toneIsReadWhileDrawingNotDuringComposition() = runComposeUiTest {
         // 与 ButtonChrome / GlassCard / subtleLayer 同一种写法：animateTone 拿到的是 State，交给 toneFill 在绘制期读。
         // 量的是「拿动画值的那个组合作用域」：色值若在组合期被解包，扫过一列可点项就是逐帧重组整列

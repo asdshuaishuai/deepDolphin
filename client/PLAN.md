@@ -1275,3 +1275,24 @@ Fluent 同款）；3/4 → xs(4)；5/10 → sm 或 md；chip 内边距 10 → md
 （spacedBy / Spacer / padding 三类，只查代码行）必须是 4 的倍数或 ≤2dp，任何 3/5/6/10/18 之类
 回来即红。**验收**：守卫绿 + 全量门禁（禁缓存）`passed=345 skipped=1 failed=0`（净增 1 条）+
 真窗口对照（扫描单排版段落清晰、侧栏对齐未破坏）。
+
+## 全局文字垂直居中：字体 metrics 偏移补偿（2026-12-06，用户：「还是比较偏下在组件内的」）
+
+用户三处标注（顶栏按钮、扫描单页签、底部按钮行）指向同一件事：**固定高组件里的单行文字
+垂直位置偏下**。真窗口实测（32dp 按钮，XTest 截图量字形）：无补偿时字形上空 8 / 下空 6
+——中文字体 metrics 的 ascent/descent 不对称，单行文字在固定高容器里普遍偏下 ~2px。
+离屏探针（TextCenterProbe，验证后删）比较了 lineHeightStyle 各变体：全部无效（字形绘制
+位置由字体 metrics 决定，lineHeightStyle 只影响组合高度分配）。
+
+**补偿**：固定高组件的内容整体上移 1px（`offset(y = (-1).dp)`）——ButtonChrome
+（Button / FluentButton 共用壳）与扫描单模式页签 ScanModeTab。图标与文字一起动，二者相对
+对齐不变。偏移度量语义统一为「下空 − 上空」（正 = 偏下）。
+
+**判据**：`InteractionUiTest.buttonTextSitsVerticallyCentered`——32dp 按钮内字形上空与下空
+之差 ≤1px；负控真红（撤补偿 → 上 8 / 下 6 偏下 2 → 红；补偿方向写反（+1 → 偏下 4）也红，
+实测抓到过一次方向写反）。门禁（禁缓存）`passed=346 skipped=1 failed=0`（净增 1 条）。
+
+**全局间距收敛同轮完成**：ui/ 全部间距类裸 dp 收敛到 4px 网格（Space 令牌档），散落的
+3 / 5 / 6 / 10 / 18dp 清零；守卫 `DesignRefinementTest.spacingStaysOnTheFourPixelGrid`
+（间距类裸 dp 必须 4 的倍数或 ≤2dp 白名单，回潮即红）。扫描单模式页签挪出标题行独立成行
+（与表单同左缘）——文字与组件的关联不再被一行两端的距离拉散。

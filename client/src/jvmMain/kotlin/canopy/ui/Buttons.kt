@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -252,11 +253,15 @@ private fun ButtonChrome(
                 .skinGloss(Radius.control)
                 .toneStroke(border, Material.borderWidth, Radius.control)
                 .hoverable(interaction)
-                .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-                .padding(horizontal = 12.dp),
+                .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
             verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
+        ) {
+            // 中文字体的 metrics（ascent 偏大）让字形在行框内固定偏下 ~1px（真窗口实测
+            // 上空 3 / 下空 5）；内容整体上移 1px 补偿——图标与文字一起动，二者相对对齐不变。
+            Box(Modifier.offset(y = (-1).dp).padding(horizontal = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, content = content)
+            }
+        }
     }
 }
 

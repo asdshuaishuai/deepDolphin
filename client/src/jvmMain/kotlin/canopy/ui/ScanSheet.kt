@@ -271,11 +271,13 @@ private fun extractCount(aggregate: String, label: String): Long =
 @Composable
 internal fun ScanModeTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    // 文字在胶囊内偏下 ~2px（字体 metrics，同 ButtonChrome），上移补偿
     Text(
         label,
         style = Type.micro.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
         color = if (selected) Palette.OnAccent else Palette.TextSecondary,
         modifier = Modifier
+            .offset(y = (-1).dp)
             // 悬停提亮、按下走按下面（选中的 accent 胶囊按下还是 accent，只是压暗——选中态不丢）。
             // 静置色也由这一层画：后面**不许**再挂静态 background——链上靠后的画在上面，
             // 会把动画层整个盖住（选中的那颗曾因此怎么点都没反应，MotionTest 逐文件守着）
