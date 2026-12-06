@@ -1231,3 +1231,23 @@ mac = osascript `choose folder`（NSOpenPanel）、Windows = PowerShell + Folder
 Swing 最后防线每平台恰一条、禁 FileDialog / FileChooserNative / 自绘 GTK 对话框）；负控 2 条真红
 （portal 改选文件 → 红；mac 分派错到 Linux → 红）。门禁（禁缓存）`passed=343 skipped=1 failed=0`。
 设备包重打（含本修复，不安装）。
+
+## 目录选择器第七版（终版）：CMP 自绘，OS 原生全线退场（2026-12-06，用户最终定调）
+
+「选择文件目录这个统一一下，采用 cmp 的原生组件，不再使用 OS 原生了，主题风格和客户端统一即可」
+——五版 OS 原生路（AWT FileDialog / Swing JFileChooser / Gtk.FileChooserNative / 自绘 GTK / portal
+经 gdbus 平台分派）全部退役。**CMP 自绘目录选择对话框**（新文件 `ui/DirectoryPickerDialog.kt`）：
+SheetPresence 弹层（进出场与全客户端同一节奏）、Palette/Type/Radius 令牌、目录行 subtleLayer
+（悬停提亮 / 按下走按下面）、FocusRing 键盘焦点——跨平台一个实现、纯目录（列表里只有目录，
+`listDirs` 只读浏览不写盘）、主题跟客户端完全统一。交互 Finder 风格：单击目录行进入、
+向上 / 主目录按钮导航、浏览到目标点「选择此目录」（选当前所在目录）；起点 = 输入框当前值。
+「读不出来」（null）与「没有子目录」（空列表）分开说（诚实降级）。
+
+DirectoryPicker.kt 只剩纯逻辑（`seedFor` 预置推导、`sortDirs` 不区分大小写排序、`listDirs`）。
+**判据**：`DirectoryPickerTest` 三条——seedFor 钉生产函数、sortDirs 大小写混排、源码守卫
+（OS 原生字样全禁：osascript / powershell / gdbus / zenity / JFileChooser / FileDialog /
+FileChooserNative / Gtk. / ProcessBuilder；CMP 关键件必须在位：SheetPresence / subtleLayer /
+Palette / Dispatchers.IO）；负控真红（塞回 JFileChooser 字样 → 守卫红，源码逐字节还原）。
+门禁（禁缓存）`passed=344 skipped=1 failed=0`（L10nTest 顺带校验新键四语言键集）。
+L10n 新键 5 个 ×4 语言（cmp.pick.up / home / empty / unreadable / confirm，L10nCmpKeys）。
+设备包重打（含本修复，不安装）。

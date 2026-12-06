@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,6 +110,17 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) {
     val depthProblem = if (single) null else if (depthInt == null || depthInt !in 1..6) L10n.t("cmp.scan.depthRange") else null
     val canRun = !busy && preparedPath != null && depthProblem == null
 
+    // 目录选择对话框（CMP 自绘，见 DirectoryPickerDialog.kt）：跟扫描单同一级弹层，各自独立开合
+    var showDirPicker by remember { mutableStateOf(false) }
+    DirectoryPickerDialog(
+        present = showDirPicker,
+        current = path,
+        onPick = {
+            path = it
+            showDirPicker = false
+        },
+        onDismiss = { showDirPicker = false },
+    )
     SheetPresence(present = present, onDismissRequest = { model.closeScanSheet() }) { motion ->
         SheetSurface(Modifier.fillMaxWidth(0.46f).fillMaxHeight(0.7f), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
             // ── 标题 + 模式切换（mac segmented Picker 对位：scan.tab.single / scan.tab.batch）──
@@ -144,10 +154,7 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) {
                         textStyle = Type.body,
                         modifier = Modifier.weight(1f),
                     )
-                    val scope = rememberCoroutineScope()
-                    FluentButton(text = L10n.t("cmp.scan.pickDirectory"), onClick = {
-                        scope.launch { pickDirectory(path)?.let { path = it } }
-                    })
+                    FluentButton(text = L10n.t("cmp.scan.pickDirectory"), onClick = { showDirPicker = true })
                 }
                 // 单个 / 批量的第二行（名称 ↔ 深度）硬切：两行同高（36），切换不跳版。
                 // 不做交叉淡入——两个输入框叠印的中间帧是「重影」，输入框不是可以叠的表面（同仪表盘/看板，2026-12-05 撤）
