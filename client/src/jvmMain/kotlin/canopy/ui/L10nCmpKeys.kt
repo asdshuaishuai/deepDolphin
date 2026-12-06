@@ -14,7 +14,7 @@ package canopy.ui
 internal val L10N_CMP_ZH_CN: Map<String, String> = mapOf(
     "cmp.scan.pickDirectory" to "选择目录…",
     "cmp.scan.pickTitle" to "选择目录",
-    "common.open" to "打开",
+    "cmp.open" to "打开",
     // AI Agent 集成（设置 → AI；canopy/agent/AgentIntegration.kt）
     "cmp.agent.title" to "AI Agent 集成",
     "cmp.agent.note" to "把引擎的三件东西装进本机的编码 agent：CLI（cambium 命令）、MCP 服务（cambium mcp）、使用技能（SKILL.md）。装好后 agent 可以直接查仓库、渲染图谱、跑置信度。改动已有配置前先留 .bak-before-cambium 备份。",
@@ -417,7 +417,7 @@ internal val L10N_CMP_ZH_CN: Map<String, String> = mapOf(
 internal val L10N_CMP_EN: Map<String, String> = mapOf(
     "cmp.scan.pickDirectory" to "Choose folder…",
     "cmp.scan.pickTitle" to "Choose folder",
-    "common.open" to "Open",
+    "cmp.open" to "Open",
     // AI Agent 集成（设置 → AI；canopy/agent/AgentIntegration.kt）
     "cmp.agent.title" to "AI agent integration",
     "cmp.agent.note" to "Installs the engine's three pieces into local coding agents: the CLI (cambium command), the MCP service (cambium mcp) and the usage skill (SKILL.md). Once installed an agent can query repositories, render graphs and run confidence directly. Existing agent configs get a .bak-before-cambium backup before the first change.",
@@ -797,7 +797,7 @@ internal val L10N_CMP_EN: Map<String, String> = mapOf(
 internal val L10N_CMP_ZH_TW: Map<String, String> = mapOf(
     "cmp.scan.pickDirectory" to "選擇目錄…",
     "cmp.scan.pickTitle" to "選擇目錄",
-    "common.open" to "開啟",
+    "cmp.open" to "開啟",
     // AI Agent 集成（设置 → AI；canopy/agent/AgentIntegration.kt）
     "cmp.agent.title" to "AI Agent 整合",
     "cmp.agent.note" to "把引擎的三件東西裝進本機的編碼 agent：CLI（cambium 命令）、MCP 服務（cambium mcp）、使用技能（SKILL.md）。裝好後 agent 可以直接查倉庫、渲染圖譜、跑信賴度。改動已有設定前先留 .bak-before-cambium 備份。",
@@ -1177,7 +1177,7 @@ internal val L10N_CMP_ZH_TW: Map<String, String> = mapOf(
 internal val L10N_CMP_JA: Map<String, String> = mapOf(
     "cmp.scan.pickDirectory" to "フォルダを選択…",
     "cmp.scan.pickTitle" to "フォルダを選択",
-    "common.open" to "開く",
+    "cmp.open" to "開く",
     // AI Agent 集成（设置 → AI；canopy/agent/AgentIntegration.kt）
     "cmp.agent.title" to "AI Agent 統合",
     "cmp.agent.note" to "エンジンの 3 点をローカルのコーディング agent にインストールします：CLI（cambium コマンド）、MCP サービス（cambium mcp）、利用スキル（SKILL.md）。導入後は agent から直接リポジトリ照会・グラフレンダリング・信頼度実行ができます。既存の設定変更前には .bak-before-cambium のバックアップを残します。",
