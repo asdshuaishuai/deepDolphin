@@ -36,10 +36,12 @@ DOCS = [
     ("helpEn", "HELP_EN", "HELP", "EN"),
     ("helpZhTW", "HELP_ZH_TW", "HELP", "ZH_TW"),
     ("helpJa", "HELP_JA", "HELP", "JA"),
-    ("openSourceZhCN", "OPEN_SOURCE_ZH_CN", "OPEN_SOURCE", "ZH_CN"),
-    ("openSourceEn", "OPEN_SOURCE_EN", "OPEN_SOURCE", "EN"),
-    ("openSourceZhTW", "OPEN_SOURCE_ZH_TW", "OPEN_SOURCE", "ZH_TW"),
-    ("openSourceJa", "OPEN_SOURCE_JA", "OPEN_SOURCE", "JA"),
+    # 开源感谢：CMP 的依赖与 mac 不同，来源改为 client/docs/ 下的四份标准致谢文档
+    #（@file: 前缀 = 从客户端文档读，不从 mac DocsPages.swift 提取）
+    ("@file:docs/open-source.zh-CN.md", "OPEN_SOURCE_ZH_CN", "OPEN_SOURCE", "ZH_CN"),
+    ("@file:docs/open-source.en.md", "OPEN_SOURCE_EN", "OPEN_SOURCE", "EN"),
+    ("@file:docs/open-source.zh-TW.md", "OPEN_SOURCE_ZH_TW", "OPEN_SOURCE", "ZH_TW"),
+    ("@file:docs/open-source.ja.md", "OPEN_SOURCE_JA", "OPEN_SOURCE", "JA"),
     ("changelogZhCN", "CHANGELOG_ZH_CN", "CHANGELOG", "ZH_CN"),
     ("changelogEn", "CHANGELOG_EN", "CHANGELOG", "EN"),
     ("changelogZhTW", "CHANGELOG_ZH_TW", "CHANGELOG", "ZH_TW"),
@@ -105,9 +107,14 @@ def parse_tables(swift: str):
 
 
 def parse_docs(swift: str):
-    """解析 DocsPages.swift 的 16 个多行字符串（三引号）。"""
+    """解析文档：`@file:` 前缀 = 从 client/ 下的 md 读（CMP 特有文档）；
+    其余从 DocsPages.swift 的多行字符串（三引号）提取（mac 基准）。"""
     out = {}
     for swift_name, _, _, _ in DOCS:
+        if swift_name.startswith("@file:"):
+            path = ROOT / "client" / swift_name[len("@file:"):]
+            out[swift_name] = path.read_text(encoding="utf-8").rstrip("\n")
+            continue
         m = re.search(
             r"static let " + swift_name + r' = """\n(.*?)\n    """', swift, re.S
         )
@@ -135,7 +142,8 @@ def main():
         "// L10nTables.kt —— 四语言字符串表 + 四文档（GENERATED，勿手改）。",
         "// 由 client/scripts/gen_l10n.py 从 mac 基准生成：",
         "//   macos/Sources/deepDolphin/L10n.swift（504 键 × zh-CN/en/zh-TW/ja）",
-        "//   macos/Sources/deepDolphin/DocsPages.swift（关于/帮助/开源感谢/更新日志 × 四语言）",
+        "//   macos/Sources/deepDolphin/DocsPages.swift（关于/帮助/更新日志 × 四语言）",
+        "//   client/docs/open-source.<lang>.md（开源感谢 × 四语言——CMP 依赖与 mac 不同，按标准格式维护）",
         "// 【纪律】文案照搬不改写；改文案请改 mac 基准后重跑脚本。",
         "// CMP 特有键（mac 没有的）追加在 L10nCmpKeys.kt，不在本文件。",
         "@file:Suppress(\"unused\")",

@@ -1,7 +1,8 @@
 // L10nTables.kt —— 四语言字符串表 + 四文档（GENERATED，勿手改）。
 // 由 client/scripts/gen_l10n.py 从 mac 基准生成：
 //   macos/Sources/deepDolphin/L10n.swift（504 键 × zh-CN/en/zh-TW/ja）
-//   macos/Sources/deepDolphin/DocsPages.swift（关于/帮助/开源感谢/更新日志 × 四语言）
+//   macos/Sources/deepDolphin/DocsPages.swift（关于/帮助/更新日志 × 四语言）
+//   client/docs/open-source.<lang>.md（开源感谢 × 四语言——CMP 依赖与 mac 不同，按标准格式维护）
 // 【纪律】文案照搬不改写；改文案请改 mac 基准后重跑脚本。
 // CMP 特有键（mac 没有的）追加在 L10nCmpKeys.kt，不在本文件。
 @file:Suppress("unused")
@@ -2217,56 +2218,155 @@ System Settings → Privacy & Security → Full Disk Access → Add Canopy
     internal val OPEN_SOURCE_ZH_CN: String = """
 ## 开源感谢
 
-这里只感谢**非基础设施层级**的第三方项目——系统框架（SwiftUI / AppKit 等）
-是平台自带的能力，不在致谢之列。
+Canopy 基于以下开源项目构建——感谢这些项目及其社区的每一位贡献者。
+各项目以其自身许可证发布；清单按用途分组、组内按名称排序。
 
-### 引擎
+### 运行时与界面
 
-- **[cambium](https://github.com/asdshuaishuai/moongit)** — 仓颉语言项目群进度引擎（本产品的核心）
+- **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
+- **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（随附 Skia 及其第三方组件，完整声明见其仓库 THIRD_PARTY_NOTICES）
+
+### 语言与异步
+
+- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+
+### 网络
+
+- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **OkHttp**（Ktor 客户端引擎）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
+
+### 网页渲染（热力图 / 架构图）
+
+- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 运行时按需获取；JCEF 为 LGPL-2.1 与 Apache-2.0 双许可，CEF 为 BSD-3-Clause，Chromium 内部组件各自许可——详见 [datlag/KCEF](https://github.com/datlag/KCEF) 与 [JetBrains/jcef](https://github.com/JetBrains/jcef) 的仓库声明
+
+### 引擎与外部工具
+
+- **Cambium** — 仓颉语言项目群进度引擎（本产品的内核）
+- **git** — 版本控制（引擎的核心依赖）
+- **curl** — HTTP 请求（引擎的 AI 调用依赖）
 
 ### 模型目录
 
-- **[models.dev](https://models.dev)** — AI 模型元数据目录（provider/model/成本/能力），AI 设置页的数据来源
-
-### 外部工具
-
-- **git** — 版本控制（引擎的核心依赖）
-- **curl** — HTTP 请求（引擎的 AI 调用依赖）
+- **[models.dev](https://models.dev)** — AI 模型元数据目录（provider / model / 成本 / 能力），AI 集成使用
     """
 
     internal val OPEN_SOURCE_EN: String = """
-## Open Source Acknowledgments
+## Open Source
 
-Only non-infrastructure third-party projects are listed here — system
-frameworks (SwiftUI / AppKit, etc.) are platform built-ins and get no credit.
+Canopy is built on the following open-source projects — our thanks to every author and
+community behind them. Each project is distributed under its own license; the list is
+grouped by purpose and sorted by name within each group.
 
-- **[cambium](https://github.com/asdshuaishuai/moongit)** — Cangjie project group progress engine
-- **[models.dev](https://models.dev)** — AI model metadata catalog
-- **[git](https://git-scm.com)** — Version control (core engine dependency)
-- **[curl](https://curl.se)** — HTTP requests (engine AI calls)
+### Runtime & UI
+
+- **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
+- **Compose Multiplatform** (Desktop / Foundation / Material3 / UI) — Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Skiko (Skia for Kotlin)** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko) (bundles Skia and its third-party components; see THIRD_PARTY_NOTICES in the Skiko repository for the full statements)
+
+### Language & Concurrency
+
+- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+
+### Networking
+
+- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **OkHttp** (Ktor client engine) — Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
+
+### Web Rendering (heat map / architecture)
+
+- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **KCEF / JCEF / CEF (Chromium Embedded Framework)** — fetched on demand; JCEF is dual-licensed LGPL-2.1 / Apache-2.0, CEF is BSD-3-Clause, and Chromium's internal components carry their own licenses — see the repository statements at [datlag/KCEF](https://github.com/datlag/KCEF) and [JetBrains/jcef](https://github.com/JetBrains/jcef)
+
+### Engine & External Tools
+
+- **Cambium** — the Cangjie project-suite progress engine (this product's core)
+- **git** — version control (a core engine dependency)
+- **curl** — HTTP requests (the engine's AI integration)
+
+### Model Catalog
+
+- **[models.dev](https://models.dev)** — AI model metadata catalog (provider / model / cost / capabilities), used by the AI integration
     """
 
     internal val OPEN_SOURCE_ZH_TW: String = """
 ## 開源感謝
 
-這裡只感謝**非基礎設施層級**的第三方專案——系統框架屬平台內建能力，不在致謝之列。
+Canopy 基於以下開源專案構建——感謝這些專案及其社區的每一位貢獻者。
+各專案以其自身授權條款發布；清單按用途分組、組內按名稱排序。
 
-- **[cambium](https://github.com/asdshuaishuai/moongit)** — 倉頡專案群進度引擎（本產品的核心）
-- **[models.dev](https://models.dev)** — AI 模型元資料目錄（provider/model/成本/能力）
-- **[git](https://git-scm.com)** — 版本控制（引擎的核心依賴）
-- **[curl](https://curl.se)** — HTTP 請求（引擎的 AI 呼叫依賴）
+### 執行環境與介面
+
+- **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
+- **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（随附 Skia 及其第三方组件，完整声明见其仓库 THIRD_PARTY_NOTICES）
+
+### 語言與非同步
+
+- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+
+### 网络
+
+- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **OkHttp**（Ktor 客户端引擎）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
+
+### 網頁渲染（熱力圖 / 架構圖）
+
+- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 运行时按需获取；JCEF 为 LGPL-2.1 与 Apache-2.0 双许可，CEF 为 BSD-3-Clause，Chromium 内部组件各自许可——详见 [datlag/KCEF](https://github.com/datlag/KCEF) 与 [JetBrains/jcef](https://github.com/JetBrains/jcef) 的仓库声明
+
+### 引擎與外部工具
+
+- **Cambium** — 倉頡語言專案群進度引擎（本產品的核心）
+- **git** — 版本控制（引擎的核心依賴）
+- **curl** — HTTP 請求（引擎的 AI 呼叫依賴）
+
+### 模型目錄
+
+- **[models.dev](https://models.dev)** — AI 模型元資料目錄（provider / model / 成本 / 能力），AI 整合使用
     """
 
     internal val OPEN_SOURCE_JA: String = """
-## オープンソース謝辞
+## オープンソース
 
-ここでは**インフラ層以外**のサードパーティプロジェクトのみを紹介します——
-システムフレームワーク（SwiftUI / AppKit など）はプラットフォーム標準搭載のため含めません。
+Canopy は以下のオープンソースプロジェクトの上に成り立っています——各プロジェクトの
+作者とコミュニティの皆様に感謝します。各プロジェクトはそれぞれのライセンスの下で
+提供されており、一覧は用途ごとに分類し、グループ内は名前順に並べています。
 
-- **[cambium](https://github.com/asdshuaishuai/moongit)** — 倉頡製プロジェクト群進捗エンジン（本製品の中核）
-- **[models.dev](https://models.dev)** — AIモデルメタデータカタログ（provider/モデル/コスト/能力）
-- **[git](https://git-scm.com)** — バージョン管理（エンジンの中核依存）
-- **[curl](https://curl.se)** — HTTP リクエスト（エンジンの AI 呼び出し依存）
+### 実行環境と UI
+
+- **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
+- **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（同梱の Skia とサードパーティコンポーネントの完全な表記は、Skiko リポジトリの THIRD_PARTY_NOTICES を参照）
+
+### 言語と非同期
+
+- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+
+### ネットワーク
+
+- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **OkHttp**（Ktor クライアントエンジン）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
+
+### WebView 描画（ヒートマップ / アーキテクチャ図）
+
+- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 必要に応じて実行時に取得；JCEF は LGPL-2.1 と Apache-2.0 のデュアルライセンス、CEF は BSD-3-Clause、Chromium 内部コンポーネントは各々のライセンス——詳細は [datlag/KCEF](https://github.com/datlag/KCEF) と [JetBrains/jcef](https://github.com/JetBrains/jcef) のリポジトリ声明を参照
+
+### エンジンと外部ツール
+
+- **Cambium** — Cangjie 言語のプロジェクト群進捗エンジン（本製品のコア）
+- **git** — バージョン管理（エンジンの中核依存）
+- **curl** — HTTP リクエスト（エンジンの AI 連携）
+
+### モデルカタログ
+
+- **[models.dev](https://models.dev)** — AI モデルメタデータカタログ（provider / model / コスト / 能力）、AI 連携で使用
     """
 
     internal val CHANGELOG_ZH_CN: String = """

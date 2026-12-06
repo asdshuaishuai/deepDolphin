@@ -1296,3 +1296,22 @@ Fluent 同款）；3/4 → xs(4)；5/10 → sm 或 md；chip 内边距 10 → md
 3 / 5 / 6 / 10 / 18dp 清零；守卫 `DesignRefinementTest.spacingStaysOnTheFourPixelGrid`
 （间距类裸 dp 必须 4 的倍数或 ≤2dp 白名单，回潮即红）。扫描单模式页签挪出标题行独立成行
 （与表单同左缘）——文字与组件的关联不再被一行两端的距离拉散。
+
+## 开源感谢重做：标准格式 + CMP 依赖清单（2026-12-07，用户：「好好按照标准的来，现在太乱了」）
+
+旧的开源感谢从 mac 基准搬来，只列了引擎 / git / curl / models.dev 几个外部工具——CMP 自己的
+开源依赖（Compose Multiplatform、Kotlin、Ktor、WebView 库……）一个都没列，格式也不是
+标准的致谢格式（组件 + 许可证 + 出处）。
+
+**改法**：
+- 真相源移到客户端：`client/docs/open-source.{zh-CN,en,zh-TW,ja}.md` 四份标准致谢文档
+  （组件名粗体 + 许可证 + 仓库链接；按用途分组、组内按名称排序；不确定的许可证不写死
+  ——KCEF 的声明拿不到确定值，条目给仓库链接并注明「详见其仓库声明」）；
+- 生成器 `gen_l10n.py` 的 OPEN_SOURCE 来源从 mac DocsPages.swift 切到这四份 md
+  （`@file:` 前缀机制，其余 12 个文档照旧从 mac 基准提取）；重跑生成 + `--check` 一致；
+- 依赖清单以 `gradle dependencies --configuration jvmRuntimeClasspath` 实测为准（KCEF 经
+  datlag:kcef → datlag:jcef；Ktor 客户端引擎为 OkHttp），许可证经 GitHub API 核实
+  （skiko / webview-multiplatform = Apache-2.0；jcef = NOASSERTION 即自定义声明，如实写双许可）。
+
+**验收**：L10nTest 四文档分发判据绿；真窗口「设置 → 关于 → 开源感谢」截图确认渲染完整。
+门禁（禁缓存）`passed=346 skipped=1 failed=0`。
