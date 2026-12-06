@@ -123,17 +123,17 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) {
     )
     SheetPresence(present = present, onDismissRequest = { model.closeScanSheet() }) { motion ->
         SheetSurface(Modifier.fillMaxWidth(0.46f).fillMaxHeight(0.7f), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            // ── 标题 + 模式切换（mac segmented Picker 对位：scan.tab.single / scan.tab.batch）──
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (single) L10n.t("scan.tab.single") else L10n.t("scan.tab.batch"), style = Type.title)
-                    Text(
-                        if (single) L10n.t("cmp.scan.singleSubtitle") else L10n.t("cmp.scan.batchSubtitle"),
-                        style = Type.label,
-                    )
-                }
+            // ── 标题（文字）──
+            // 模式切换不再挤在标题行右端：文字与组件的关联被一行两端的距离拉散（2026-12-06 用户标注）。
+            // 页签独立成行放在副标题之下、与表单左对齐——「这是这份表单的模式」的归属一目了然。
+            Text(if (single) L10n.t("scan.tab.single") else L10n.t("scan.tab.batch"), style = Type.title)
+            Text(
+                if (single) L10n.t("cmp.scan.singleSubtitle") else L10n.t("cmp.scan.batchSubtitle"),
+                style = Type.label,
+            )
+            // ── 模式切换（mac segmented Picker 对位）：独立一行、左对齐，与下面表单同一左缘 ──
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 ScanModeTab(L10n.t("cmp.scan.singleTab"), selected = single) { single = true }
-                Spacer(Modifier.width(Space.xs))
                 ScanModeTab(L10n.t("scan.tab.batch"), selected = !single) { single = false }
             }
 
