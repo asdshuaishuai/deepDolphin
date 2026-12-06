@@ -1190,3 +1190,24 @@ GlassCard 两方向 / 解析缓存 / 骨架带 / 曲线方向 / NoRipple 接线 
 负控 2 条真红（摘纯目录模式 → 守卫红；改坏预置推导 → seed 判据红）。门禁（禁缓存）
 `passed=343 skipped=1 failed=0`。真窗口核对待用户实例退出后自动补做（后台看门狗，
 `/tmp/ui/verify-pickdir.sh`）。设备包将重打（含本修复，不安装——安装由用户自己做）。
+
+## 目录选择器第三版：原生优先（2026-12-06，用户：「好丑」「还是这个丑的」）
+
+第二版的 Swing 纯目录模式行为对了，但外观是 Swing 自绘（Metal 浅色、跟桌面深色主题脱节）——
+用户对比两版截图明确否掉：要的是第一版那种**原生**对话框的样子。**外观与行为都是需求**。
+
+**探明的事实（实测，谁再想做这条路先读这里）**：
+- AWT FileDialog 目录模式：项目 JDK 没有 `DIRECTORY` 常量，`setMode(2)` 实抛
+  `IllegalArgumentException: illegal file dialog mode`（探针实测）——原生 AWT 目录选择器写不出来；
+- zenity：本机 4.0.2 是阉割构建，「此对话框不支持 --directory」（`--file-selection` 有）；
+- kdialog / yad / nautilus：本机都没有；
+- **python3 + PyGObject（GTK3）的 `Gtk.FileChooserNative`（SELECT_FOLDER）：可用**——跟桌面完全
+  同主题的原生对话框，GTK 层面就只能选目录。
+
+**改法**：`pickDirectory` 原生优先——`python3 -c` 起 `FileChooserNative`（标题 / 起点目录走**环境变量**
+传入，不拼进脚本字符串；选出的结果再验一道 `isDirectory`；600 秒封顶防挂死拖住客户端）；
+没有 python3 + GTK 的环境自动退回 Swing 纯目录兜底（如实降级）。
+
+**判据**：`DirectoryPickerTest` 守卫更新为三道（`SELECT_FOLDER` 在、`DIRECTORIES_ONLY` 兜底在、
+结果过 `isDirectory`）+ 不许换回 FileDialog；负控 2 条真红（原生分支改文件模式、兜底改文件模式）；
+门禁（禁缓存）`passed=343 skipped=1 failed=0`。
