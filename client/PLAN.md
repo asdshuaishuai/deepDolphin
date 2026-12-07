@@ -1363,6 +1363,10 @@ sidecar），不提供裸 deb 作为发行路径。
   `installCli` 放行半残包、`completeBundles` 不过滤；
 - 引擎 CLI 判据覆盖：仅 preview/rule/help、参数逐字与 `--json` 映射、stdout/stderr/退出码保留、
   超时非 0、help 不碰 sidecar、sidecar 缺失不回退 PATH；7 条负控真红后还原；
+- 引擎全量（`DEEPGIT_HOME=/tmp/...`、`cjpm test --parallel 1`、清 `target` 全量重编译）787 项：
+  784 通过，3 条红全是既有的 Linux 环境性用例（`testExecCapture*` ×2——`/bin/sh` 是 dash、
+  不认 `exec -a`；`testDocWriteFailure*` 依赖 macOS `chflags`），无新增红；测试基线已同步回
+  引擎 README/AGENTS；
 - 真实对比：同一临时仓库上 `cambium dendro delegate preview|rule` 与直接调上游 `opencodereview`
   的 stdout / stderr / 退出码逐字节一致（JSON / text / range / commit 共 5 组，458B / 11105B /
   10914B / 201B / 406B）；
