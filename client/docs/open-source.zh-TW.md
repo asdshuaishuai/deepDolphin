@@ -27,6 +27,7 @@ Canopy 基於以下開源專案構建——感謝這些專案及其社區的每�
 ### 引擎與外部工具
 
 - **Cambium** — 倉頡語言專案群進度引擎（本產品的核心）
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review)（引擎隨附的委託 sidecar：檔案篩選與規則解析只用其 delegate 模式，不呼叫 LLM）
 - **git** — 版本控制（引擎的核心依賴）
 - **curl** — HTTP 請求（引擎的 AI 呼叫依賴）
 

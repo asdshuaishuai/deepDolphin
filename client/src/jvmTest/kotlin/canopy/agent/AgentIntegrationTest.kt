@@ -134,10 +134,13 @@ class AgentIntegrationTest {
             writeText("#!/usr/bin/env bash\nexec engine \"$@\"\n")
             setExecutable(true)
         }
+        // 完整捆绑包 = 启动器 + 真实二进制 + OCR sidecar（EngineLocator.isCompleteEngineBundle）
+        File(home, "engine/cambium.bin").apply { writeText("bin"); setExecutable(true) }
+        File(home, "engine/opencodereview").apply { writeText("ocr"); setExecutable(true) }
         try {
             assertNotNull(installCli(home, null), "没有捆绑引擎 = 如实报错，不写任何东西")
             assertFalse(File(home, ".local/bin/cambium").exists())
-            assertNull(installCli(home, bin), "有捆绑引擎就写入启动器")
+            assertNull(installCli(home, bin), "有完整捆绑引擎就写入启动器")
             val launcher = File(home, ".local/bin/cambium")
             assertTrue(launcher.isFile && launcher.canExecute())
             assertTrue(launcher.readText().contains(bin.absolutePath), "启动器要指向捆绑引擎")
@@ -145,6 +148,22 @@ class AgentIntegrationTest {
             launcher.writeText("# user-owned\n")
             assertNull(installCli(home, bin), "已存在 = 原样成功")
             assertEquals("# user-owned\n", launcher.readText(), "不许覆盖已有入口")
+        } finally {
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cliInstallRejectsIncompleteBundle() {
+        val home = tempHome()
+        val bin = File(home, "engine/bin/cambium-engine").apply {
+            parentFile.mkdirs()
+            writeText("#!/usr/bin/env bash\nexec engine \"$@\"\n")
+            setExecutable(true)
+        }
+        try {
+            assertEquals("bundled engine incomplete", installCli(home, bin), "缺 OCR sidecar = 拒绝安装，不静默降级")
+            assertFalse(File(home, ".local/bin/cambium").exists())
         } finally {
             home.deleteRecursively()
         }

@@ -2245,6 +2245,7 @@ Canopy 基于以下开源项目构建——感谢这些项目及其社区的每�
 ### 引擎与外部工具
 
 - **Cambium** — 仓颉语言项目群进度引擎（本产品的内核）
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review)（引擎随附的委托 sidecar：文件筛选与规则解析只用其 delegate 模式，不调用 LLM）
 - **git** — 版本控制（引擎的核心依赖）
 - **curl** — HTTP 请求（引擎的 AI 调用依赖）
 
@@ -2284,6 +2285,7 @@ grouped by purpose and sorted by name within each group.
 ### Engine & External Tools
 
 - **Cambium** — the Cangjie project-suite progress engine (this product's core)
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review) (delegate sidecar bundled with the engine; only its delegate mode is used for file selection and rule resolution — no LLM calls)
 - **git** — version control (a core engine dependency)
 - **curl** — HTTP requests (the engine's AI integration)
 
@@ -2322,6 +2324,7 @@ Canopy 基於以下開源專案構建——感謝這些專案及其社區的每�
 ### 引擎與外部工具
 
 - **Cambium** — 倉頡語言專案群進度引擎（本產品的核心）
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review)（引擎隨附的委託 sidecar：檔案篩選與規則解析只用其 delegate 模式，不呼叫 LLM）
 - **git** — 版本控制（引擎的核心依賴）
 - **curl** — HTTP 請求（引擎的 AI 呼叫依賴）
 
@@ -2361,6 +2364,7 @@ Canopy は以下のオープンソースプロジェクトの上に成り立っ�
 ### エンジンと外部ツール
 
 - **Cambium** — Cangjie 言語のプロジェクト群進捗エンジン（本製品のコア）
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review)（エンジンに同梱される委譲 sidecar：ファイル選別とルール解決に delegate モードのみを使用し、LLM は呼び出しません）
 - **git** — バージョン管理（エンジンの中核依存）
 - **curl** — HTTP リクエスト（エンジンの AI 連携）
 

@@ -1315,3 +1315,64 @@ Fluent 同款）；3/4 → xs(4)；5/10 → sm 或 md；chip 内边距 10 → md
 
 **验收**：L10nTest 四文档分发判据绿；真窗口「设置 → 关于 → 开源感谢」截图确认渲染完整。
 门禁（禁缓存）`passed=346 skipped=1 failed=0`。
+
+## OCR 委托 sidecar 嵌入引擎：单一 with-engine 发行包（2026-12-07）
+
+用户口径（原话）：「ocr直接嵌入进来，我们每次构建，直接把ocr嵌入到我们的引擎里面，但是直走他的
+委托模式」「将 opencodereview 的委托模式集成到我们的引擎里面，而不是单独再开一个版本哦，那太费劲了，
+直接通过我们的指令驱动 ocr 的委托模式」「打包的时候只需要打包一个包含引擎的哦」。
+
+**边界先钉死**：不写第二套 delegate schema / finalize，不复制 OCR 的 skill 与规则解析，不另发
+「OCR 版」引擎；OpenCodeReview 以**原生 Go sidecar** 在引擎构建期产出、随引擎一起发行，Cambium
+只做薄适配。Canopy 因此只有**一个发行物**：`canopy_0.1.0_amd64-with-engine.deb`（客户端 + 引擎 +
+sidecar），不提供裸 deb 作为发行路径。
+
+**引擎侧**（分支 `feat/embed-ocr-delegate`，工作树 `/tmp/moongit-wt/embed-ocr`）：
+- submodule `third_party/open-code-review` 固定 `22cfc246eec3`（Apache-2.0），构建期不联网抓最新版；
+- 根目录 `build.cj` 的 `post-build` 用 Go 1.26.11、`CGO_ENABLED=0 -s -w` 构建上游
+  `cmd/opencodereview`，产出 `target/release/bin/opencodereview`，复制 LICENSE / NOTICE，并跑
+  `version` 自检；submodule 缺失或自检失败即中止构建。`cjpm build --skip-script` 会跳过该钩子，
+  **这样出来的产物不可发行**（安装脚本与 Canopy 都会拒绝）；
+- CLI 只加 `cambium dendro delegate preview|rule`，`review` / `scan` 在适配层直接拒绝；参数逐字
+  透传，全局 `--json` 在未显式给格式时映射为 `--format json`；stdout / stderr / 退出码原样返回，
+  超时按失败处理（不产出半截结果）；delegate 不调用 LLM、不需要 API key；
+- sidecar 发现顺序：`CAMBIUM_OCR_BIN`（显式缺失即报错，不悄悄退回同目录）→ 引擎可执行文件同目录
+  的 `opencodereview[.exe]` → 同目录隐藏名 `.opencodereview[.exe]`（`install.sh` 布局）→
+  `OCR_SIDECAR_MISSING`。**绝不回退 PATH**——PATH 上的同名工具版本不受控，等于把委托契约交给
+  一个未知二进制；
+- 发行/安装/CI：`package-release.sh` 把 sidecar 放进 `bin/`，`install.sh` 装成 `$PREFIX/.opencodereview`，
+  `cambium.sh` 任缺其一即重建，release workflow 开 submodules 并装 Go。
+
+**Canopy 侧**：
+- `package-device.sh` 把 sidecar 复制为 `/opt/canopy/engine/opencodereview`，生成的
+  `cambium-engine` 启动器注入**绝对** `CAMBIUM_OCR_BIN`，打 deb 前校验四件套（客户端启动器、
+  引擎启动器、`cambium.bin`、sidecar）；
+- `EngineLocator`：打包态（jpackage 的 `APPDIR`）优先应用自带的完整引擎包，**先于 PATH**，避免被
+  本机旧引擎顶掉；新增 `completeBundles` 过滤半残包（缺 sidecar 的 bundle 不进入候选），
+  显式 `CAMBIUM_BIN` 仍最高优先；开发态保持仓内构建优先。`AgentIntegration.installCli` 复用同一
+  完整性判断，半残包不写 PATH；
+- `install-user.sh`：只接受 `canopy_*-with-engine.deb`，解包后校验四件套；生成的 `~/.local/bin/canopy`
+  只有在系统级 `/opt/canopy` 完整且 `cambium-engine version` 自检通过时才转交系统级，否则执行
+  用户目录那份。**同轮修掉一个既有 bug**：生成启动器的 heredoc 里 `SYSTEM_LAUNCHER` 被转义，
+  写出的脚本引用未定义变量，系统级分支永远走不到（「优先系统级」形同虚设）——改为安装时展开的
+  绝对路径，并用三分支模拟验证（SYSTEM / USER / USER）。
+
+**验证证据**：
+- Canopy 门禁（禁缓存）`passed=350 skipped=1 failed=0`（skipped 1 为引擎缺席即跳过的契约检查，
+  SKIP 不算通过）；4 条负控均真红后还原：打包态不自带包优先、`isCompleteEngineBundle` 恒真、
+  `installCli` 放行半残包、`completeBundles` 不过滤；
+- 引擎 CLI 判据覆盖：仅 preview/rule/help、参数逐字与 `--json` 映射、stdout/stderr/退出码保留、
+  超时非 0、help 不碰 sidecar、sidecar 缺失不回退 PATH；7 条负控真红后还原；
+- 真实对比：同一临时仓库上 `cambium dendro delegate preview|rule` 与直接调上游 `opencodereview`
+  的 stdout / stderr / 退出码逐字节一致（JSON / text / range / commit 共 5 组，458B / 11105B /
+  10914B / 201B / 406B）；
+- 重打 `canopy_0.1.0_amd64-with-engine.deb`（86M，sidecar 62.5MB），解包后的引擎在空环境可用，
+  临时 HOME 走完 `install-user.sh` 安装链，启动器三分支模拟通过。
+
+**已知代价与不做**：
+- sidecar 约 62MB，deb 从原来的纯客户端体积涨到 86M——这是「单包开箱即用」的直接代价；
+- 源码构建新增 Go 1.26.11 与 submodule 前置；`--skip-script` 产物不可发行（脚本与客户端都会拒绝）；
+- Windows 发行链不在本轮扩建，命名已预留 `opencodereview.exe`；
+- Canopy 本轮不新增委托 UI，能力只在引擎命令层可用；
+- sidecar 是独立进程、不链接进引擎，仓颉核心仍零第三方库依赖；文档（引擎 README/AGENTS、
+  Canopy 四语言开源感谢与 L10nTables 生成物）已同步，Review/scan 模式明确不启用。

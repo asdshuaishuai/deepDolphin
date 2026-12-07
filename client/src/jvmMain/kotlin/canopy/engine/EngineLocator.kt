@@ -28,37 +28,94 @@ data class EngineProbe(
 
 object EngineLocator {
 
-    fun candidates(): List<String> = buildList {
-        System.getenv("CAMBIUM_BIN")?.takeIf { it.isNotBlank() }?.let(::add)
-        // 品牌升级（moongit → cambium）：用户 shell 里 export 过的旧变量名照样认，一个版本内不断
-        System.getenv("MOONGIT_BIN")?.takeIf { it.isNotBlank() }?.let(::add)
-        System.getenv("DEEPGIT_BIN")?.takeIf { it.isNotBlank() }?.let(::add)
+    fun candidates(): List<String> {
+        val home = File(System.getProperty("user.home"))
+        // 显式覆盖（环境变量）永远第一：调试、CI、想换一份引擎的人都该能压过一切。
+        val explicit = buildList {
+            System.getenv("CAMBIUM_BIN")?.takeIf { it.isNotBlank() }?.let(::add)
+            // 品牌升级（moongit → cambium）：用户 shell 里 export 过的旧变量名照样认，一个版本内不断
+            System.getenv("MOONGIT_BIN")?.takeIf { it.isNotBlank() }?.let(::add)
+            System.getenv("DEEPGIT_BIN")?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+        val bundled = completeBundles(bundledEngineCandidates(home))
         // 仓内构建（engine 仓库与客户端仓库同层时）。目录名新旧都试：克隆下来的目录可能还叫旧名
-        File("..").absoluteFile.parentFile?.let { repoParent ->
-            listOf("cambium", "moongit", "moonGit").forEach { name ->
-                val p = File(repoParent, "$name/target/release/bin/main").absolutePath
-                if (File(p).canExecute()) add(p)
+        val repoBuilds = buildList {
+            File("..").absoluteFile.parentFile?.let { repoParent ->
+                listOf("cambium", "moongit", "moonGit").forEach { name ->
+                    val p = File(repoParent, "$name/target/release/bin/main").absolutePath
+                    if (File(p).canExecute()) add(p)
+                }
             }
         }
-        add("cambium")
-        add("moongit")
-        add("deepgit")
-        // ── 用户级已知位置（2026-12-04）：PATH 候选靠不住——桌面会话（dde-shell → 菜单启动的
-        // 客户端）的 PATH 没有 ~/.local/bin（实测 /usr/local/bin:/usr/bin:/bin:…），从菜单
-        // 启动就「检测不到引擎」。已知位置有四个，按优先级：
-        //   ① 应用镜像捆绑的引擎（APPDIR/engine，deb 装机即有——能力自包含的那份）；
-        //   ② 用户级安装（install-user.sh 装到 ~/.local/opt/canopy，含捆绑引擎与启动器）；
-        //   ③ 系统级安装的捆绑引擎（/opt/canopy/engine）；
-        //   ④ 用户家目录的引擎入口（install.sh 装，PATH 缺失时也能被找到）。
-        // 都过 resolve()（canExecute 校验），候选里没有的自动跳过；顺序在 PATH 之后——
-        // 显式指定的（环境变量 / 仓内构建 / PATH 命中）永远优先。
-        System.getenv("APPDIR")?.takeIf { it.isNotBlank() }?.let {
-            add(File(it, "engine/bin/cambium-engine").absolutePath)
-        }
-        File(System.getProperty("user.home"), ".local/opt/canopy/engine/bin/cambium-engine").absolutePath.let(::add)
-        "/opt/canopy/engine/bin/cambium-engine".let(::add)
-        File(System.getProperty("user.home"), ".local/bin/cambium").absolutePath.let(::add)
+        // APPDIR 由 jpackage 启动器设置 ⇒ 打包态。此时应用自带的引擎包必须排在 PATH
+        // 与仓内构建之前：桌面会话 PATH 里可能是用户早先装的老引擎（没有 OCR sidecar），
+        // 让 PATH 抢先 = 客户端自带的完整能力被旧引擎顶掉，`dendro delegate` 直接不可用。
+        val packaged = !System.getenv("APPDIR").isNullOrBlank()
+        return candidateOrder(
+            explicit = explicit,
+            bundled = bundled,
+            repoBuilds = repoBuilds,
+            pathNames = listOf("cambium", "moongit", "deepgit"),
+            homeLauncher = File(home, ".local/bin/cambium").absolutePath,
+            packaged = packaged,
+        )
     }
+
+    /**
+     * 候选顺序（纯函数，判据 EngineLocatorCandidatesTest 直接钉）：
+     * 显式覆盖 →（打包态）捆绑引擎 → 仓内构建 → PATH 名 →（开发态）捆绑引擎 → ~/.local/bin/cambium。
+     * 开发态把捆绑位置放在 PATH 之后，避免 `gradle run` 调试的是本机旧安装而不是刚构建的引擎。
+     */
+    internal fun candidateOrder(
+        explicit: List<String>,
+        bundled: List<String>,
+        repoBuilds: List<String>,
+        pathNames: List<String>,
+        homeLauncher: String,
+        packaged: Boolean,
+    ): List<String> = buildList {
+        addAll(explicit)
+        if (packaged) addAll(bundled)
+        addAll(repoBuilds)
+        addAll(pathNames)
+        if (!packaged) addAll(bundled)
+        add(homeLauncher)
+    }
+
+    /** 应用镜像/安装目录里的捆绑引擎启动器（未过滤完整性；不存在的也列出）。 */
+    internal fun bundledEngineCandidates(home: File): List<File> = listOfNotNull(
+        System.getenv("APPDIR")?.takeIf { it.isNotBlank() }?.let { File(it, "engine/bin/cambium-engine") },
+        File(File(home, ".local/opt/canopy"), "engine/bin/cambium-engine"),
+        File("/opt/canopy/engine/bin/cambium-engine"),
+    )
+
+    /**
+     * 候选里只留下完整可用的捆绑引擎（纯函数，判据直接钉「过滤」这一步）。
+     * 单个 isCompleteEngineBundle 判定对了、调用点忘了过滤，半残包照样会被排进候选——
+     * 所以把过滤单独开出来，让负控能把它摘掉看红。
+     */
+    internal fun completeBundles(candidates: List<File>): List<String> =
+        candidates.filter(::isCompleteEngineBundle).map { it.absolutePath }
+
+    /**
+     * 捆绑引擎包是否完整：启动器 + 真实二进制 + OCR sidecar 都可执行。
+     *
+     * 为什么必须查 sidecar：发行包缺 OCR sidecar 时 `dendro delegate` 必然报错。
+     * 这类半残包（本机 2026-12-07 的用户级安装就是一例）如果被当成可用引擎，
+     * 客户端会显示「已找到引擎」、却在委托能力上失败；不如跳过它继续找下一份，
+     * 都找不到就如实报「引擎不可达」。sidecar 的四个名字与引擎自身的同目录探测
+     * （opencodereview / .opencodereview / *.exe）保持一致，免得两边口径打架。
+     */
+    fun isCompleteEngineBundle(launcher: File): Boolean {
+        if (!launcher.isFile || !launcher.canExecute()) return false
+        val engineDir = launcher.parentFile?.parentFile ?: return false
+        if (!File(engineDir, "cambium.bin").canExecute()) return false
+        return SIDECAR_NAMES.any { File(engineDir, it).canExecute() }
+    }
+
+    private val SIDECAR_NAMES = listOf(
+        "opencodereview", ".opencodereview", "opencodereview.exe", ".opencodereview.exe",
+    )
 
     /** 判据入口（EngineLocatorCandidatesTest）：resolve 是私有的，这里只开一个只读窥视。 */
     fun forTestResolve(bin: String): String? = resolve(bin)?.absolutePath

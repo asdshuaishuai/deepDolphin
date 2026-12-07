@@ -6,9 +6,9 @@
 > 引擎访问唯一通路：`cambium <命令> --json` CLI 子进程，**没有 HTTP、没有 FFI**。
 > 分批执行手册（计划/红线/判据纪律）见 [PLAN.md](PLAN.md)。
 
-## 状态（2026-12-05）
+## 状态（2026-12-07）
 
-- 判据门禁绿：`scripts/build.sh --test` → **342 判据 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **350 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 本机引擎是 **Cambium**（0.3.0 的开发构建，取自引擎仓库 `feat/sylva-brand`）：启动器 `~/.local/bin/cambium`，
@@ -18,11 +18,13 @@
   更早的备份仍在旧布局 `~/.local/libexec/deepdolphin/moongit.bin.bak-*`（pre-fit / pre-embed / pre030）。
   回滚 = 把对应备份拷回 `cambium.bin`：启动器按绝对路径 exec，旧二进制照样能跑（它不认 `cambium` 这个
   裸命令名，但经启动器调用不受影响）。引擎尚未正式发版。
-- **品牌升级（2026-11-26）**：整个项目 **Sylva**；客户端 **Canopy**（包名 `canopy`、deb `canopy_0.1.0_amd64.deb`、
+- **品牌升级（2026-11-26）**：整个项目 **Sylva**；客户端 **Canopy**（包名 `canopy`、发行 deb `canopy_0.1.0_amd64-with-engine.deb`、
   安装路径 `/opt/canopy`）；引擎 **Cambium**；置信度 **Dendro**（引擎内的独立包）。客户端这边：
   Kotlin 包 `canopy.*`、窗口标题 / 侧栏 / 托盘 / 菜单 / 通知身份、图标资产名 `canopy.*` 全部跟上；
   引擎调用改教新写法（`cambium dendro gen|check|patch|merge`，旧写法引擎仍认）；引擎发现
-  `CAMBIUM_BIN` → `MOONGIT_BIN` / `DEEPGIT_BIN`（旧名兜底）→ 仓内构建 → PATH（`cambium` / `moongit` / `deepgit`）；
+  `CAMBIUM_BIN`（旧名 `MOONGIT_BIN` / `DEEPGIT_BIN` 兜底）→（打包态）自带完整引擎包 → 仓内构建
+  → PATH（`cambium` / `moongit` / `deepgit`）→（开发态）本机安装的完整引擎包 → `~/.local/bin/cambium`；
+  不完整的捆绑包（缺 OCR sidecar）跳过；
   嵌入声明改注入 `window.CAMBIUM_EMBED`（产物两个名字都读）。
   **已装机器的自动迁移**（`sysint/LegacyPaths.kt`，判据见 `LegacyPathsTest`）：`~/.config/deepDolphin →
   ~/.config/canopy`、`~/.cache/deepDolphin → ~/.cache/canopy`（WebView 原生包 400MB 在里面，不搬就得重下）——
@@ -57,8 +59,11 @@
   [`docs/ui-cmp/README.md`](../docs/ui-cmp/README.md)。此前入库的 48 张旧图已退役——其中
   至少 9 张截到的是 IDE 而不是本应用，还有「图谱页验证通过」的图其实是空白页。
 - 图谱两页**首次真正显示**（2026-11-25 之前在本机从未渲染出内容，三层根因见 PLAN.md）。
-- 引擎发现顺序与各端一致（EngineLocator.kt）：`CAMBIUM_BIN` → `DEEPGIT_BIN` →
-  仓内构建 `../Cambium/target/release/bin/main` → PATH（`cambium`/`cambium`）。
+- 引擎发现顺序与各端一致（EngineLocator.kt）：`CAMBIUM_BIN` → `MOONGIT_BIN` / `DEEPGIT_BIN`（旧名兜底）
+  → **打包态**应用自带的完整引擎包（`$APPDIR/engine/bin/cambium-engine`，先于 PATH，避免被本机旧引擎顶掉）
+  → 仓内构建 `../cambium/target/release/bin/main`（目录名 `cambium`/`moongit`/`moonGit` 都试）→
+  PATH（`cambium`/`moongit`/`deepgit`）→ **开发态**用户级/系统级安装的完整包 → `~/.local/bin/cambium`。
+  捆绑包必须完整（启动器 + `cambium.bin` + OCR sidecar），半残包直接跳过。
 
 ## 构建与运行
 
@@ -69,8 +74,8 @@ scripts/build.sh --test     # 编译 + 全量判据（jvmTest），末行 CMPTES
 scripts/build.sh --run      # 编译后真窗口启动（需 DISPLAY）
 scripts/run.sh              # 同上（gradle run）
 
-gradle packageDeb           # jpackage 打 deb（或 packageAppImage）
-scripts/install-user.sh     # 免 root 装到用户目录（见下）；--uninstall 卸掉
+scripts/package-device.sh   # 打发行 deb：客户端 + 捆绑引擎 + OCR 委托 sidecar（唯一的发行物）
+scripts/install-user.sh     # 免 root 装到用户目录（只接受 *-with-engine.deb）；--uninstall 卸掉
 ```
 
 依赖：JDK 21 + Gradle（本机装在 `~/.local/jdk`、`~/.local/gradle`，build.sh 自动定位）。
@@ -78,10 +83,11 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 与本地 `run` 任务（build.gradle.kts）。**门禁证据必须禁用缓存**（见上）。
 
 **免 root 安装**（`scripts/install-user.sh`，不需要 sudo）：系统级安装是 deb（`/opt/canopy`）；没有 root
-或不想动系统的机器，用这个把打好的 deb 装进用户目录——应用镜像 `~/.local/opt/canopy`、启动器
-`~/.local/bin/canopy`、应用菜单项 `~/.local/share/applications/canopy.desktop`（只对当前用户）。
-配置、缓存、引擎发现与系统级安装完全一样；以后装了 deb，启动器自动改走 `/opt/canopy`；
-`--uninstall` 只卸这三样，不碰配置和缓存。
+或不想动系统的机器，用这个把打好的 **with-engine** deb 装进用户目录——应用镜像 `~/.local/opt/canopy`、
+启动器 `~/.local/bin/canopy`、应用菜单项 `~/.local/share/applications/canopy.desktop`（只对当前用户）。
+安装前校验客户端、引擎启动器、真实二进制、OCR sidecar 四件齐全，缺一拒绝（裸 deb 不再接受）。
+配置、缓存、引擎发现与系统级安装完全一样；以后系统级装了完整 deb（三件套齐全且引擎自检通过），
+启动器自动改走 `/opt/canopy`；`--uninstall` 只卸这三样，不碰配置和缓存。
 
 `CAMBIUM_BIN` / `DEEPGIT_BIN` 指向别的引擎构建时注意：`~/.cache/canopy/kcef/` 下的原生包
 按引擎无关的固定版本安装（见 ui/JcefBundle.kt），与引擎版本无关。

@@ -28,6 +28,7 @@ Canopy は以下のオープンソースプロジェクトの上に成り立っ�
 ### エンジンと外部ツール
 
 - **Cambium** — Cangjie 言語のプロジェクト群進捗エンジン（本製品のコア）
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review)（エンジンに同梱される委譲 sidecar：ファイル選別とルール解決に delegate モードのみを使用し、LLM は呼び出しません）
 - **git** — バージョン管理（エンジンの中核依存）
 - **curl** — HTTP リクエスト（エンジンの AI 連携）
 

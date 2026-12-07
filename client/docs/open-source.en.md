@@ -28,6 +28,7 @@ grouped by purpose and sorted by name within each group.
 ### Engine & External Tools
 
 - **Cambium** — the Cangjie project-suite progress engine (this product's core)
+- **OpenCodeReview** — Apache License 2.0 — [github.com/alibaba/open-code-review](https://github.com/alibaba/open-code-review) (delegate sidecar bundled with the engine; only its delegate mode is used for file selection and rule resolution — no LLM calls)
 - **git** — version control (a core engine dependency)
 - **curl** — HTTP requests (the engine's AI integration)
 

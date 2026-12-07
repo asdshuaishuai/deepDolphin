@@ -1,36 +1,111 @@
-// EngineLocatorCandidatesTest.kt —— 引擎发现顺序的判据（桌面会话 PATH 缺 ~/.local/bin 的教训）。
+// EngineLocatorCandidatesTest.kt —— 引擎发现顺序与捆绑包完整性的判据。
 //
-// EngineLocator.candidates() 的候选里「字符串路径」（用户级 / 系统级已知位置）必须恒在：
-// 它们在 resolve() 里做 canExecute 校验，不存在就自动跳过——恒在无害、缺席有害
-// （桌面会话的 PATH 没有 ~/.local/bin，从菜单启动的客户端此前就因此「检测不到引擎」）。
-// 环境变量与仓内构建候选受环境影响，不在此钉。
+// 两条教训钉在这里：
+//   ① 桌面会话（dde-shell → 菜单启动的客户端）的 PATH 没有 ~/.local/bin；
+//      已知位置不能缺席，否则从菜单启动就「检测不到引擎」。
+//   ② 客户端自带的引擎包必须完整（启动器 + 真实二进制 + OCR sidecar）。
+//      缺 sidecar 的半残包若被当成可用引擎，`dendro delegate` 必然失败，
+//      而用户看到的是「找到引擎」——不如跳过它继续找下一份。
 package canopy.engine
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class EngineLocatorCandidatesTest {
+
     @Test
-    fun knownUserAndSystemLocationsAreAlwaysCandidates() {
-        val candidates = EngineLocator.candidates()
-        val home = System.getProperty("user.home")
-        // 尾部四个已知位置，顺序固定（捆绑 → 用户级 → 系统级 → 家目录入口）
+    fun packagedRunPrefersItsOwnBundleOverRepoBuildAndPath() {
+        val order = EngineLocator.candidateOrder(
+            explicit = listOf("/opt/env/cambium"),
+            bundled = listOf("/opt/canopy/engine/bin/cambium-engine"),
+            repoBuilds = listOf("/repo/cambium/target/release/bin/main"),
+            pathNames = listOf("cambium", "moongit", "deepgit"),
+            homeLauncher = "/home/u/.local/bin/cambium",
+            packaged = true,
+        )
         assertEquals(
             listOf(
-                "$home/.local/opt/canopy/engine/bin/cambium-engine",
-                "/opt/canopy/engine/bin/cambium-engine",
-                "$home/.local/bin/cambium",
+                "/opt/env/cambium",                                   // 显式覆盖永远第一
+                "/opt/canopy/engine/bin/cambium-engine",              // 打包态：自带完整引擎先于 PATH
+                "/repo/cambium/target/release/bin/main",
+                "cambium", "moongit", "deepgit",
+                "/home/u/.local/bin/cambium",                         // 最后兜底（桌面会话 PATH 缺 ~/.local/bin）
             ),
-            candidates.takeLast(3).map { it },
-            "已知位置候选恒在（resolve 时做存在性校验）——缺席 = 菜单启动检测不到引擎",
+            order,
         )
-        assertTrue(candidates.contains("cambium"), "PATH 候选仍在（显式安装优先于已知位置）")
-        // 本机当前（安装了用户级捆绑引擎）：第一个能 resolve 的必须是它
-        val resolved = candidates.mapNotNull { EngineLocator.forTestResolve(it) }
-        assertTrue(
-            resolved.first().startsWith("$home/.local/opt/canopy/engine") || resolved.first() == "$home/.local/bin/cambium",
-            "本机（用户级安装）应解析到用户级引擎，实际：${resolved.firstOrNull()}",
+    }
+
+    @Test
+    fun devRunKeepsRepoBuildAheadOfInstalledBundles() {
+        val order = EngineLocator.candidateOrder(
+            explicit = emptyList(),
+            bundled = listOf("/home/u/.local/opt/canopy/engine/bin/cambium-engine"),
+            repoBuilds = listOf("/repo/cambium/target/release/bin/main"),
+            pathNames = listOf("cambium", "moongit", "deepgit"),
+            homeLauncher = "/home/u/.local/bin/cambium",
+            packaged = false,
         )
+        assertEquals(
+            listOf(
+                "/repo/cambium/target/release/bin/main",              // gradle run 调试的是仓内构建
+                "cambium", "moongit", "deepgit",
+                "/home/u/.local/opt/canopy/engine/bin/cambium-engine", // 本机旧安装只作兜底
+                "/home/u/.local/bin/cambium",
+            ),
+            order,
+        )
+    }
+
+    @Test
+    fun onlyCompleteBundlesPassTheFilter() {
+        val root = File(System.getProperty("java.io.tmpdir"), "canopy-filter-${System.nanoTime()}")
+        fun bundle(name: String, withSidecar: Boolean): File {
+            val engine = File(root, name).apply { mkdirs() }
+            File(engine, "bin").mkdirs()
+            File(engine, "bin/cambium-engine").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
+            File(engine, "cambium.bin").apply { writeText("bin"); setExecutable(true) }
+            if (withSidecar) File(engine, "opencodereview").apply { writeText("ocr"); setExecutable(true) }
+            return File(engine, "bin/cambium-engine")
+        }
+        val incomplete = bundle("incomplete", withSidecar = false)
+        val complete = bundle("complete", withSidecar = true)
+        try {
+            assertEquals(
+                listOf(complete.absolutePath),
+                EngineLocator.completeBundles(listOf(incomplete, complete)),
+                "半残包必须被过滤掉——留下它 = 选了一个 delegate 必然失败的引擎",
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun completeBundleRequiresLauncherBinaryAndSidecar() {
+        val root = File(System.getProperty("java.io.tmpdir"), "canopy-bundle-${System.nanoTime()}")
+        val engine = File(root, "engine")
+        val binDir = File(engine, "bin")
+        binDir.mkdirs()
+        val launcher = File(binDir, "cambium-engine").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
+        val binary = File(engine, "cambium.bin").apply { writeText("bin"); setExecutable(true) }
+        try {
+            assertFalse(EngineLocator.isCompleteEngineBundle(launcher), "缺 sidecar = 不完整（本机旧安装的形态）")
+            val sidecar = File(engine, "opencodereview").apply { writeText("ocr"); setExecutable(true) }
+            assertTrue(EngineLocator.isCompleteEngineBundle(launcher), "三件套齐全才是完整包")
+            sidecar.setExecutable(false)
+            assertFalse(EngineLocator.isCompleteEngineBundle(launcher), "sidecar 不可执行不算数")
+            sidecar.delete()
+            // 隐藏名与 .exe 名是引擎同目录探测接受的形态，完整性判断必须同口径
+            File(engine, ".opencodereview").apply { writeText("ocr"); setExecutable(true) }
+            assertTrue(EngineLocator.isCompleteEngineBundle(launcher))
+            File(engine, ".opencodereview").delete()
+            binary.setExecutable(false)
+            assertFalse(EngineLocator.isCompleteEngineBundle(launcher), "真实二进制不可执行不算数")
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

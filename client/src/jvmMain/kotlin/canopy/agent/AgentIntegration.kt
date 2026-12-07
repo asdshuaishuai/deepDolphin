@@ -188,13 +188,12 @@ internal fun writeAtomic(f: File, text: String) {
 /**
  * 应用镜像捆绑的引擎目录（deb 里 /opt/canopy/engine/，见 client/scripts/package-device.sh）。
  * 探测次序：jpackage 的 APPDIR → 用户级安装 → 系统级安装。都没有 = null（开发态没有捆绑引擎，
- * CLI 行只显示探测状态）。
+ * CLI 行只显示探测状态）。**只认完整的包**（启动器 + 二进制 + OCR sidecar，见
+ * EngineLocator.isCompleteEngineBundle）：半残包会让「安装 CLI」装出一个委托能力缺失的入口。
  */
-fun bundledEngineLauncher(): File? = listOf(
-    System.getenv("APPDIR")?.let { File(it, "engine/bin/cambium-engine") },
-    File(File(System.getProperty("user.home"), ".local/opt/canopy"), "engine/bin/cambium-engine"),
-    File("/opt/canopy/engine/bin/cambium-engine"),
-).firstOrNull { it != null && it.isFile }
+fun bundledEngineLauncher(): File? =
+    EngineLocator.bundledEngineCandidates(File(System.getProperty("user.home")))
+        .firstOrNull(EngineLocator::isCompleteEngineBundle)
 
 /**
  * CLI 注册：把捆绑引擎挂到 ~/.local/bin/cambium（PATH 上，agent 直接可用）。
@@ -202,7 +201,8 @@ fun bundledEngineLauncher(): File? = listOf(
  * 调用方重新探测状态就能看到「已就绪」。返回 null = 成功；非 null = 失败/未做的事的原话。
  */
 fun installCli(home: File, bundledLauncher: File?): String? {
-    if (bundledLauncher == null || !bundledLauncher.isFile) return "no bundled engine"
+    if (bundledLauncher == null) return "no bundled engine"
+    if (!EngineLocator.isCompleteEngineBundle(bundledLauncher)) return "bundled engine incomplete"
     val target = File(home, ".local/bin/cambium")
     if (target.exists()) return null   // 幂等：已有入口（用户的或引擎安装器装的）不覆盖
     val script = "#!/usr/bin/env bash\n" +
