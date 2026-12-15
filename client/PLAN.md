@@ -1358,7 +1358,7 @@ sidecar），不提供裸 deb 作为发行路径。
   绝对路径，并用三分支模拟验证（SYSTEM / USER / USER）。
 
 **验证证据**：
-- Canopy 门禁（禁缓存）`passed=350 skipped=1 failed=0`（skipped 1 为引擎缺席即跳过的契约检查，
+- Canopy 门禁（禁缓存）`passed=349 skipped=1 failed=0`（skipped 1 为只手动触发的皮肤对比度体检，
   SKIP 不算通过）；4 条负控均真红后还原：打包态不自带包优先、`isCompleteEngineBundle` 恒真、
   `installCli` 放行半残包、`completeBundles` 不过滤；
 - 引擎 CLI 判据覆盖：仅 preview/rule/help、参数逐字与 `--json` 映射、stdout/stderr/退出码保留、
@@ -1372,6 +1372,12 @@ sidecar），不提供裸 deb 作为发行路径。
   10914B / 201B / 406B）；
 - 重打 `canopy_0.1.0_amd64-with-engine.deb`（86M，sidecar 62.5MB），解包后的引擎在空环境可用，
   临时 HOME 走完 `install-user.sh` 安装链，启动器三分支模拟通过。
+- 2026-12-15 安装复验：12-07 那个 deb 的引擎二进制已是最新，但客户端 jar 的开源感谢还缺
+  OpenCodeReview 文案；从最终源码重打并覆盖安装后，安装 jar 与 ProGuard 产物 713 项逐条一致，
+  引擎与 sidecar 的 SHA-256 也和当前构建相同。
+- 同日引擎全量复跑：首次 783/787，多出的 `testAgentContextDiscardsWholeSectionsAndDiscloses`
+  单次失败；隔离运行与全量复跑均通过（第二次 784/787，仍只有原有 3 条 Linux 环境性红）。
+  按 timing flake 记录，不冒充稳定回归，也不把首次失败从证据里删掉。
 
 **已知代价与不做**：
 - sidecar 约 62MB，deb 从原来的纯客户端体积涨到 86M——这是「单包开箱即用」的直接代价；

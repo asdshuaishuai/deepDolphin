@@ -25,10 +25,15 @@ fi
 if [ "${1:-}" = "--test" ]; then
   echo "› 全量判据（jvmTest）…"
   gradle jvmTest
-  PASSED="$(grep -hoE 'tests="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
-  FAILED="$(grep -hoE 'failures="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 1)"
+  TOTAL="$(grep -hoE 'tests="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
+  FAILED="$(grep -hoE 'failures="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
+  ERRORED="$(grep -hoE 'errors="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
   SKIPPED="$(grep -hoE 'skipped="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
+  # XML 的 tests 是总数，已含 skipped/failed/error；passed 必须减掉它们，不能把跳过算成通过。
+  PASSED=$((TOTAL - SKIPPED - FAILED - ERRORED))
+  FAILED=$((FAILED + ERRORED))
   echo "CMPTEST_SUMMARY passed=$PASSED skipped=$SKIPPED failed=$FAILED"
+
   [ "$FAILED" = "0" ] || { echo "✗ 有失败用例" >&2; exit 1; }
   exit 0
 fi

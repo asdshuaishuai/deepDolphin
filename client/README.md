@@ -6,18 +6,14 @@
 > 引擎访问唯一通路：`cambium <命令> --json` CLI 子进程，**没有 HTTP、没有 FFI**。
 > 分批执行手册（计划/红线/判据纪律）见 [PLAN.md](PLAN.md)。
 
-## 状态（2026-12-07）
+## 状态（2026-12-15）
 
-- 判据门禁绿：`scripts/build.sh --test` → **350 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **349 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
-- 本机引擎是 **Cambium**（0.3.0 的开发构建，取自引擎仓库 `feat/sylva-brand`）：启动器 `~/.local/bin/cambium`，
-  真实二进制 `~/.local/libexec/cambium/cambium.bin`；`~/.local/bin/moongit`、`~/.local/bin/deepgit` 是指向
-  `cambium` 的兼容软链（已装进用户仓库的 git 钩子里写的是旧命令名）。
-  回滚：改名前的最后一版（嵌入尺寸融合）备份为 `~/.local/libexec/cambium/cambium.bin.bak-20261126-pre-brand`，
-  更早的备份仍在旧布局 `~/.local/libexec/deepdolphin/moongit.bin.bak-*`（pre-fit / pre-embed / pre030）。
-  回滚 = 把对应备份拷回 `cambium.bin`：启动器按绝对路径 exec，旧二进制照样能跑（它不认 `cambium` 这个
-  裸命令名，但经启动器调用不受影响）。引擎尚未正式发版。
+- 本机安装的是用户级完整包 `~/.local/opt/canopy`（Canopy + Cambium 0.3.0 + OpenCodeReview 委托 sidecar），
+  命令 `~/.local/bin/canopy`，菜单项 `~/.local/share/applications/canopy.desktop`；系统级 `/opt/canopy` 未安装。
+  引擎源码分支为 `feat/embed-ocr-delegate`。旧的 `~/.local/libexec/cambium` 是开发期安装，打包态客户端不会优先用它。
 - **品牌升级（2026-11-26）**：整个项目 **Sylva**；客户端 **Canopy**（包名 `canopy`、发行 deb `canopy_0.1.0_amd64-with-engine.deb`、
   安装路径 `/opt/canopy`）；引擎 **Cambium**；置信度 **Dendro**（引擎内的独立包）。客户端这边：
   Kotlin 包 `canopy.*`、窗口标题 / 侧栏 / 托盘 / 菜单 / 通知身份、图标资产名 `canopy.*` 全部跟上；
