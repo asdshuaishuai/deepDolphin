@@ -18,6 +18,7 @@ import kotlin.time.Clock
 open class EngineKoogClient(
     private val engine: AIEngine,
     private val provider: LLMProvider,
+    private val sink: AiEventSink = AiEventSink {},
 ) : LLMClient() {
     override fun llmProvider(): LLMProvider = provider
 
@@ -48,8 +49,21 @@ open class EngineKoogClient(
             }
         }
         val defs = tools.map { ToolDef(it.name, it.description, it.requiredParameters.map { p -> p.name }) }
+        sink.emit(
+            AiEvent(
+                AiEventKind.MODEL_CALL,
+                "模型调用 ${model.id}",
+                detail = "消息 ${messages.size} 条 · 工具 ${defs.size} 个",
+                backend = engine.backendId,
+                provider = provider.toString(),
+                model = model.id,
+            ),
+        )
         val result = engine.generate(GenerateRequest(system = system, messages = messages, tools = defs))
-        if (!result.ok) throw LLMClientException(engine.backendId, result.error, null)
+        if (!result.ok) {
+            sink.emit(AiEvent(AiEventKind.ERROR, "模型调用失败", detail = result.error))
+            throw LLMClientException(engine.backendId, result.error, null)
+        }
         val parts = ArrayList<MessagePart.ResponsePart>()
         if (result.text.isNotBlank()) parts += MessagePart.Text(result.text)
         result.toolCalls.forEach { call ->
@@ -66,5 +80,5 @@ open class EngineKoogClient(
     override fun close() = Unit
 }
 
-class GeminiKoogClient(cfg: AIConfig) : EngineKoogClient(GeminiEngine(cfg), LLMProvider.Google)
-class OllamaKoogClient(cfg: AIConfig) : EngineKoogClient(OllamaEngine(cfg), LLMProvider.Ollama)
+class GeminiKoogClient(cfg: AIConfig, sink: AiEventSink = AiEventSink {}) : EngineKoogClient(GeminiEngine(cfg), LLMProvider.Google, sink)
+class OllamaKoogClient(cfg: AIConfig, sink: AiEventSink = AiEventSink {}) : EngineKoogClient(OllamaEngine(cfg), LLMProvider.Ollama, sink)

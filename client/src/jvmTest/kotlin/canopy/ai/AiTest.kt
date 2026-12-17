@@ -75,6 +75,33 @@ class AiTest {
     }
 
     @Test
+    fun agentCoreForwardsTypedEvents() = runBlocking {
+        val seen = ArrayList<AiEvent>()
+        val backend = object : AgentBackend {
+            override val id: String = "fake"
+            override suspend fun runTyped(task: AgentTask, sink: AiEventSink): AgentResult {
+                sink.emit(AiEvent(AiEventKind.PROGRESS, "tick"))
+                return AgentResult(text = "ok")
+            }
+            override suspend fun cancel() = Unit
+            override fun close() = Unit
+        }
+        val core = AgentCore("") { backend }
+        val (convo, err) = core.run(
+            canopy.engine.EngineStubInstance,
+            "q",
+            emptyList(),
+            "scope",
+            AIConfig(providerID = "mock", baseURL = "mock://", model = "m"),
+            sink = AiEventSink { seen += it },
+        )
+        assertTrue(err.isEmpty())
+        assertEquals("ok", convo.last().text)
+        assertEquals(1, seen.size)
+        assertEquals(AiEventKind.PROGRESS, seen.single().kind)
+    }
+
+    @Test
     fun toolParamsSchemaCarriesRequired() {
         val td = ToolDef("get_project_context", "读项目上下文", listOf("name"))
         val schema = td.parametersJson().toString()

@@ -35,7 +35,17 @@ class KoogAgentBackend(
     override val id: String = "koog"
     @Volatile private var activeMcp: McpClient? = null
 
-    override suspend fun run(task: AgentTask, onEvent: (String) -> Unit): AgentResult {
+    override suspend fun runTyped(task: AgentTask, sink: AiEventSink): AgentResult {
+        sink.emit(
+            AiEvent(
+                AiEventKind.PROGRESS,
+                "Koog agent 启动",
+                detail = "目标：${task.target ?: "项目群"}",
+                backend = id,
+                provider = cfg.providerID,
+                model = cfg.model,
+            ),
+        )
         if (cfg.providerID == "mock") {
             return AgentResult(error = "Koog 后端不接受 mock 通道；mock 只用于旧 AIEngine 单轮判据。")
         }
@@ -53,9 +63,9 @@ class KoogAgentBackend(
                     !tool.deprecated && (task.allowedTools == null || tool.name in task.allowedTools)
                 }
                 val registry = ToolRegistry {
-                    tools.forEach { tool(it.toKoogTool(mcp, onEvent)) }
+                    tools.forEach { tool(it.toKoogTool(mcp, sink)) }
                 }
-                val executor = promptExecutor(cfg)
+                val executor = promptExecutor(cfg, sink)
                 try {
                     val provider = when (cfg.apiFormat) {
                         ApiFormat.ANTHROPIC -> LLMProvider.Anthropic
@@ -107,7 +117,9 @@ class KoogAgentBackend(
                 }
             }
         } catch (e: Exception) {
-            if (job.isCancelled) AgentResult(error = "AI 请求已取消。") else AgentResult(error = "Agent 执行失败：${e.message}")
+            val message = if (job.isCancelled) "AI 请求已取消。" else "Agent 执行失败：${e.message}"
+            sink.emit(AiEvent(if (job.isCancelled) AiEventKind.CANCELLED else AiEventKind.ERROR, message))
+            AgentResult(error = message)
         } finally {
             activeMcp = null
         }
@@ -122,19 +134,19 @@ class KoogAgentBackend(
     }
 }
 
-private fun promptExecutor(cfg: AIConfig): MultiLLMPromptExecutor {
+private fun promptExecutor(cfg: AIConfig, sink: AiEventSink): MultiLLMPromptExecutor {
     // 所有格式都走 Canopy 的 AIEngine：URL 策略、重定向禁用、错误脱敏只有一个出口。
     val client = when (cfg.apiFormat) {
-        ApiFormat.OPENAI_CHAT -> EngineKoogClient(OpenAiCompatEngine(cfg), LLMProvider.OpenAI)
-        ApiFormat.OPENAI_RESPONSES -> EngineKoogClient(OpenAiResponsesEngine(cfg), LLMProvider.OpenAI)
-        ApiFormat.ANTHROPIC -> EngineKoogClient(AnthropicEngine(cfg), LLMProvider.Anthropic)
-        ApiFormat.GEMINI -> GeminiKoogClient(cfg)
-        ApiFormat.OLLAMA -> OllamaKoogClient(cfg)
+        ApiFormat.OPENAI_CHAT -> EngineKoogClient(OpenAiCompatEngine(cfg), LLMProvider.OpenAI, sink)
+        ApiFormat.OPENAI_RESPONSES -> EngineKoogClient(OpenAiResponsesEngine(cfg), LLMProvider.OpenAI, sink)
+        ApiFormat.ANTHROPIC -> EngineKoogClient(AnthropicEngine(cfg), LLMProvider.Anthropic, sink)
+        ApiFormat.GEMINI -> GeminiKoogClient(cfg, sink)
+        ApiFormat.OLLAMA -> OllamaKoogClient(cfg, sink)
     }
     return MultiLLMPromptExecutor(client)
 }
 
-private fun McpTool.toKoogTool(mcp: McpClient, onEvent: (String) -> Unit): Tool<JSONObject, String> {
+private fun McpTool.toKoogTool(mcp: McpClient, sink: AiEventSink): Tool<JSONObject, String> {
     val requiredNames = inputSchema["required"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.content }
     val properties = inputSchema["properties"]?.jsonObject.orEmpty()
     val required = ArrayList<ToolParameterDescriptor>()
@@ -159,10 +171,17 @@ private fun McpTool.toKoogTool(mcp: McpClient, onEvent: (String) -> Unit): Tool<
         descriptor = descriptor,
     ) {
         override suspend fun execute(args: JSONObject): String {
-            onEvent("🔧 $name")
+            sink.emit(AiEvent(AiEventKind.TOOL_STARTED, "调用工具 $name", toolName = name))
             val json = Json.parseToJsonElement(args.toString()).jsonObject
             val result = mcp.callTool(name, json)
-            onEvent("   ${if (result.isError) "✗" else "✓"} $name")
+            sink.emit(
+                AiEvent(
+                    if (result.isError) AiEventKind.ERROR else AiEventKind.TOOL_FINISHED,
+                    if (result.isError) "工具 $name 失败" else "工具 $name 完成",
+                    detail = result.text,
+                    toolName = name,
+                ),
+            )
             return if (result.isError) "工具 $name 执行失败：${result.text}" else result.text
         }
     }

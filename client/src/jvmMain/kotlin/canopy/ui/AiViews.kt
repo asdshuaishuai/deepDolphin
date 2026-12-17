@@ -1021,22 +1021,36 @@ fun AiSettingsPane(model: AppModel) {
                         val testKeyId = SecretStore.keyIdentity(testProvider, testBaseURL, testCustom)
                         val enteredKey = apiKey.trim()
                         busyTest = true
+                        val operationId = model.aiOperations.begin(AiOperationKind.CONNECTIVITY_TEST, "AI 设置", "连通性测试")
+                        var finalStatus = AiOperationStatus.SUCCEEDED
+                        var finalMessage = "连通"
                         scope.launch {
                             try {
-                                val key = enteredKey.ifBlank { withContext(Dispatchers.IO) { SecretStore.loadKey(testKeyId) } ?: "" }
+                                val key = enteredKey.ifBlank { withContext(Dispatchers.IO) { SecretStore.loadKey(testKeyId) } } ?: ""
                                 val cfg = AIConfig(testProvider, testModel, testBaseURL, key, testFormat, testCustom)
                                 val engine = AIEngineFactory.create(cfg)
                                 var why = ""
                                 val ok = engine.isConfigured { why = it }
                                 message = if (!ok) {
-                                    L10n.t("cmp.ai.notConfigured", why)
+                                    finalStatus = AiOperationStatus.FAILED
+                                    finalMessage = L10n.t("cmp.ai.notConfigured", why)
+                                    finalMessage
                                 } else {
                                     val r = engine.generate(GenerateRequest(system = "你是连通性探测器。", messages = listOf(ChatMessage.makeUser("回复「连通」两个字"))))
-                                    if (r.ok) L10n.t("cmp.ai.testOk", r.text.take(60)) else L10n.t("cmp.ai.testFailed", r.error)
+                                    if (r.ok) {
+                                        L10n.t("cmp.ai.testOk", r.text.take(60))
+                                    } else {
+                                        finalStatus = AiOperationStatus.FAILED
+                                        finalMessage = L10n.t("cmp.ai.testFailed", r.error)
+                                        finalMessage
+                                    }
                                 }
                             } catch (e: Exception) {
-                                message = L10n.t("cmp.ai.testFailed", e.message ?: e.javaClass.simpleName)
+                                finalStatus = AiOperationStatus.FAILED
+                                finalMessage = L10n.t("cmp.ai.testFailed", e.message ?: e.javaClass.simpleName)
+                                message = finalMessage
                             } finally {
+                                model.aiOperations.finish(operationId, finalStatus, finalMessage)
                                 busyTest = false
                             }
                         }
@@ -1288,6 +1302,7 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
         events = emptyList()
         val history = messages
         messages = history + ChatMessage.makeUser(q)
+        val operationId = model.aiOperations.begin(AiOperationKind.AGENT, scopeLabel, initialTitle ?: "AI 对话")
         val job = scope.launch(Dispatchers.Default) {
             val engine = model.engine
             val saved = ConfStore.readAi()
@@ -1298,21 +1313,43 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
                 UiAgentBackend.create(engineBin, cfg, systemAgents)
             }
             activeCore = core
+            var finalStatus = AiOperationStatus.SUCCEEDED
+            var finalMessage = "AI 回答完成"
+            var finalDetail: String? = null
             try {
                 val (convo, err) = core.run(
                     engine, q, history, scopeLabel, cfg, cancelFlag,
-                ) { ev ->
-                    events = events + ev
-                }
+                    sink = AiEventSink { event ->
+                        events = (events + event.message).takeLast(200)
+                        model.aiOperations.record(operationId, event)
+                    },
+                )
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     busy = false
                     if (err.isNotEmpty()) {
                         errorBanner = err
+                        finalStatus = AiOperationStatus.FAILED
+                        finalMessage = err
+                        finalDetail = err
                     } else {
                         messages = convo
+                        finalDetail = convo.lastOrNull()?.text
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                finalStatus = AiOperationStatus.CANCELLED
+                finalMessage = "AI 请求已取消"
+                throw e
+            } catch (e: Exception) {
+                finalStatus = AiOperationStatus.FAILED
+                finalMessage = "AI 请求失败：${e.message}"
+                finalDetail = finalMessage
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    busy = false
+                    errorBanner = finalMessage
+                }
             } finally {
+                model.aiOperations.finish(operationId, finalStatus, finalMessage, finalDetail)
                 activeCore = null
                 activeJob = null
             }

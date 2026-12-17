@@ -113,8 +113,9 @@ fun SheetScrim(model: AppModel) {
     val report by model.bulkReport.collectAsState()
     val commit by model.commitSheet.collectAsState()
     val confirm by model.confirm.collectAsState()
+    val aiLog by model.aiLogOpen.collectAsState()
     AnimatedVisibility(
-        visible = scan != null || agent || bulk != null || report != null || commit != null || confirm != null,
+        visible = scan != null || agent || bulk != null || report != null || commit != null || confirm != null || aiLog,
         enter = fadeIn(standardTween()),
         exit = fadeOut(quickTween()),
         modifier = Modifier.fillMaxSize(),

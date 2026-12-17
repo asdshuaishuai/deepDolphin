@@ -1644,3 +1644,47 @@ sidecar），不提供裸 deb 作为发行路径。
   jar 逐字节一致性通过；安装 jar SHA-256 `3464d3c5c35b61d07e4e769fc436b91ae14f8b8f0726fb8d06c8e8181426b48d`。
   打包态仪表盘 `STARTUP_MS=1045`、首帧 411ms，三个隔离仓库正常；窗口截图确认行尾是官方三个点图标，
   归档 `docs/ui-cmp/2026-12-17-ui-perf/packaged-motion-dashboard-1280.png`。锁屏存在，全程未发键鼠。
+
+## 深更新补齐、Markdown 强化与 AI 活动日志批（2026-12-17）
+
+- 用户口径：「深更新在没有 agent md 和 readme 的时候直接生成」「强化 markdown 文档渲染，现在是源码展示」
+  「增加 agent/ai 操作日志，所有涉及 AI 的行为都显示记录内容，或给 AI 操作一个弹窗」。
+- 引擎根因：`runDeep` 只从 `facts.docsPresent` 组装目标，缺失文件在 `--agent-plan` 前就被过滤；
+  agent 文档模板为空，即使强行选中也不会正确报告 `created:true`。现在 scope 允许时始终选择根级
+  `README.md`，配置的 agent 路径已存在则同步，缺失只允许创建 `DEEPGIT_MANAGED_DOCS` 根级规范文件；
+  自定义缺失路径仍不凭空创建。目标去重，agent 文档传非空模板，`--agent-plan` 继续只覆盖已选目标。
+- 深更新幂等：首次创建四份文档后，它们会作为未跟踪文件让下一轮脉搏多出「4 个未跟踪文件」。
+  `DirtyState` 增加不进入 JSON 契约的 `untrackedFiles`，`renderPulse` 改用 `userUntrackedCount` 排除引擎
+  自己生成的托管文档；既有用户未跟踪文件仍如实计数。`--agent-plan` 非空时 journal `provider=agent`，
+  规则回退仍为 `rules`。CLI/JSON 键集不变。
+- 客户端深更新 prompt 改为 `DeepUpdatePrompt` 从 `plan.docs` 派生文件与区域，包含 `created:true` 和
+  `AGENT.md`；`DocChange.preview` 保留 dry-run 规则草稿供 agent refinement。定时深更新改走同一
+  `deepUpdateAllWithFallback`，不再绕过 AI 编排。四语言空态文案改为“创建缺失规范文档”。
+- Markdown：当前 HEAD 的托管文档、内置文档与主 agent 对话早已走 `MarkdownText`，整段源码显示是旧调用点
+  回归；仍有一处图谱 agent 最终结果用裸 `Text`，本批改回 `MarkdownText`。原生解析器补齐嵌套/任务列表、
+  有序列表续行、Setext 标题、CRLF、`~~~` 围栏与语言标签、真表格（移除分隔行、转义竖线、横向滚动）、
+  下划线斜体、删除线、图片链接与自动链接；图片只显示 alt 并可点，不擅自加载远端。
+- AI 日志：`AppModel` 持有唯一 `AiOperationStore`，`AgentBackend` 保留旧字符串回调并新增 typed
+  `AiEventSink`。Koog 的模型调用、MCP 工具开始/结束、外部 agent NDJSON、AgentCore、深更新、图谱、
+  对话与连通性测试全部接入。日志有界 500 条、详情截断、递归脱敏 API key/token/Authorization/URL 凭据；
+  不序列化 `AIConfig` 或 key。默认仅会话内存，重启清空，符合客户端零业务写入。
+- 日志 UI：「操作 → AI 操作日志」打开根级只读 sheet，接入 `SheetScrim`；按 operation 分组、状态筛选、
+  展开查看模型/工具/回答详情， assistant 文本复用 `MarkdownText`。没有输入框、发送或模型调用，
+  不是独立 AI 助手入口。
+- 判据：引擎新增 7 条（创建、幂等、dry-run、scope、agent-plan 越权、自定义路径、预检；另有托管文档
+  未跟踪计数）；客户端新增 Markdown 解析/渲染、DeepUpdatePrompt、AiOperationLog、AiActivitySheet 与
+  全局接线判据。客户端禁缓存全量 **436 项，435 passed / 1 skipped / 0 failed**。引擎全量 **800 项，
+  797 passed / 3 failed**，3 条仍是既有 Linux 环境红（`testExecCapture*` ×2、`testDocWriteFailure*`）。
+- 负控真红后还原：引擎 4 组（恢复存在性门控、空 agent 模板、允许自定义缺失路径、去掉预检）；Markdown 3 组
+  （图谱结果改回裸 Text、嵌套列表拍平、表格分隔行渲染）；AI 日志 5 组（关闭脱敏、深更新日志类型丢失、
+  图谱日志缺失、prompt 漏掉 AGENT.md、日志弹窗加入输入框）。
+- 边界：日志不持久化，完整 prompt/tool payload 只存在本次运行；引擎 journal 只记引擎事实。Markdown 不做
+  远程图片加载、HTML 渲染或完整 CommonMark；WebView 仍只用于两页图谱。引擎 3 条环境红不计为通过。
+- 发行复验：唯一 with-engine 包 **114,275,152 bytes（109 MB）**，SHA-256
+  `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`；安装 jar 与 ProGuard 产物
+  逐字节一致（SHA-256 `bccdf19853d006eb6e26e0cb45c0344c72db0653472a406496e99d6f737af258`）。
+  隔离空仓库真跑 `cambium deep` 一次创建 README/AGENTS/AGENT/CLAUDE，回执均 `created:true`、
+  `backup:""`；第二次逐字节无变化。另一个空仓库 `cambium update` 后四份文档仍不存在。
+- 打包态客户端深链打开该项目详情，`STARTUP_MS=1014`，README 标题与正文按 Markdown 结构渲染而非源码；
+  截图归档 `docs/ui-cmp/2026-12-17-ui-perf/packaged-deep-markdown-1280.png`。锁屏窗口存在，未发键鼠，
+  AI 日志弹窗由 `AiActivitySheetTest` 离屏验证，未补真窗口交互截图。

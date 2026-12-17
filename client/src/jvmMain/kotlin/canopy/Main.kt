@@ -71,6 +71,7 @@ import canopy.ui.subtleLayer
 import canopy.ui.tintPressed
 import canopy.ui.AgentBulkResultSheet
 import canopy.ui.AgentSheet
+import canopy.ui.AiActivitySheet
 import canopy.ui.AppMenuBar
 import canopy.ui.AppModel
 import canopy.ui.AppModel.Route
@@ -528,6 +529,9 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
     // agent sheet（对位 mac .sheet(showAgent)：作用域跟随侧栏选中）
     val agentOpen by model.agentOpen.collectAsState()
     AgentSheet(model, present = agentOpen)
+
+    val aiLogOpen by model.aiLogOpen.collectAsState()
+    AiActivitySheet(model, present = aiLogOpen)
 
     // 扫描单（对位 mac .sheet(showScan)，PanelView.swift:92-94）：侧栏底部「添加 / 扫描」打开
     val scanSingle by model.scanSheet.collectAsState()

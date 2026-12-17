@@ -11,6 +11,10 @@ import androidx.compose.runtime.setValue
 import canopy.engine.*
 import canopy.ai.AIConfig
 import canopy.ai.AgentTask
+import canopy.ai.AiEventSink
+import canopy.ai.AiOperationKind
+import canopy.ai.AiOperationStatus
+import canopy.ai.AiOperationStore
 import canopy.ai.extractJsonObject
 import canopy.agent.discoverSystemAgents
 import kotlinx.serialization.json.Json
@@ -34,6 +38,7 @@ internal fun decodeUpdateOutcomes(r: MultiResults): List<UpdateOutcome> = r.resu
 class AppModel(private val engineBin: String) {
 
     val engine = Engine(engineBin)
+    val aiOperations = AiOperationStore()
 
     private val _status = MutableStateFlow<StatusEnvelope?>(null)
     val status: StateFlow<StatusEnvelope?> = _status.asStateFlow()
@@ -84,6 +89,10 @@ class AppModel(private val engineBin: String) {
      */
     private val _agentOpen = MutableStateFlow(false)
     val agentOpen: StateFlow<Boolean> = _agentOpen.asStateFlow()
+    private val _aiLogOpen = MutableStateFlow(false)
+    val aiLogOpen: StateFlow<Boolean> = _aiLogOpen.asStateFlow()
+    fun openAiLog() { _aiLogOpen.value = true }
+    fun closeAiLog() { _aiLogOpen.value = false }
     private val _agentTask = MutableStateFlow<String?>(null)
     val agentTask: StateFlow<String?> = _agentTask.asStateFlow()
     private val _agentTitle = MutableStateFlow<String?>(null)
@@ -451,7 +460,7 @@ class AppModel(private val engineBin: String) {
 
     // ── C4 更新（浅/深；单项目/全项目）──
 
-    private suspend fun deepUpdateWithAgent(project: String): UpdateReceipt {
+    private suspend fun deepUpdateWithAgent(project: String, operationId: String): UpdateReceipt {
         val plan = engine.deepPlan(project)
         val saved = ConfStore.readAi()
         val key = withContext(Dispatchers.IO) { SecretStore.loadKey(SecretStore.keyIdentity(saved)) } ?: ""
@@ -459,14 +468,8 @@ class AppModel(private val engineBin: String) {
         val agents = withContext(Dispatchers.IO) { discoverSystemAgents().agents }
         val backend = UiAgentBackend.create(engineBin, cfg, agents)
         try {
-            val prompt = buildString {
-                append("你是 Canopy 深度更新文档 agent。基于引擎给出的深更新计划，更新 README / AGENTS / CLAUDE 的托管区域。")
-                append("只输出一个 JSON 对象，不要 Markdown、不要解释、不要调用写工具。形状：")
-                append("{\"files\":{\"README.md\":{\"overview\":\"...\",\"progress\":\"...\",\"history\":\"...\"},\"AGENTS.md\":{\"overview\":\"...\",\"architecture\":\"...\",\"commands\":\"...\",\"progress\":\"...\"}}}。")
-                append("只返回托管区域正文；用户手写内容、文件清单、备份与写入由引擎负责。\n\n引擎计划：")
-                append(contractJson.encodeToJsonElement(UpdateReceipt.serializer(), plan).toString())
-            }
-            val result = backend.run(
+            val prompt = deepUpdateAgentPrompt(plan)
+            val result = backend.runTyped(
                 AgentTask(
                     prompt = prompt,
                     system = "只依据引擎事实生成文档区域计划；不修改文件、不执行写操作。",
@@ -477,6 +480,7 @@ class AppModel(private val engineBin: String) {
                         "index_refs", "index_impact", "index_outline", "dendro_query", "arch_query",
                     ),
                 ),
+                AiEventSink { aiOperations.record(operationId, it) },
             )
             if (!result.ok) throw IllegalStateException(result.error ?: "agent 执行失败")
             val planJson = extractJsonObject(result.text)
@@ -487,12 +491,26 @@ class AppModel(private val engineBin: String) {
         }
     }
 
-    private suspend fun deepUpdateWithFallback(project: String): Pair<UpdateReceipt, String?> = try {
-        deepUpdateWithAgent(project) to null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        engine.update(project, deep = true) to "AI 不可用，已使用规则同步：${e.message}"
+    private suspend fun deepUpdateWithFallback(project: String): Pair<UpdateReceipt, String?> {
+        val operationId = aiOperations.begin(AiOperationKind.DEEP_UPDATE, project, "深度更新 · $project")
+        return try {
+            val receipt = deepUpdateWithAgent(project, operationId)
+            aiOperations.finish(operationId, AiOperationStatus.SUCCEEDED, "文档计划已由引擎应用")
+            receipt to null
+        } catch (e: CancellationException) {
+            aiOperations.finish(operationId, AiOperationStatus.CANCELLED, "深度更新已取消")
+            throw e
+        } catch (e: Exception) {
+            val note = "AI 不可用，已使用规则同步：${e.message}"
+            try {
+                val receipt = engine.update(project, deep = true)
+                aiOperations.finish(operationId, AiOperationStatus.DEGRADED, note)
+                receipt to note
+            } catch (fallbackError: Exception) {
+                aiOperations.finish(operationId, AiOperationStatus.FAILED, "规则同步也失败：${fallbackError.message}")
+                throw fallbackError
+            }
+        }
     }
 
     private suspend fun deepUpdateAllWithFallback(): MultiResults {
@@ -693,7 +711,7 @@ class AppModel(private val engineBin: String) {
         // 更新按钮可点，用户能再发起一次并写同一批托管文档
         _busyAction.value = true
         try {
-            val r = engine.updateAll(deep)
+            val r = if (deep) deepUpdateAllWithFallback() else engine.updateAll(false)
             val ok = decodeUpdateOutcomes(r).count { it is UpdateOutcome.Success }
             _lastResult.value = L10n.t("cmp.update.schedDone", track, ok, r.results.size)
         } catch (e: EngineStoppedException) {

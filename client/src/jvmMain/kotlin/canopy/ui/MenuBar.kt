@@ -2,7 +2,7 @@
 //
 // Compose Desktop 无原生菜单栏；mac 的应用菜单（关于 / 设置 / 退出）、「操作」菜单
 // 与「帮助」菜单（帮助文档 + 两个仓库入口）在这里以窗口顶部的 Fluent 菜单条对位。
-// 刷新常驻菜单条右侧，更新只由工作条持有；操作菜单仅保留全局停止更新，避免同一动作
+// 刷新常驻菜单条右侧，更新只由工作条持有；操作菜单仅保留 AI 操作日志与全局停止更新，避免同一动作
 // 在不同位置重复出现。快捷键仍与菜单共用 AppModel 的同一入口。
 
 package canopy.ui
@@ -62,6 +62,10 @@ fun AppMenuBar(model: AppModel, onQuit: () -> Unit = {}) {
             )
         }
         MenuAnchor(L10n.t("cmp.menu.operations")) { close ->
+            DropdownMenuItem(
+                text = { Text(L10n.t("cmp.ai.logTitle"), style = Type.body) },
+                onClick = { model.openAiLog(); close() },
+            )
             // 更新动作只由工作条持有；菜单不再复制一套。这里只保留需要全局触达的停止入口。
             // 没有更新在跑时禁用（mac .disabled(!model.canStopUpdate)）
             DropdownMenuItem(

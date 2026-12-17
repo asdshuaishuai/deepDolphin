@@ -23,7 +23,15 @@ class ExternalAgentBackend(
     override val id: String = "system:${agent.id}"
     @Volatile private var process: Process? = null
 
-    override suspend fun run(task: AgentTask, onEvent: (String) -> Unit): AgentResult {
+    override suspend fun runTyped(task: AgentTask, sink: AiEventSink): AgentResult {
+        sink.emit(
+            AiEvent(
+                AiEventKind.PROGRESS,
+                "${agent.displayName} 启动",
+                detail = if (allowWrites) "允许写操作" else "plan/read-only",
+                backend = id,
+            ),
+        )
         if (!allowWrites && AgentCapability.PLAN !in agent.capabilities) {
             return AgentResult(error = "${agent.displayName} 不支持可验证的 plan/read-only 模式；请先在设置里显式允许写操作，或改用内置 Koog。")
         }
@@ -52,13 +60,15 @@ class ExternalAgentBackend(
                                 stdout.append(text)
                                 if (!stdout.endsWith("\n")) stdout.append('\n')
                             }
-                            onEvent(line.take(500))
+                            sink.emit(externalEvent(line))
                         }
                     }
                     val stderr = p.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val rc = p.waitFor()
                     if (rc != 0) {
-                        AgentResult(error = "${agent.displayName} 退出码 $rc：${stderr.trim().takeLast(2000)}")
+                        val message = "${agent.displayName} 退出码 $rc：${stderr.trim().takeLast(2000)}"
+                        sink.emit(AiEvent(AiEventKind.ERROR, message))
+                        AgentResult(error = message)
                     } else {
                         AgentResult(text = stdout.toString().trim())
                     }
@@ -106,6 +116,23 @@ class ExternalAgentBackend(
             add(agent.executable.absolutePath); add("--output-format"); add("json")
         }
     }
+}
+
+/** 把外部 agent 的 NDJSON 行映射为统一事件；无法识别时只作为进度，不冒充回答。 */
+internal fun externalEvent(line: String): AiEvent {
+    val root = try { Json.parseToJsonElement(line).jsonObject } catch (_: Exception) { null }
+    val type = root?.get("type")?.jsonPrimitive?.content.orEmpty()
+    val tool = root?.get("name")?.jsonPrimitive?.content
+        ?: root?.get("tool")?.jsonPrimitive?.content
+        ?: (root?.get("tool") as? JsonObject)?.get("name")?.jsonPrimitive?.content
+    val kind = when (type) {
+        "tool", "tool_use" -> AiEventKind.TOOL_STARTED
+        "tool_result" -> AiEventKind.TOOL_FINISHED
+        "error", "failed" -> AiEventKind.ERROR
+        "cancelled", "canceled" -> AiEventKind.CANCELLED
+        else -> AiEventKind.PROGRESS
+    }
+    return AiEvent(kind, line.take(500), toolName = tool)
 }
 
 /** 从常见 NDJSON 宿主事件里取最终文本；无法识别的事件只作为进度，不冒充答案。 */

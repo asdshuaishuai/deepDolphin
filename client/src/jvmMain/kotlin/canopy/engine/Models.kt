@@ -507,6 +507,8 @@ data class DocChange(
     val changed: Boolean = false,
     val created: Boolean = false,
     val backup: String = "",
+    /** dry-run 的规则草稿；agent 可在此基础上 refinement，缺失文件也由此获得初始内容。 */
+    val preview: String? = null,
 )
 
 /** update / deep 回执里的 journal 条目（CONTRACT §2.4：journalEntryJson 唯一形状，全部出口一致）。

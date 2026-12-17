@@ -202,6 +202,28 @@ class DesignRefinementTest {
     }
 
     @Test
+    fun markdownPathsNeverFallBackToRawText() {
+        val detail = java.io.File("src/jvmMain/kotlin/canopy/ui/ProjectDetailView.kt").readText()
+        val ai = java.io.File("src/jvmMain/kotlin/canopy/ui/AiViews.kt").readText()
+        val graph = java.io.File("src/jvmMain/kotlin/canopy/ui/GraphPages.kt").readText()
+        assertTrue(detail.contains("MarkdownText(d.content"), "托管文档必须走原生 Markdown")
+        assertTrue(ai.contains("MarkdownText(L10n.doc(docTab)"), "内置文档必须走原生 Markdown")
+        assertTrue(ai.contains("MarkdownText(m.text"), "assistant 消息必须走原生 Markdown")
+        assertTrue(graph.contains("controller.lastResult?.let { MarkdownText(it, style = Type.micro) }"), "图谱 agent 结果必须走原生 Markdown")
+        assertFalse(Regex("(?<!Markdown)Text\\(d\\.content").containsMatchIn(detail), "托管文档不得回退到源码文本")
+        assertFalse(Regex("(?<!Markdown)Text\\(L10n\\.doc").containsMatchIn(ai), "内置文档不得回退到源码文本")
+        assertFalse(graph.contains("controller.lastResult?.let { Text("), "图谱 agent 结果不得回退到源码文本")
+    }
+
+    @Test
+    fun webViewIsOnlyUsedForGraphArtifacts() {
+        val dir = java.io.File("src/jvmMain/kotlin/canopy")
+        val users = dir.walkTopDown().filter { it.extension == "kt" && it.name != "HtmlWebView.kt" }
+            .filter { "HtmlWebView(" in it.readText() }.map { it.name }.toList()
+        assertEquals(listOf("GraphPages.kt"), users, "WebView 只能用于代码图谱与架构图产物")
+    }
+
+    @Test
     fun motionParityRemovesDecorativeAndStructuralAnimation() {
         val design = java.io.File("src/jvmMain/kotlin/canopy/ui/Design.kt").readText()
         val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
@@ -228,6 +250,26 @@ class DesignRefinementTest {
         assertTrue(text.contains("rememberLazyListState()"), "agent transcript 必须保留列表状态")
         assertTrue(text.contains("listState.animateToLast(transcriptItemCount - 1)"), "新内容必须跟随到底部")
         assertTrue(text.contains("progress.animateTo(distance, animationSpec = standardTween())"), "自动滚动必须用 200ms easeInOut")
+    }
+
+    @Test
+    fun aiActivityLogCoversEveryAiEntryAndStaysReadOnly() {
+        val model = java.io.File("src/jvmMain/kotlin/canopy/ui/AppModel.kt").readText()
+        val graph = java.io.File("src/jvmMain/kotlin/canopy/ui/GraphAgentController.kt").readText()
+        val ai = java.io.File("src/jvmMain/kotlin/canopy/ui/AiViews.kt").readText()
+        val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
+        val menu = java.io.File("src/jvmMain/kotlin/canopy/ui/MenuBar.kt").readText()
+        val sheet = java.io.File("src/jvmMain/kotlin/canopy/ui/AiActivitySheet.kt").readText()
+        val scrim = java.io.File("src/jvmMain/kotlin/canopy/ui/ConfirmDialog.kt").readText()
+        assertTrue(model.contains("aiOperations.begin(AiOperationKind.DEEP_UPDATE"), "深更新必须进入全局日志")
+        assertTrue(graph.contains("model.aiOperations.begin("), "图谱生成必须进入全局日志")
+        assertTrue(ai.contains("sink = AiEventSink"), "agent 对话必须把 typed 事件送入全局日志")
+        assertTrue(ai.contains("aiOperations.begin(AiOperationKind.CONNECTIVITY_TEST"), "连通性测试必须进入全局日志")
+        assertTrue(main.contains("AiActivitySheet(model, present = aiLogOpen)"), "根层必须挂载日志弹窗")
+        assertTrue(menu.contains("model.openAiLog()"), "操作菜单必须能打开日志")
+        assertTrue(scrim.contains("|| aiLog"), "日志弹窗必须接入模态遮罩")
+        assertFalse(sheet.contains("OutlinedTextField") || sheet.contains("BasicTextField"), "日志弹窗不得有输入框")
+        assertFalse(sheet.contains("AIEngineFactory") || sheet.contains("AgentCore"), "日志弹窗不得触发模型或 agent")
     }
 
     @Test

@@ -24,7 +24,12 @@ data class AgentResult(
 
 interface AgentBackend : AutoCloseable {
     val id: String
-    suspend fun run(task: AgentTask, onEvent: (String) -> Unit = {}): AgentResult
+
+    /** 旧字符串回调保留兼容；新调用方用 typed sink 记录模型/工具事件。 */
+    suspend fun run(task: AgentTask, onEvent: (String) -> Unit = {}): AgentResult =
+        runTyped(task, AiEventSink { onEvent(it.message) })
+
+    suspend fun runTyped(task: AgentTask, sink: AiEventSink): AgentResult
     suspend fun cancel()
 }
 

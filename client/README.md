@@ -10,13 +10,14 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **417 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **435 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 最新发行包：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
-  `f75e3dea7804305ad412bb8ecd8e9c7e52fcc456ce16b7e5226ff70231338458`）已在临时 HOME 完成安装、
-  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=1045`），确认三个点菜单与 macOS 动效批已进入包内。
-  用户真实安装目录未热替换——当前有正在运行的 Canopy，最新包待该实例退出后同路径覆盖安装。
+  `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装、
+  jar/引擎/sidecar 一致性与打包态冒烟（`STARTUP_MS=1014`）：空仓库深更新成功创建四份规范文档，
+  项目详情中的 README 以 Markdown 结构渲染。用户真实安装目录未热替换——当前有正在运行的 Canopy，
+  最新包待该实例退出后同路径覆盖安装。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
   系统 agent 通过可执行探测、headless/JSON/MCP/plan 能力识别后接入，默认只读。
 - 本机安装的是用户级完整包 `~/.local/opt/canopy`（Canopy + Cambium 0.3.0 + OpenCodeReview 委托 sidecar），
@@ -54,6 +55,11 @@
   页面、列表、Tab、disclosure、骨架不再做自定义动画，卡片不再上浮；sheet 只淡入淡出，agent transcript
   新增 200ms 自动滚动。仓库删除收进行尾三个点与右键共享菜单，必须再走确认框。禁缓存全量
   **418 项，417 passed / 1 skipped / 0 failed**。
+- **深更新补齐与 AI 活动日志批（2026-12-17）**：深更新会直接创建缺失的 `README.md` / `AGENTS.md` /
+  `AGENT.md` / `CLAUDE.md`，agent prompt 从引擎计划派生并保留 dry-run 草稿；定时深更新也走同一 AI 编排。
+  原生 Markdown 增加嵌套/任务列表、Setext 标题、真表格、代码语言与横向滚动、图片链接、删除线等。
+  「操作 → AI 操作日志」可查看深更新、图谱、说明与连通性测试的会话级事件；只读、脱敏、重启清空。
+  客户端禁缓存全量 **436 项，435 passed / 1 skipped / 0 failed**。
 - 图谱两页的**嵌入尺寸融合**（2026-11-26）：产物按拿到的视口排布（引擎侧：架构图泳道折行、热力图按区域选列），
   外壳这边把回执挪进页头、底部不再压条、把控件高 / 圆角令牌递给产物、窗口最小 960×640。详见 PLAN.md。
   客户端退回没有尺寸令牌的写法也不坏——产物那边每个变量都有回退值。
@@ -167,11 +173,11 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 - **agent 执行**：Koog 1.4.0 in-process + Cambium MCP 工具桥是内置后端；系统 agent 可探测并替换它。
   五种 API 格式都经统一 `AIEngine`（URL 策略、禁重定向、错误脱敏、Gemini functionCall/functionResponse），
   引擎 `agent capabilities` / MCP 注册表是工具能力唯一来源，客户端不写第二套 dispatch。
-- **Markdown 渲染**：原生渲染（`ui/Markdown.kt`，mac MarkdownParser.swift 的块级文法对位：
-  标题/段落/列表/引用/围栏代码/分隔线/表格 + 粗体/等宽/链接）。AI 回答、帮助与关于文档、
-  托管文档正文都走它——**WebView 只用于代码图谱与架构图两页**（用户定稿）。
+- **Markdown 渲染**：原生渲染（`ui/Markdown.kt`）：ATX/Setext 标题、段落、嵌套/任务列表、有序列表、
+  引用、围栏代码（语言标签 + 横向滚动）、分隔线、真表格、粗体/斜体/删除线/等宽/链接/图片链接。
+  AI 回答、帮助与关于文档、托管文档正文都走它——**WebView 只用于代码图谱与架构图两页**（用户定稿）。
 - **AI 位置**：深更新文档同步、代码图谱可选置信度评估、独立架构图、里程碑；没有独立「AI 助手」入口。
-  更新后的 AI 简报通知仍未接。
+  「操作 → AI 操作日志」是只读活动记录，不是助手入口；更新后的 AI 简报通知仍未接。
 
 ## 系统集成（C10，Linux 通用 freedesktop 机制，无 DDE 专属）
 
@@ -217,14 +223,17 @@ src/jvmMain/kotlin/canopy/
   ai/Engines.kt           五种 API 格式 + 工厂（URL 白名单、版本段拼接、失败原因）
   ai/KoogAgentBackend.kt  Koog single-run agent + 引擎 MCP 工具桥
   ai/AgentCore.kt         UI 历史/取消到 AgentBackend 的适配层
+  ai/AiOperationLog.kt    有界会话 AI 事件存储、typed sink 与 key/token/URL 脱敏
   sysint/SysInt.kt        notify-send 封装 + XDG autostart + 深链解析（纯函数可测）
   sysint/TrayQuickView.kt SystemTray 托盘速览（X11 简版；isSupported false 静默降级）
   ui/Design.kt            设计系统（Fluent 暗色令牌 Palette/Type/Space/Radius/Motion + 滚动条容器）
   ui/Icons.kt             Fluent System Icons 图标体系（字体随包，字形按像素渲染成位图缓存）
   ui/Buttons.kt           Fluent 按钮体系（Material3 Button 的同签名替身、FluentButton/IconButton/Pivot）
   ui/Controls.kt          Fluent 输入控件（文本框/菜单/菜单项的 Material3 同签名替身、下拉选择框）
-  ui/Markdown.kt          原生 Markdown（块级文法对位 mac MarkdownParser）
-  ui/AppModel.kt          数据编排（每源一份 LoadState；路由；写操作留结果；C2 轮询；定时更新）
+  ui/Markdown.kt          原生 Markdown（嵌套/任务列表、真表格、代码围栏、行内富文本）
+  ui/DeepUpdatePrompt.kt  深更新 agent prompt：文件/区域清单从引擎计划派生
+  ui/AiActivitySheet.kt   只读 AI 操作日志弹窗（筛选、展开、清空；无输入/发送）
+  ui/AppModel.kt          数据编排（每源一份 LoadState；路由；写操作留结果；C2 轮询；定时更新；AI 日志）
   ui/DashboardView.kt     仪表盘（hero 双轨更新 + KPI/语言/里程碑/活跃 + 扫描单入口 + 时间窗筛选）
   ui/BoardView.kt         看板（引擎状态分列；读不出单列；分支不全如实披露）
   ui/MilestonesView.kt    里程碑（CRUD + 破坏动作确认）
@@ -253,6 +262,10 @@ src/jvmTest/kotlin/
                                 预乘淡入逐帧不发暗、侧栏层悬停/按下色、动画值只在绘制期读、选中胶囊反馈、
                                 下划线立即到位、骨架静态、进入过渡首帧）
   ui/AgentScrollTest.kt          agent transcript 自动滚动判据（不先跳末尾、半程在两端之间、200ms 后末项可见）
+  ui/MarkdownTest.kt / ui/MarkdownRenderTest.kt  原生 Markdown 解析与结构渲染判据
+  ui/DeepUpdatePromptTest.kt    深更新 prompt 覆盖缺失文件、AGENT.md 与 dry-run 草稿
+  ai/AiOperationLogTest.kt      AI 日志顺序、上限、脱敏与外部 NDJSON 事件映射
+  ui/AiActivitySheetTest.kt     AI 日志弹窗只读性与展开查看
   ui/GraphParseTest.kt          render 回执/路径提取/页头紧凑阈值/泳道标签对比度（按皮肤逐条量）判据（26 条）
   ui/IconAssetTest.kt           窗口图标判据：资源与 assets/icon/out 同一份字节、「森林谱系」几何配色、无第二份拷贝（3 条）
   ui/GraphHeaderLayoutTest.kt   图谱页头离屏布局判据（3 条：窄内容区标题单行、副标题让位、无回执时按钮仍在）

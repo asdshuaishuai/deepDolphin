@@ -199,6 +199,7 @@ CMP 客户端的窗口 / 打包器 / 桌面项此前从没接过这套资产（�
 | `2026-12-17-ui-perf/packaged-dashboard-1280.png` | 最终 with-engine deb 在临时 HOME 安装后的仪表盘冒烟：引擎、三个隔离仓库与 lazy 项目行均正常 |
 | `2026-12-17-ui-perf/packaged-dashboard-dedup-1280.png` | 去重后的 with-engine deb 在临时 HOME 启动：菜单条仅一个全局刷新，工作条仅一组深浅更新 |
 | `2026-12-17-ui-perf/packaged-motion-dashboard-1280.png` | macOS 动效对齐后的 with-engine deb：仓库行尾为官方三个点图标，页面/卡片/骨架动效已收敛 |
+| `2026-12-17-ui-perf/packaged-deep-markdown-1280.png` | 空仓库深更新创建四份规范文档后，项目详情中的 README 按原生 Markdown 结构渲染 |
 | `2026-12-17-ui-perf/settings-general-1280.png` | 设置 · 通用 1270×830：新增「减少动态效果」，配置读取不再阻塞 composition |
 | `2026-12-17-ui-perf/settings-general-960.png` | 设置 · 通用 960×640：滚动区只消费剩余高度，底部自启动卡仍可滚动到达 |
 | `2026-12-17-ui-perf/milestones-1280.png` | 里程碑 1270×830：仓库分组与稳定 key 的 lazy 行 |

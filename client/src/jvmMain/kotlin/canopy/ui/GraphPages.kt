@@ -403,7 +403,7 @@ internal fun GraphPage(
                             Text(line, style = Type.micro, maxLines = 2)
                         }
                         controller.error?.let { Text(L10n.t("cmp.graph.generateFailed", it), style = Type.micro.copy(color = Palette.AmberText)) }
-                        controller.lastResult?.let { Text(it, style = Type.micro) }
+                        controller.lastResult?.let { MarkdownText(it, style = Type.micro) }
                     }
                 }
             }

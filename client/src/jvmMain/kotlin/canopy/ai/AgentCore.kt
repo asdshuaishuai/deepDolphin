@@ -154,20 +154,23 @@ class AgentCore(
         targetLabel: String,
         cfg: AIConfig,
         cancelled: AtomicInteger? = null,
+        sink: AiEventSink? = null,
         onEvent: ((String) -> Unit)? = null,
     ): Pair<List<ChatMessage>, String> {
         if (cancelled?.get() == 1) return history to "AI 请求已取消。"
         val backend = backendFactory(cfg)
         activeBackend = backend
         return try {
-            val result = backend.run(
-                AgentTask(
-                    prompt = question,
-                    system = "范围：$targetLabel。只依据引擎事实回答，不编造项目状态。",
-                    target = targetLabel,
-                ),
-                onEvent = onEvent ?: {},
+            val task = AgentTask(
+                prompt = question,
+                system = "范围：$targetLabel。只依据引擎事实回答，不编造项目状态。",
+                target = targetLabel,
             )
+            val result = if (sink != null) {
+                backend.runTyped(task, sink)
+            } else {
+                backend.run(task, onEvent ?: {})
+            }
             val convo = history + ChatMessage.makeUser(question)
             if (result.ok) {
                 (convo + ChatMessage.makeAssistant(result.text)) to ""
