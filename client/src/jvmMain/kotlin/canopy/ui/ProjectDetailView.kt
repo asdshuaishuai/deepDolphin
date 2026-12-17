@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import canopy.engine.Project
+import canopy.engine.UpdateReceipt
 import canopy.ui.Palette
 import canopy.ui.Space
 import canopy.ui.Type
@@ -32,6 +33,7 @@ fun ProjectDetailView(model: AppModel) {
     val detailState by model.detailState.collectAsState()
     val docs by model.docs.collectAsState()
     val lastResult by model.lastResult.collectAsState()
+    val lastUpdate by model.lastUpdate.collectAsState()
     val busyAction by model.busyAction.collectAsState()
     val milestones by model.milestones.collectAsState()
     val refreshing by model.refreshing.collectAsState()
@@ -87,21 +89,35 @@ fun ProjectDetailView(model: AppModel) {
         }
         }
 
-        // 写操作结果一行（actionStripOf 的 PageHeader 落点）；
-        // 深浅更新的结果就地给「AI 解读」——AI 融进操作，不做独立入口（mac UpdateActionMenu AI 变体对位）
-        lastResult?.let {
-            item(key = "lastResult") {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, style = Type.body, maxLines = 3, modifier = Modifier.weight(1f))
-                    if (it.startsWith(L10n.t("workbar.shallow")) || it.startsWith(L10n.t("workbar.deep"))) {
-                        Spacer(Modifier.width(Space.sm))
-                        ActionText(L10n.t("cmp.detail.aiBrief"), Palette.Ai, enabled = true) {
-                            model.openAgent("解读这次更新的结果「$it」：发生了什么、有什么值得注意的？只根据引擎返回的事实回答。")
+        // 更新结果用 typed receipt 展示；AI 已在深更新内部参与文档同步，不再挂一个只读一句话的「AI 解读」。
+        val updateForProject = lastUpdate?.takeIf { it.project == name }
+        if (updateForProject != null) {
+            item(key = "lastUpdate") {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(
+                            L10n.t("cmp.update.doneDocs", updateForProject.mode, name, updateForProject.docs.count { it.changed || it.created }),
+                            style = Type.body,
+                        )
+                        updateForProject.pull?.let { pull ->
+                            Text(
+                                if (pull.attempted) L10n.t("cmp.update.pullOk") else L10n.t("cmp.update.pullSkipped", pull.skipped),
+                                style = Type.micro.copy(color = Palette.TextSecondary),
+                            )
+                        }
+                        updateForProject.docs.forEach { doc ->
+                            val suffix = if (doc.created) L10n.t("cmp.update.docCreated") else if (doc.changed) L10n.t("cmp.update.docChanged") else L10n.t("cmp.update.docUnchanged")
+                            Text("${doc.file}：$suffix", style = Type.micro)
+                            if (doc.backup.isNotBlank()) Text(doc.backup, style = Type.micro.copy(color = Palette.TextTertiary))
                         }
                     }
                 }
             }
+        } else {
+            lastResult?.let {
+                item(key = "lastResult") {
+                    GlassCard(Modifier.fillMaxWidth()) { Text(it, style = Type.body, maxLines = 3) }
+                }
             }
         }
 

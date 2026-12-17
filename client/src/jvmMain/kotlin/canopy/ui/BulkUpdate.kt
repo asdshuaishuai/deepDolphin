@@ -64,7 +64,8 @@ fun bulkUpdateMessage(projectCount: Int, deep: Boolean): String {
     } else {
         L10n.t("cmp.bulk.whatDeepAI")
     }
-    return L10n.t("cmp.bulk.confirmBody", one, bulkTrackWord(deep), what)
+    val bodyKey = if (deep) "cmp.bulk.confirmBody" else "cmp.bulk.confirmBodyShallow"
+    return L10n.t(bodyKey, one, bulkTrackWord(deep), what)
 }
 
 /**

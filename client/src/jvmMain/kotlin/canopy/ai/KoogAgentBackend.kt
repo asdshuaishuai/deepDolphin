@@ -50,7 +50,9 @@ class KoogAgentBackend(
             McpClient(mcpCommand).use { mcp ->
                 activeMcp = mcp
                 mcp.initialize()
-                val tools = mcp.listTools().filter { !it.deprecated }
+                val tools = mcp.listTools().filter { tool ->
+                    !tool.deprecated && (task.allowedTools == null || tool.name in task.allowedTools)
+                }
                 val registry = ToolRegistry {
                     tools.forEach { tool(it.toKoogTool(mcp, onEvent)) }
                 }

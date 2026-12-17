@@ -146,6 +146,21 @@ open class Engine(val bin: String) {
     suspend fun updateAll(deep: Boolean): MultiResults =
         call(MultiResults.serializer(), listOf(if (deep) "deep" else "update") + quiet, deepTimeout(deep, true))
 
+    /** 深更新计划：只预览，不写文档；agent 基于回执中的 preview / journal / pull 生成区域计划。 */
+    suspend fun deepPlan(project: String): UpdateReceipt =
+        call(UpdateReceipt.serializer(), listOf("deep", project, "--dry-run") + quiet, 600)
+
+    /** 深更新落盘：agent 计划只提供托管区域内容，引擎负责校验、备份与原子写入。 */
+    suspend fun deepApply(project: String, planJson: String): UpdateReceipt = withContext(Dispatchers.IO) {
+        val tmp = kotlin.io.path.createTempFile(prefix = "canopy-deep-plan-", suffix = ".json").toFile()
+        try {
+            tmp.writeText(planJson)
+            call(UpdateReceipt.serializer(), listOf("deep", project, "--agent-plan", tmp.absolutePath) + quiet, 600)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun deepTimeout(deep: Boolean, all: Boolean): Long = when {
         deep && all -> 1800L
         deep -> 600L

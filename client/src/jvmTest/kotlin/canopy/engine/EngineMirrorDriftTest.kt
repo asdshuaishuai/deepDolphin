@@ -57,6 +57,8 @@ class EngineMirrorDriftTest {
         "canopy.engine.Dirty.err" to "contract-conditional",
         // status.cj 只在进度库里存在已删除分支时发 staleBranches；空列表时省略，避免把「没有」写成空事实。
         "canopy.engine.Project.staleBranches" to "contract-conditional",
+        // 2026-12-17 起 update/deep 的 journal 才带 pull；旧历史条目没有这个键。
+        "canopy.engine.JournalEntryRecord.pull" to "contract-conditional",
     )
 
     // ── 正向：逐键比对 ──

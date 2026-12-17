@@ -10,7 +10,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **361 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **362 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
@@ -96,12 +96,12 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 
 | 页 | 内容 |
 |---|---|
-| **仪表盘** | hero 双轨更新按钮（浅/深更新带范围「· 全部 / · 项目名」，待记录徽章 >0 才现，副行明示深更新动哪些托管文档）+「添加/扫描」开扫描单（路径三态判定 + 逐项目新增/已在册推导 + 三种「没扫完」分开说）；KPI 磁贴 / 语言分布 / 里程碑 / 活跃项目 + 筛选；Fluent 分层底 + hover reveal |
+| **仪表盘** | hero 双轨更新按钮（浅更新 = 拉取代码 + 记进度；深更新 = 拉取 + AI/规则同步 README 与既有 agent 文档；范围「· 全部 / · 项目名」，待记录徽章 >0 才现）+「添加/扫描」开扫描单（路径三态判定 + 逐项目新增/已在册推导 + 三种「没扫完」分开说）；KPI 磁贴 / 语言分布 / 里程碑 / 活跃项目 + 筛选；Fluent 分层底 + hover reveal |
 | **看板** | 按引擎 `branch.status` 原值分列（active/stale/idle/merged），不重算引擎已给的结论；采集失败单独「读不出」列；分支返回不全在页头披露「引擎返回 M/N」；列头计数与行数同源 |
 | **里程碑** | 列表 + 新建（tag 自动达成/date/desc）+ 行内动作达成/重开/放弃/删除；删除/放弃必过确认框 |
 | **代码置信度** | `graph confidence --json`：六维度总分 + 权重降序疑点清单（默认只给位置、≥8 红档、点击展开引擎证据 + 实码读不出如实说）+ 只看高权重（≥8）开关 + 复制 LLM 复核提示词（--llm 纯文本 → 剪贴板，stdout/stderr 分流防引擎杂音混入） |
 | **补丁体检** | diff 多行粘贴 → Layer1 算法层（S1..S10 信号 chip，null=分母 0 降档披露）→ uncertain 三态人工裁决（确认/未解决/不确定）→ Layer3 合并终稿（复核计数 + 警示行） |
-| **项目详情** | 单项目三源（`status <名>` / docs / journal，失败不短路、逐源披露）+ git 白名单六操作（commit 带类型前缀选择 + ok/output 结果反馈，失败信息留住）+ 浅/深更新；入口按钮「代码图谱/架构图」busy 生成→成功即进对应页面 |
+| **项目详情** | 单项目三源（`status <名>` / docs / journal，失败不短路、逐源披露）+ git 白名单六操作（commit 带类型前缀选择 + ok/output 结果反馈，失败信息留住）+ 浅/深更新；入口按钮「代码图谱/架构图」打开仓库对应页面，页内显式 AI 生成 |
 | **设置** | 四 tab：**通用（语言选择器 + 自启动）**/ AI（渠道+key）/ **自动化**（定时更新：间隔档 0/1/3/6/12/24 小时 + 浅/深轨道，写 settings.conf `update.*` 独立节、改完立即生效）/ **关于（四文档子 tab：关于/帮助/开源感谢/更新日志，四语言内容对位 mac DocsPages）** |
 
 **代码图谱（热力图）/ 架构图**是跟着仓库走的独立页面（`Route.GRAPH` / `Route.ARCH`，

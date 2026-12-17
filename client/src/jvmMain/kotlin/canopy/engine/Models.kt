@@ -486,7 +486,18 @@ data class UpdateReceipt(
      *  「本轮是否写了日志」= journalEntry != null，不得回退成布尔理解。 */
     val journalEntry: JournalEntryRecord? = null,
     val highlights: List<String>? = null,
+    val pull: PullReceipt? = null,
     val at: String = "",
+)
+
+@Serializable
+@Immutable
+data class PullReceipt(
+    val attempted: Boolean = false,
+    val ok: Boolean = false,
+    /** not-git | no-upstream | disabled | 空串 = 已尝试 */
+    val skipped: String = "",
+    val output: String = "",
 )
 
 @Serializable
@@ -530,6 +541,7 @@ data class JournalEntryRecord(
     val notes: List<String> = emptyList(),
     /** 契约称仅 deep 条目有；真机浅更新 fixture 实测也带——nullable 两种都容。 */
     val docs: List<String>? = null,
+    val pull: PullReceipt? = null,
 )
 
 /**

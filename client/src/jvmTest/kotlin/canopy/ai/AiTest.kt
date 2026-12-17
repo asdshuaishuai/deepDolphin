@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 class AiTest {
 
@@ -71,5 +72,13 @@ class AiTest {
     fun chatMessageRolesRoundTrip() {
         assertEquals("tool", ChatMessage.makeTool("x", "id1", true).roleString())
         assertEquals("assistant", ChatMessage.makeAssistant("y").roleString())
+    }
+
+    @Test
+    fun agentPlanJsonExtractionToleratesMarkdownButRejectsNoise() {
+        assertEquals("""{"files":{"README.md":{"overview":"x"}}}""", extractJsonObject("""```json
+{"files":{"README.md":{"overview":"x"}}}
+```"""))
+        assertNull(extractJsonObject("no json here"))
     }
 }

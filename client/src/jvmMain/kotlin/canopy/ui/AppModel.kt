@@ -9,6 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import canopy.engine.*
+import canopy.ai.AIConfig
+import canopy.ai.AgentTask
+import canopy.ai.extractJsonObject
+import canopy.agent.discoverSystemAgents
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -179,6 +188,8 @@ class AppModel(private val engineBin: String) {
     /** 写操作结果一行（「写操作必须留结果」纪律）；null = 无。 */
     private val _lastResult = MutableStateFlow<String?>(null)
     val lastResult: StateFlow<String?> = _lastResult.asStateFlow()
+    private val _lastUpdate = MutableStateFlow<UpdateReceipt?>(null)
+    val lastUpdate: StateFlow<UpdateReceipt?> = _lastUpdate.asStateFlow()
     private val _busyAction = MutableStateFlow(false)
     val busyAction: StateFlow<Boolean> = _busyAction.asStateFlow()
 
@@ -422,12 +433,84 @@ class AppModel(private val engineBin: String) {
     }
 
     // ── C4 更新（浅/深；单项目/全项目）──
+
+    private suspend fun deepUpdateWithAgent(project: String): UpdateReceipt {
+        val plan = engine.deepPlan(project)
+        val saved = ConfStore.readAi()
+        val key = withContext(Dispatchers.IO) { SecretStore.loadKey() } ?: ""
+        val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key)
+        val agents = withContext(Dispatchers.IO) { discoverSystemAgents().agents }
+        val backend = UiAgentBackend.create(engineBin, cfg, agents)
+        try {
+            val prompt = buildString {
+                append("你是 Canopy 深度更新文档 agent。基于引擎给出的深更新计划，更新 README / AGENTS / CLAUDE 的托管区域。")
+                append("只输出一个 JSON 对象，不要 Markdown、不要解释、不要调用写工具。形状：")
+                append("{\"files\":{\"README.md\":{\"overview\":\"...\",\"progress\":\"...\",\"history\":\"...\"},\"AGENTS.md\":{\"overview\":\"...\",\"architecture\":\"...\",\"commands\":\"...\",\"progress\":\"...\"}}}。")
+                append("只返回托管区域正文；用户手写内容、文件清单、备份与写入由引擎负责。\n\n引擎计划：")
+                append(contractJson.encodeToJsonElement(UpdateReceipt.serializer(), plan).toString())
+            }
+            val result = backend.run(
+                AgentTask(
+                    prompt = prompt,
+                    system = "只依据引擎事实生成文档区域计划；不修改文件、不执行写操作。",
+                    target = project,
+                    allowedTools = setOf(
+                        "get_group_context", "get_project_context", "get_project_docs", "get_journal",
+                        "get_milestones", "index_overview", "index_query", "index_search", "index_grep",
+                        "index_refs", "index_impact", "index_outline", "dendro_query", "arch_query",
+                    ),
+                ),
+            )
+            if (!result.ok) throw IllegalStateException(result.error ?: "agent 执行失败")
+            val planJson = extractJsonObject(result.text)
+                ?: throw IllegalStateException("AI 未返回文档区域计划 JSON")
+            return engine.deepApply(project, planJson)
+        } finally {
+            backend.close()
+        }
+    }
+
+    private suspend fun deepUpdateWithFallback(project: String): Pair<UpdateReceipt, String?> = try {
+        deepUpdateWithAgent(project) to null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        engine.update(project, deep = true) to "AI 不可用，已使用规则同步：${e.message}"
+    }
+
+    private suspend fun deepUpdateAllWithFallback(): MultiResults {
+        val projects = _status.value?.projects.orEmpty()
+        val results = ArrayList<JsonElement>()
+        var failed = 0
+        for (p in projects) {
+            try {
+                val (receipt, _) = deepUpdateWithFallback(p.name)
+                results.add(contractJson.encodeToJsonElement(UpdateReceipt.serializer(), receipt))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed += 1
+                results.add(
+                    JsonObject(
+                        mapOf(
+                            "code" to JsonPrimitive("UPDATE_FAILED"),
+                            "message" to JsonPrimitive("${p.name} 深度更新失败：${e.message}"),
+                        ),
+                    ),
+                )
+            }
+        }
+        return MultiResults(results, projects.size.toLong(), failed.toLong(), (projects.size - failed).toLong())
+    }
+
     fun updateProject(name: String, deep: Boolean) {
         scope.launch {
             val word = L10n.t(if (deep) "update.deepWord" else "update.shallowWord")
             withAction("$word $name", successOf = { it }) {
-                val r = engine.update(name, deep)
-                L10n.t("cmp.update.doneDocs", word, name, r.docs.count { it.changed || it.created })
+                val (r, note) = if (deep) deepUpdateWithFallback(name) else engine.update(name, deep = false) to null
+                _lastUpdate.value = r
+                val text = L10n.t("cmp.update.doneDocs", word, name, r.docs.count { it.changed || it.created })
+                if (note == null) text else "$text；$note"
             }
         }
     }
@@ -436,7 +519,7 @@ class AppModel(private val engineBin: String) {
         scope.launch {
             val word = L10n.t(if (deep) "update.deepWord" else "update.shallowWord")
             withAction(L10n.t("cmp.update.allLabel", word)) {
-                val r = engine.updateAll(deep)
+                val r = if (deep) deepUpdateAllWithFallback() else engine.updateAll(deep = false)
                 val ok = decodeUpdateOutcomes(r).count { it is UpdateOutcome.Success }
                 L10n.t("cmp.update.allDone", word, ok, r.results.size)
             }
@@ -459,12 +542,8 @@ class AppModel(private val engineBin: String) {
 
     // ── 全量更新：告知式确认 + 结果面板（mac pendingBulkUpdate / agentBulkResult 对位）──
     //
-    // 【与 mac 的差异，如实标注】mac 全量走 agent 工具通道逐仓库调 run_shallow_update /
-    // run_deep_update（AgentBulkUpdate.run），跑完另生成一份 AI 简报（aiText/aiNote）；
-    // CMP 数据源 = Engine.updateAll 单发批量命令的 MultiResults（引擎侧一次遍历注册表，
-    // 逐仓库成败在 results[]，失败原因在 {code,message} 条目——真机实测锚定）。
-    // AI 简报层 CMP 不做：面板只摊引擎事实，缺的层不伪造（mac 的 aiNote 恒有值的纪律
-    // 在 CMP 的对应物是 coverageNote/tallyMismatchNote 两行引擎口径核对披露）。
+    // 浅更新仍由引擎单发批量命令提效；深更新逐仓库走 agent 文档计划 → 引擎 apply，失败项目
+    // 留在 results[] 里并带原因。AI 不可用逐项回退规则同步，不静默、不伪造 AI 简报。
     private val _pendingBulk = MutableStateFlow<Boolean?>(null) // true=深轨；null=没在等确认
     val pendingBulk: StateFlow<Boolean?> = _pendingBulk.asStateFlow()
 
@@ -525,7 +604,7 @@ class AppModel(private val engineBin: String) {
                 // 名单在**发起时**取（mac updateAll 同款纪律：界面那份是上次加载的，
                 // 注册表可能被别的进程改过；attempted 用于结果面板的覆盖度核对）
                 val attempted = _status.value?.projects?.size ?: 0
-                val r = engine.updateAll(deep)
+                val r = if (deep) deepUpdateAllWithFallback() else engine.updateAll(false)
                 val report = BulkReport.of(deep, attempted, r)
                 _bulkReport.value = report
                 _lastResult.value = report.headLine()

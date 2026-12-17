@@ -45,8 +45,7 @@ class BulkUpdateTest {
     @Test
     fun confirmMessageShallowSaysWhatAndBackup() {
         assertEquals(
-            "将对 1 个项目 执行浅更新：读取 git 历史并改写托管区域（README / AGENTS.md 等）。" +
-                "每个被改写的文件都会先留备份，所以可以回滚。",
+            "将对 1 个项目 执行浅更新：拉取代码并记录进度，不改写文档。",
             bulkUpdateMessage(1, deep = false),
         )
     }
@@ -54,7 +53,7 @@ class BulkUpdateTest {
     @Test
     fun confirmMessageDeepNamesAiAndPluralizes() {
         assertEquals(
-            "将对 3 个项目 执行深更新：除浅更新外还会调用 AI 重新生成内容。" +
+            "将对 3 个项目 执行深更新：拉取代码，并用 AI 同步 README / AGENTS / CLAUDE 托管区域；AI 不可用时如实回退规则同步。" +
                 "每个被改写的文件都会先留备份，所以可以回滚。",
             bulkUpdateMessage(3, deep = true),
         )

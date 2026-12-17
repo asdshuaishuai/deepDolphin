@@ -1464,3 +1464,18 @@ sidecar），不提供裸 deb 作为发行路径。
   `STARTUP_MS=1392`，JCEF 初始化成功，日志无 `skill graph`/agent 自动生成调用。
   新增 3 条判据覆盖旧深链收敛、基础/增强/架构 prompt 边界与 render check 的显式 exists 语义。
 - 架构图真窗口冒烟：`STARTUP_MS=952`，JCEF 初始化成功，日志无自动生成调用。
+
+## 更新语义批：浅更新只拉取、深更新 agent 同步文档（2026-12-17）
+
+- 引擎 `update` 默认 `git pull --ff-only` + 进度快照，不写文档；`--docs` 成为显式兼容出口。
+  `track` 永不 pull。update/deep 回执恒发 `pull:{attempted,ok,skipped,output}`，有 upstream 而 pull 失败
+  立即中止，不拿旧事实继续写文档。
+- 引擎 `deep --agent-plan` 接收 agent 的 `files.<file>.<region>` 计划；文件清单、模板、托管标记、
+  备份、锁与原子写入仍由引擎控制。规则计划与 agent 计划共用同一预检/写入链。
+- 客户端深更新先取 dry-run 计划，交给只读工具白名单的 Koog/系统 agent 生成 JSON，再经引擎 apply；
+  AI 未配置、agent 失败或计划无效时逐项回退规则同步并明确告知，不静默。
+- 删除详情页只靠本地化前缀触发的「AI 解读」；更新结果改 typed receipt，展示 pull 状态、文档
+  新建/更新/备份。批量深更新逐项目执行，失败项目留在结果列表。
+- 验证：引擎全量 793 项，790 passed / 3 failed（仍是既有 Linux 环境红）；客户端禁缓存 363 项，
+  362 passed / 1 skipped / 0 failed。浅更新负控真红：把 `skipDocs = docs.isEmpty()` 改成恒 false 后，
+  `testUpdateCliDefaultsToPullAndNoDocs` 失败；还原后转绿。
