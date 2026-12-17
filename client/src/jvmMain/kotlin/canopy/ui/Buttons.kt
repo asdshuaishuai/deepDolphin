@@ -286,8 +286,8 @@ fun Pivot(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier:
             lineLeft.snapTo(t.left)
             lineWidth.snapTo(t.width)
         } else {
-            launch { lineLeft.animateTo(t.left, tween(Motion.normal, easing = Motion.decelerate)) }
-            launch { lineWidth.animateTo(t.width, tween(Motion.normal, easing = Motion.decelerate)) }
+            launch { lineLeft.animateTo(t.left, tween(Motion.duration(Motion.normal), easing = Motion.decelerate)) }
+            launch { lineWidth.animateTo(t.width, tween(Motion.duration(Motion.normal), easing = Motion.decelerate)) }
         }
     }
     Column(

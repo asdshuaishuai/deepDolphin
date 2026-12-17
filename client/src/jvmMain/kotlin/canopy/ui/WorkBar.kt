@@ -18,16 +18,13 @@
 
 package canopy.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -128,7 +125,7 @@ fun WorkBar(model: AppModel) {
     val projects = status?.projects.orEmpty()
     val busy = WorkBarScope.busy(refreshing, busyAction, graphRendering != null)
     val scoped = WorkBarScope.updateScope(route, selected)
-    val pending = pendingCommitsOf(projects, scoped)
+    val pending = remember(projects, scoped) { pendingCommitsOf(projects, scoped) }
 
     // Fluent 命令条：不另起一层底色，直接坐在页面上，只用 hairline 与内容分界；
     // 左右内边距与页面标题对齐（Space.xl），范围选择器的文字和页头标题在同一条竖线上
@@ -194,15 +191,24 @@ private fun ScopePicker(model: AppModel, projects: List<Project>, current: Scope
                     model.goRoute(r, p)
                 },
             )
-            projects.forEach { p ->
-                DropdownMenuItem(
-                    text = { Text(p.name + (if (p.isReadable) "" else L10n.t("cmp.repos.unreadableSuffix"))) },
-                    onClick = {
-                        open = false
-                        val (r, proj) = WorkBarScope.routeOf(ScopeChoice.Project(p.name))
-                        model.goRoute(r, proj)
-                    },
-                )
+            LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                items(projects, key = { it.name }) { p ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(Modifier.fillMaxWidth()) {
+                                TruncatedText(
+                                    p.name + (if (p.isReadable) "" else L10n.t("cmp.repos.unreadableSuffix")),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        },
+                        onClick = {
+                            open = false
+                            val (r, proj) = WorkBarScope.routeOf(ScopeChoice.Project(p.name))
+                            model.goRoute(r, proj)
+                        },
+                    )
+                }
             }
         }
     }
@@ -235,14 +241,9 @@ private fun DualTrackPipeline(model: AppModel, scoped: String?, busy: Boolean, p
             enabled = !busy,
             container = Palette.Deep,
         )
-        // 忙碌转圈横向展开 / 收起（原来一出现就把左边的按钮挤一下、一消失又弹回去）
-        AnimatedVisibility(
-            visible = busy,
-            enter = fadeIn(enterTween()) + expandHorizontally(enterTween(), expandFrom = Alignment.Start),
-            exit = fadeOut(exitTween()) + shrinkHorizontally(exitTween(), shrinkTowards = Alignment.Start),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(Space.sm))
+        // 忙碌槽固定 24dp：转圈出现/消失不再横向挤动双轨按钮。
+        Box(Modifier.width(24.dp), contentAlignment = Alignment.CenterEnd) {
+            if (busy) {
                 CircularProgressIndicator(
                     Modifier.size(14.dp),
                     color = Palette.AccentText,

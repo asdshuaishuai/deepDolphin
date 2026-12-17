@@ -1516,3 +1516,43 @@ sidecar），不提供裸 deb 作为发行路径。
   URL 门禁 / 允许空目录覆盖缓存 / 取消自定义端点 key 隔离，五条安全判据分别真红。
 - 边界：v1 的 `api` 是端点而非协议声明，v2 的 `api.<protocol>` 才是格式真相源；目录建议不替代用户
   显式选择。目录刷新需要网络，失败不影响随包快照。设置页真窗口布局与本批性能验收留到 UI/UX 批一起做。
+
+## UI/UX 与性能批：目录虚拟化、真 lazy、稳定图谱视口与减少动态效果（2026-12-17）
+
+- 安装并载入 `emilkowalski/skills` 的 `emil-design-eng`、`review-animations`、`animation-performance`、
+  `break-ui`、`fix-layout-shift`、`interrupt-ui` 六份 skill；只把它们应用到既有 Kotlin / Compose Desktop
+  界面，不引入 Web 框架，也不重写既有功能。
+- 先做静态审计：旧目录 225 provider / 8,323 model，最大单 provider 599 model；`FluentDropdown` 打开时会
+  一次组合全部选项，手动改 model id 又会重建整份标签。新增 `FluentSearchableDropdown`：菜单内过滤、
+  单批最多 200 项、`LazyColumn` 只组合可见行；AI 渠道/模型接入，标签按 provider 记忆，手填 model id
+  不再触发全量标签重建。
+- 大列表全部拆成稳定 key 的 lazy item：仪表盘项目行、看板列头/卡片、里程碑分组行、详情分支/里程碑/
+  日志/文档/更新回执、agent 历史。里程碑分组与 KPI 派生数据按源记忆；看板 `busyAction` 收到页面层
+  统一收集；`BoardColumnId` 只存翻译键，标题/判据随语言即时刷新。
+- 图谱 `probeExisting` / `render` 用 `Mutex` 串行，请求代际丢弃过期结果；agent 事件面板改为画布浮层，
+  不再插入布局挤小 WebView；页头与工作条忙碌槽固定宽度；`GraphKind` 瓦片笔刷换肤时派生。WebView 的
+  装载身份包含 source / reloadToken / headScript，必须观察到本次 Loading 后的 Finished 才发事件，
+  看门狗按当前请求计时，旧页面完成事件不能冒充新页面。
+- 设置页配置、`/proc`、文件与 agent 探测移到 IO；设置滚动区改为 `weight(1f)` 只消费剩余高度；里程碑
+  新建从行内表单改成响应式 `SheetPresence`，字段 `FlowRow` 换行、校验/忙碌状态行定高、按钮固定底部；
+  详情页深浅更新收归 WorkBar 唯一持有，仪表盘「重新索引」与看板逐卡浅更新入口同轮移除；项目切换
+  先置 Loading 再清空旧详情，消除假「无数据」闪帧。配置读写加全局锁并原子替换，减少动态效果用
+  conflated channel 只保留最后一次待写状态。
+- 新增全局「减少动态效果」（`app.reducedMotion`）：保留颜色/透明度反馈，位移、展开与过渡时长归零，
+  骨架微光静态；`PresentRetainer` 只在动画结束翻转 retained，不在组合期逐帧读 Animatable；退出曲线
+  从 accelerate 改为 decelerate，离开的动作一开始就响应。工作条 pending 汇总按源记忆，项目下拉也改 lazy。
+- 验证：客户端禁缓存全量 **409 项，408 passed / 1 skipped / 0 failed**。新增 `CatalogDropdownTest`、
+  `ViewPerformanceTest`（10 条）、图谱慢探测竞态、减少动态效果、弹层绘制期读值、设置滚动/IO、WebView
+  装载代际等判据；1,000 行里程碑/分支/日志/文档与 599 模型级下拉均有可见行判据。
+- 负控真红后还原：下拉退回全量 Column / 去掉图谱 Mutex / 忽略 reducedMotion / 在组合期读 motion.value /
+  设置滚动区改回 fillMaxSize / WebView 装载身份漏掉 headScript / 配置写入退化为非 conflated /
+  仪表盘重新接回第二套更新入口，八条分别真红；子任务另完成看板语言
+  快照、里程碑校验、里程碑 eager 组合、状态行定高四条负控。弹层最初用「内容重组计数」做负控未红，
+  说明该计数无法区分父作用域重绘与内容重组，已撤掉这条弱判据，换成源码级「组合期不得读 motion.value」
+  守卫并重新跑出真红。
+- 真窗口：隔离实例按窗口取图，仪表盘 1270×830、设置通用 1270×830 / 960×640、里程碑 1270×830 /
+  960×640、代码图谱与架构图 1270×830 / 960×640，归档在 `docs/ui-cmp/2026-12-17-ui-perf/`。检测到
+  `org.deepin.dde.lock` 全屏窗口后立即停止键鼠输入，后续改用 CLI 深链启动并只读截图；用户实例未操作。
+  AI 设置页与里程碑 sheet 的真窗口交互图未补拍，离屏判据覆盖其布局与交互。
+- 边界：未做逐帧性能 profiling；模态 Dialog 的 150ms 退场仍保持模态，减少动态效果开启时退场立即释放；
+  真窗口 200% 字体缩放未补拍（锁屏窗口存在，遵循「锁屏不发键鼠」纪律）。

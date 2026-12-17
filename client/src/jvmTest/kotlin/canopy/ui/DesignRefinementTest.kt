@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesignRefinementTest {
@@ -122,6 +123,65 @@ class DesignRefinementTest {
     fun compositionSequenceIsTwelveDistinctColors() {
         assertEquals(12, Composition12.size)
         assertEquals(12, Composition12.distinct().size, "12 色不许取模复用")
+    }
+
+    @Test
+    fun settingsScrollPortUsesRemainingHeightAndReadsAreDeferred() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/AiViews.kt").readText()
+        val scrollPort = Regex("""ScrollColumn\(\s*Modifier\.weight\(1f\)\.fillMaxWidth\(\)""").containsMatchIn(text)
+        assertTrue(scrollPort, "设置滚动区只能消费剩余高度，不能 fillMaxSize 撑出父列")
+        assertFalse(text.contains("remember { ConfStore.readAi() }"), "AI 配置读取必须离开 composition")
+        assertFalse(text.contains("remember { model.autoUpdateSettings() }"), "定时配置读取必须离开 composition")
+        assertFalse(text.contains("remember { autostartEntry() }"), "/proc 与文件探测必须离开 composition")
+    }
+
+    @Test
+    fun largeCatalogDropdownIsFilteredAndVirtualized() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/Controls.kt").readText()
+        assertTrue(text.contains("matches.take(200)"), "下拉必须限制单批候选，避免一次组合近万项")
+        assertTrue(text.contains("LazyColumn(Modifier.fillMaxWidth().heightIn"), "下拉候选必须是 lazy 可见行")
+    }
+
+    @Test
+    fun graphOperationsAreSerializedAndViewportStable() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/GraphPages.kt").readText()
+        assertTrue(text.contains("operationMutex.withLock"), "probe/render 必须串行，慢探测不能覆盖新渲染")
+        assertTrue(text.contains("Box(Modifier.weight(1f).fillMaxWidth())"), "agent 面板必须浮在稳定视口上")
+        assertTrue(text.contains("GraphContentArea(Modifier.fillMaxSize(), vm)"), "WebView 视口不能被 agent 面板插入布局挤小")
+    }
+
+    @Test
+    fun webViewLoadGenerationTracksEveryInput() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/HtmlWebView.kt").readText()
+        assertTrue(text.contains("remember(source, reloadToken, headScript)"), "装载身份必须包含垫片脚本")
+        assertTrue(text.contains("seenLoading"), "旧 Finished 不能在新请求开始前被当成新页面完成")
+        assertTrue(text.contains("stateAtLoad"), "旧请求仍在 Loading 时不能直接把其状态借给新请求")
+        assertTrue(text.contains("activeLoad != currentKey"), "过期加载事件必须被丢弃")
+    }
+
+    @Test
+    fun presentRetainerKeepsAnimationReadsOutOfComposition() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/Interactions.kt").readText()
+        assertTrue(text.contains("val shown = present || retained"), "退场在场状态只能由动画结束翻转，不能逐帧读动画值")
+        assertFalse(text.contains("present || motion.value"), "组合期读 Animatable.value 会逐帧重组弹层内容")
+    }
+
+    @Test
+    fun settingsWritesAreSerializedAtomicAndLatestToggleWins() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/AiViews.kt").readText()
+        assertTrue(text.contains("private val writeLock = Any()"), "配置读写必须串行，避免 read-merge-write 交错")
+        assertTrue(text.contains("StandardCopyOption.ATOMIC_MOVE"), "配置必须原子替换，不能留半份文件")
+        assertTrue(text.contains("Channel<Boolean>(Channel.CONFLATED)"), "快速切换只能保留最后一次待写状态")
+    }
+
+    @Test
+    fun workBarIsTheSoleUpdateActionOwner() {
+        val dashboard = java.io.File("src/jvmMain/kotlin/canopy/ui/DashboardView.kt").readText()
+        val board = java.io.File("src/jvmMain/kotlin/canopy/ui/BoardView.kt").readText()
+        val detail = java.io.File("src/jvmMain/kotlin/canopy/ui/ProjectDetailView.kt").readText()
+        assertFalse(dashboard.contains("model.runUpdate("), "仪表盘不得再摆第二套更新入口")
+        assertFalse(board.contains("model.updateProject("), "看板逐卡更新必须收归工作条")
+        assertFalse(detail.contains("model.updateProject("), "详情页不得再摆第二套更新入口")
     }
 
     @Test

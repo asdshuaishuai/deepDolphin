@@ -192,6 +192,23 @@ class BoardContractTest {
         }
     }
 
+    @Test
+    fun columnLabelsAndBasisFollowCurrentLanguage() {
+        val id = BoardColumnId.ATTENTION
+        try {
+            L10n.applyLanguage(AppLanguage.ZH_CN)
+            assertEquals("待处理", id.title)
+            assertEquals("有未提交、未跟踪、stash 或待合入的分支", id.basis)
+
+            // 枚举身份不变，但文案不能在类初始化时冻住。
+            L10n.applyLanguage(AppLanguage.EN)
+            assertEquals("Needs Attention", id.title)
+            assertEquals("Has uncommitted / untracked files, stash, or merge-candidate branches", id.basis)
+        } finally {
+            L10n.applyLanguage(AppLanguage.ZH_CN)
+        }
+    }
+
     // ── 计数同源：列头计数与行数一个来源、每个项目恰好一列 ──
 
     @Test

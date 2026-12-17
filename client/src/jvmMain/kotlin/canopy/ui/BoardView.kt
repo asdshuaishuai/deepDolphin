@@ -41,7 +41,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -175,14 +176,17 @@ fun stateWordOf(l: Liveness, quietDays: Int? = null): String = when (l) {
 
 /**
  * 看板列（顺序即展示顺序，对位 mac BoardColumn.allCases：待处理/活跃中/久未更新/其他）。
- * basis = 判据文案（mac L10n zh「board.basis.*」原文）——空列时读者必须能读到
- * 「这列为什么空」；界面常驻展示（列判据写明纪律）。
+ * 枚举只存翻译键，不存启动时的语言快照；[title] / [basis] 在组合期读取 L10n，
+ * 切语言时同一列身份不变、文案即时刷新。空列时读者必须能读到「这列为什么空」。
  */
-enum class BoardColumnId(val title: String, val basis: String) {
-    ATTENTION(L10n.t("board.col.attention"), L10n.t("board.basis.attention")),
-    ACTIVE(L10n.t("board.col.active"), L10n.t("board.basis.active")),
-    QUIET(L10n.t("board.col.quiet"), L10n.t("board.basis.quiet")),
-    OTHER(L10n.t("board.col.other"), L10n.t("board.basis.other")),
+enum class BoardColumnId(private val titleKey: String, private val basisKey: String) {
+    ATTENTION("board.col.attention", "board.basis.attention"),
+    ACTIVE("board.col.active", "board.basis.active"),
+    QUIET("board.col.quiet", "board.basis.quiet"),
+    OTHER("board.col.other", "board.basis.other");
+
+    val title: String get() = L10n.t(titleKey)
+    val basis: String get() = L10n.t(basisKey)
 }
 
 /** 这个项目该进哪一列（对位 mac BoardView.swift:81-88）。**只读 liveness，不自己判。 */
@@ -264,6 +268,7 @@ fun boardModelOf(env: StatusEnvelope?, nowMs: Long = System.currentTimeMillis())
 // ══════════════════════════════════════════════════════════════════════
 
 /** 列的语义点色（只走 Palette；映射是展示层，不参与列分配）。对位 mac BoardColumn.color。 */
+@Composable
 private fun columnTone(id: BoardColumnId): Color = when (id) {
     BoardColumnId.ATTENTION -> Palette.AmberText
     BoardColumnId.ACTIVE -> Palette.GreenText
@@ -272,6 +277,7 @@ private fun columnTone(id: BoardColumnId): Color = when (id) {
 }
 
 /** 状态词颜色（对位 mac BoardCard.stateColor 的 tone 映射）。 */
+@Composable
 private fun stateTone(l: Liveness): Color = when (l) {
     Liveness.UNREADABLE, Liveness.UNKNOWN -> Palette.RedText
     Liveness.NOT_GIT -> Palette.TextSecondary
@@ -285,9 +291,11 @@ fun BoardPage(model: AppModel) {
     val status by model.status.collectAsState()
     val statusState by model.statusState.collectAsState()
     val refreshing by model.refreshing.collectAsState()
+    val busy by model.busyAction.collectAsState()
 
     // 判定/列映射纯函数在组合外跑不了（Compose 里用 remember 按信封缓存）。
-    val board = remember(status) { boardModelOf(status) }
+    // stateText 含本地化文案，语言也必须进键；否则切语言后列名变了、卡内状态词还停在旧语言。
+    val board = remember(status, L10n.language) { boardModelOf(status) }
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = Space.xl, vertical = Space.lg),
@@ -341,16 +349,12 @@ fun BoardPage(model: AppModel) {
                 // 读不出来：持久结果行，保留常驻横幅（转瞬即逝的 toast 回答不了「为什么失败」）。
                 is LoadState.Failed -> Banner(L10n.t("cmp.board.loadFailed", st.reason), Palette.Amber)
                 LoadState.Loaded -> {
-                    // List + Section 分组形态（对位 mac：窄窗口一列纵排、原生分组标题，不横向滚动）。
-                    ScrollLazyColumn(
-                        Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(Space.lg),
-                    ) {
+                    // 列区仍是「窄窗口一列纵排、原生分组标题」；卡片拆成独立 item，
+                    // 长看板只组合可见行。列头/判据/空态各有稳定键，项目键用名字（页面路由的身份）。
+                    ScrollLazyColumn(Modifier.fillMaxSize()) {
                         BoardColumnId.entries.forEach { id ->
-                            item(key = "col-" + id.name) {
-                                BoardColumnUi(id, board, model) { p ->
-                                    model.goRoute(AppModel.Route.PROJECT, p)
-                                }
+                            boardColumnItems(id, board.cardsIn(id), model, busy) { p ->
+                                model.goRoute(AppModel.Route.PROJECT, p)
                             }
                         }
                     }
@@ -360,42 +364,64 @@ fun BoardPage(model: AppModel) {
     }
 }
 
-/** 一列：列头（点色 + 标题 + 计数）+ 判据 + 卡片（或空态披露）。 */
+/** 把一列拆成列头、判据/空态、逐卡 item；卡片不再被一个外层 item 整列提前组合。 */
+private fun LazyListScope.boardColumnItems(
+    id: BoardColumnId,
+    cards: List<BoardCard>,
+    model: AppModel,
+    busy: Boolean,
+    onOpenProject: (String) -> Unit,
+) {
+    item(key = "column-header-${id.name}") { BoardColumnHeader(id, cards.size) }
+    if (cards.isEmpty()) {
+        item(key = "column-empty-${id.name}") { BoardColumnEmpty(id) }
+    } else {
+        item(key = "column-basis-${id.name}") {
+            Text(id.basis, style = Type.micro, modifier = Modifier.padding(bottom = Space.sm))
+        }
+        itemsIndexed(cards, key = { _, card -> "card-${id.name}-${card.name}" }) { index, card ->
+            ProjectCard(
+                c = card,
+                model = model,
+                busy = busy,
+                onOpenProject = onOpenProject,
+                modifier = Modifier.padding(bottom = if (index == cards.lastIndex) Space.lg else Space.sm),
+            )
+        }
+    }
+}
+
+/** 列头（点色 + 标题 + 计数）；计数与传进来的同一份 cards 同源。 */
 @Composable
-private fun BoardColumnUi(id: BoardColumnId, board: BoardModel, model: AppModel, onOpenProject: (String) -> Unit) {
-    val cards = board.cardsIn(id)
+private fun BoardColumnHeader(id: BoardColumnId, count: Int) {
+    val tone = columnTone(id)
     // 列本身不做卡片：列头只是标题，卡片留给里面的项目行——卡里再套卡是两层容器讲同一件事
     Column(Modifier.fillMaxWidth()) {
-        // 列头计数与 cards 同源（同一个 List.size），不存在两套口径。
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(columnTone(id), CircleShape))
+            Box(Modifier.size(8.dp).background(tone, CircleShape))
             Spacer(Modifier.width(Space.sm))
             Text(id.title, style = Type.section)
             Spacer(Modifier.weight(1f))
             // 计数收敛成 pill 胶囊（tone 色、全圆）：与卡内信号 chip 行同形同内边距，
             // 列头不再是一个裸数字孤悬在行尾。
-            Pill(cards.size.toString(), columnTone(id))
+            Pill(count.toString(), tone)
         }
         Spacer(Modifier.height(Space.xs))
-        if (cards.isEmpty()) {
-            // 空列如实披露：说「没有项目落在这列」——不写「暂无数据」。判据与这句话并成一行
-            //（2026-11-27 ui-ux 规则 empty-states / whitespace-balance：原先三段各占一行 ≈92px，
-            // 三个空列把真有卡的那一列以下的内容顶出首屏）；判据仍常驻（mac「列判据写明」纪律）。
-            Text(
-                id.basis + " · " + L10n.t("cmp.board.colEmpty"),
-                style = Type.micro.copy(color = Palette.TextSecondary),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        } else {
-            // 列判据常驻（对位 mac「列判据写明」纪律）。
-            Text(id.basis, style = Type.micro)
-            Spacer(Modifier.height(Space.sm))
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                cards.forEach { c -> ProjectCard(c, model, onOpenProject) }
-            }
-        }
     }
+}
+
+/** 空列如实披露：说「没有项目落在这列」——不写「暂无数据」。 */
+@Composable
+private fun BoardColumnEmpty(id: BoardColumnId) {
+    // 判据与这句话并成一行（2026-11-27 ui-ux 规则 empty-states / whitespace-balance）；
+    // 判据仍常驻（mac「列判据写明」纪律）。
+    Text(
+        id.basis + " · " + L10n.t("cmp.board.colEmpty"),
+        style = Type.micro.copy(color = Palette.TextSecondary),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(bottom = Space.lg),
+    )
 }
 
 /** 加载骨架列（loading 姿态）：列头一行 + 两张卡的「还没读到的看板」——形状占位不转圈。 */
@@ -413,8 +439,15 @@ private fun BoardSkeletonColumn() {
  * 名字 + 状态词 →（失败=原因红字 / 可读=headline + warnings + 信号 chip 行）→
  * 分割线 → 动作（浅更新 / AI 说明）+ 最后提交时间。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -> Unit) {
+private fun ProjectCard(
+    c: BoardCard,
+    model: AppModel,
+    busy: Boolean,
+    onOpenProject: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // hover / 焦点共用一个 interaction 源：clickable 往里写事件，hoverLift 读 hover、
     // focusRing 读键盘焦点——整卡可点就该有 hover 提亮上浮，Tab 落上出 accent 环。
     val interaction = remember { MutableInteractionSource() }
@@ -433,7 +466,7 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
         label = "projectCardBg",
     )
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             // 链序与 ButtonChrome 同构：skinShadow 下游 → hoverLift / focusRing → clip / background 上游
             .skinShadow(Radius.card)
@@ -445,9 +478,11 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
             .padding(Space.md),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 卡名是卡片的身份：包 HelpTooltip 挂全名，被截断了也能悬停读到完整项目名。
-            HelpTooltip(c.name) {
-                Text(c.name, style = Type.card, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // 卡名是卡片的身份：weight 吃剩余宽度，截断也仍可悬停读全名。
+            Box(Modifier.weight(1f)) {
+                HelpTooltip(c.name) {
+                    Text(c.name, style = Type.card, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Spacer(Modifier.width(Space.sm))
             Text(
@@ -455,6 +490,7 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
                 style = Type.label.copy(color = stateTone(c.liveness)),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
             )
         }
         if (c.error != null) {
@@ -471,22 +507,37 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
                 Row(verticalAlignment = Alignment.Top) {
                     IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
                     Spacer(Modifier.width(Space.sm))
-                    Text(w, style = Type.micro.copy(color = Palette.AmberText), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        w,
+                        style = Type.micro.copy(color = Palette.AmberText),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             Spacer(Modifier.height(Space.xs))
             // 信号 chip 行（对位 mac chips）：脏/未跟踪/stash/待记录/分支名。
             // 计数 -1（读不出来）不亮 chip——不知道 ≠ 0，也不该冒充「有」。
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            // 长分支名会独占一行并 ellipsis；整行随窄窗口换行，不把项目卡撑出视口。
+            FlowRow(
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 if ((c.dirtyCount ?: 0) > 0) Pill(c.dirtyCount.toString(), Palette.Amber, dot = true)
                 if ((c.untrackedCount ?: 0) > 0) Pill(L10n.t("board.chip.untracked", c.untrackedCount), Palette.Amber)
                 if ((c.stashCount ?: 0) > 0) Pill("stash ${c.stashCount}", Palette.TextSecondary)
                 if ((c.pendingCommits ?: 0) > 0) Pill(L10n.t("board.chip.pending", c.pendingCommits), Palette.Accent)
                 // 分支 chip：追踪数组拿不到时退回引擎声明的当前分支名。
-                c.branchChip?.let { Pill(L10n.t("board.chip.branch", it), Palette.TextSecondary) }
+                c.branchChip?.let {
+                    Pill(
+                        L10n.t("board.chip.branch", it),
+                        Palette.TextSecondary,
+                        modifier = Modifier.widthIn(max = 240.dp),
+                        maxLines = 1,
+                    )
+                }
             }
             // 分支列表不全披露（旧看板保留下来的引擎事实）：仓库分支多于引擎返回，
             // 上面的分支/待记录 chip 可能缺行——不把「没返回」当「不存在」。
@@ -503,11 +554,8 @@ private fun ProjectCard(c: BoardCard, model: AppModel, onOpenProject: (String) -
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
         Spacer(Modifier.height(Space.sm))
 
-        // 底部动作行（对位 mac：浅更新 + AI 说明在左，最后提交时间在右——
-        // 看板的价值就是「多久没人动它」，只写「暂无新变化」回答不了这个问题）。
-        val busy by model.busyAction.collectAsState()
+        // 底部只保留 AI 说明与最后提交时间；更新动作统一由工作条按当前范围持有。
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            ActionText(L10n.t("workbar.shallow"), Palette.Shallow, enabled = !busy) { model.updateProject(c.name, deep = false) }
             ActionText(L10n.t("cmp.board.briefBtn"), Palette.Ai, enabled = !busy) { model.openAgent(briefTask(c.name), title = L10n.t("board.briefTitle", c.name)) }
             Spacer(Modifier.weight(1f))
             Text(

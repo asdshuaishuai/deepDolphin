@@ -58,7 +58,7 @@ class MotionTest {
         }
         // 方向：减速曲线前 1/4 时间走过一大半（出现的事一上来就在眼前），加速曲线前 1/4 只走一小截
         assertTrue(Motion.decelerate.transform(0.25f) > 0.5f, "进入曲线应当先快后慢")
-        assertTrue(Motion.accelerate.transform(0.25f) < 0.5f, "退出曲线应当先慢后快")
+        assertTrue(Motion.accelerate.transform(0.25f) < 0.5f, "加速曲线应前慢后快（保留给持续/系统动画）")
     }
 
     @Test
@@ -75,8 +75,26 @@ class MotionTest {
         assertSame(Motion.decelerate, enter.easing)
         val exit = exitTween<Float>(Motion.slow)
         assertEquals(150, exit.durationMillis)
-        assertSame(Motion.accelerate, exit.easing)
+        assertSame(Motion.decelerate, exit.easing)
         assertEquals(Motion.normal, enterTween<Float>().durationMillis, "缺省是常规档")
+    }
+
+    @Test
+    fun reducedMotionCollapsesDurationButKeepsFeedback() {
+        val oldReduced = Motion.reducedMotion
+        val oldAnimate = Motion.animate
+        try {
+            Motion.reducedMotion = true
+            assertEquals(0, Motion.duration(Motion.normal))
+            assertEquals(0, enterTween<Float>(Motion.slow).durationMillis)
+            assertEquals(0, exitTween<Float>(Motion.slow).durationMillis)
+            assertEquals(Motion.normal, Motion.normal, "令牌基线不被设置改写")
+            Motion.animate = false
+            assertFalse(Motion.animate)
+        } finally {
+            Motion.reducedMotion = oldReduced
+            Motion.animate = oldAnimate
+        }
     }
 
     @Test

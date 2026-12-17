@@ -81,11 +81,11 @@ internal fun exitDurationOf(enterMillis: Int): Int = max(Motion.fast, enterMilli
 
 /** 进入类过渡（出现 / 展开）：[millis] 毫秒、减速曲线。 */
 internal fun <T> enterTween(millis: Int = Motion.normal): TweenSpec<T> =
-    tween(millis, easing = Motion.decelerate)
+    tween(Motion.duration(millis), easing = Motion.decelerate)
 
-/** 退出类过渡（消失 / 收起）：时长是 [enterMillis] 的一半、加速曲线。 */
+/** 退出类过渡（消失 / 收起）：时长是 [enterMillis] 的一半；曲线仍用减速，让离开的动作立刻响应。 */
 internal fun <T> exitTween(enterMillis: Int = Motion.normal): TweenSpec<T> =
-    tween(exitDurationOf(enterMillis), easing = Motion.accelerate)
+    tween(Motion.duration(exitDurationOf(enterMillis)), easing = Motion.decelerate)
 
 // ── 指示（indication）──
 
@@ -166,7 +166,7 @@ internal val PremultipliedColorConverter: TwoWayConverter<Color, AnimationVector
 /** 悬停 / 按下的底色动画；[fast] = 这一帧的目标是按下（75ms 到位），松开恢复走常规档。 */
 @Composable
 internal fun animateTone(target: Color, fast: Boolean = false, label: String = "tone"): State<Color> =
-    animateValueAsState(target, PremultipliedColorConverter, tween(if (fast) Motion.fast else Motion.normal), label = label)
+    animateValueAsState(target, PremultipliedColorConverter, tween(Motion.duration(if (fast) Motion.fast else Motion.normal)), label = label)
 
 /**
  * 一般的「层色」动画（与 [animateTone] 同一个插值器）：凡是一端可能是透明的颜色动画都走它，
@@ -174,7 +174,7 @@ internal fun animateTone(target: Color, fast: Boolean = false, label: String = "
  */
 @Composable
 fun animateLayerColor(target: Color, millis: Int = Motion.normal, label: String = "layerColor"): State<Color> =
-    animateValueAsState(target, PremultipliedColorConverter, tween(millis), label = label)
+    animateValueAsState(target, PremultipliedColorConverter, tween(Motion.duration(millis)), label = label)
 
 /** 圆角填充，颜色在绘制期读（配合 [animateTone]：逐帧只重绘）。 */
 internal fun Modifier.toneFill(color: State<Color>, radius: Dp): Modifier =
@@ -305,16 +305,21 @@ internal fun PresentRetainer(
     val motion = remember { Animatable(0f) }
     // 这一版的 Animatable 不是 State：包一层只读视图交给表面去读（读取发生在绘制期）
     val motionState = remember { derivedStateOf { motion.value } }
+    var retained by remember { mutableStateOf(present) }
     LaunchedEffect(present) {
         if (present) {
-            motion.animateTo(1f, tween(enterMillis, easing = Motion.decelerate))
-        } else if (motion.value > 0f) {
+            retained = true
+            motion.animateTo(1f, enterTween(enterMillis))
+        } else if (motion.value > 0f && !Motion.reducedMotion) {
             motion.animateTo(0f, exitTween(enterMillis))
+            retained = false
+        } else {
+            retained = false
+            if (motion.value != 0f) motion.snapTo(0f)
         }
     }
-    // 在场 = 「该在」，或者退场还没淡完：直接从动画值推，**不另设标记**。
-    // 标记要等 LaunchedEffect 去翻，会晚一帧；这样写「该在」的当帧就在场，淡到 0 的那一帧自己就走了。
-    val shown = present || motion.value > 0f
+    // 只在动画结束把 retained 翻 false；组合期不读 motion.value，避免 60/120fps 重组弹层内容。
+    val shown = present || retained
     if (shown) content(true, motionState)
 }
 

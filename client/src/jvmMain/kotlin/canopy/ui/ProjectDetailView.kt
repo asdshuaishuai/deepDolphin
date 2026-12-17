@@ -1,30 +1,75 @@
 // ProjectDetailView.kt —— 项目详情页（C3）：脉搏/提交构成/分支/日志/文档四态 + git 操作（C8）+ 更新（C4）
 // + 图谱两页入口（busy 生成→成功即开页）+ 提交单对位（类型前缀选择 + 引擎结果反馈）。
 //
-// 【口径】全部来自 status <n> / docs 的引擎事实（进度日志读 status 内嵌的 project.journal）；读不出来的字段如实披露（-1 / 缺键）。
+// 【口径】全部来自 status <n> / docs 的引擎事实（进度日志读 status 内嵌的 project.journal），读不出来的字段如实披露（-1 / 缺键）。
+// 【性能纪律】分支 / 里程碑 / 日志 / 文档 / 更新回执都是外层 LazyColumn 的独立 item；
+// 分组卡只共享绘制外壳，不再把整组数据塞进一个 item 里一次组合。
 
 package canopy.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import canopy.engine.Project
-import canopy.engine.UpdateReceipt
+import canopy.engine.*
 import canopy.ui.Palette
 import canopy.ui.Space
 import canopy.ui.Type
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.PaddingValues
+
+/** 详情页 lazy item 的身份键；日志优先用引擎 id，旧契约缺 id 时才退到位置 + 内容指纹。 */
+internal object ProjectDetailKeys {
+    fun milestone(m: Milestone): String = "detail-milestone:${m.id}"
+    fun branch(b: Branch): String = "branch:${b.name}"
+    fun journal(e: JournalEntryRecord, index: Int): String =
+        if (e.id.isNotBlank()) "journal:id:${e.id}"
+        else "journal:fallback:$index:${e.at}/${e.branch}/${e.mode}/${e.summary}"
+    fun doc(file: String): String = "doc:$file"
+    fun updateDoc(file: String): String = "update-doc:$file"
+}
+
+private fun Modifier.pageGap(): Modifier = padding(bottom = Space.lg)
+
+/**
+ * 拆分卡片的连续外壳。LazyColumn 的每个 item 各自测量，无法再共用一个 ColumnScope；
+ * 这里只复用 GlassCard 的静态 Fluent 令牌（Card / Stroke / 阴影 / 顶部光泽），按首尾收圆角。
+ * 中间行不带阴影，避免每一行都出现一张悬浮卡。
+ */
+@Composable
+private fun DetailSectionSurface(
+    modifier: Modifier = Modifier,
+    first: Boolean = true,
+    last: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(Space.lg),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val top = if (first) Radius.card else 0.dp
+    val bottom = if (last) Radius.card else 0.dp
+    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .skinShadow(if (first || last) Radius.card else 0.dp)
+            .clip(shape)
+            .background(Palette.Card)
+            .then(if (first) Modifier.skinGloss(Radius.card) else Modifier)
+            .border(Material.borderWidth, Palette.Stroke, shape)
+            .padding(contentPadding),
+        content = content,
+    )
+}
 
 @Composable
 fun ProjectDetailView(model: AppModel) {
@@ -43,131 +88,106 @@ fun ProjectDetailView(model: AppModel) {
     ScrollLazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = Space.xl, vertical = Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.lg),
+        verticalArrangement = Arrangement.Top,
     ) {
-        // ── 页头 + 写动作条（唯一 chrome 落点：PageHeader 纪律）──
+        // ── 页头（唯一 chrome 落点：PageHeader 纪律）──
+        // 深浅更新由 WorkBar 按当前范围唯一持有；详情页不再摆第二套同义动作。
         item(key = "header") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(name ?: L10n.t("nav.projectDetail"), style = Type.title)
-                p?.headline?.let {
-                    Spacer(Modifier.height(Space.xs))
-                    Text(it, style = Type.label)
+            Row(Modifier.fillMaxWidth().pageGap(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    TruncatedText(name ?: L10n.t("nav.projectDetail"), Modifier.fillMaxWidth(), style = Type.title)
+                    p?.headline?.let {
+                        Spacer(Modifier.height(Space.xs))
+                        TruncatedText(it, Modifier.fillMaxWidth(), style = Type.label, maxLines = 2)
+                    }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                ActionText(L10n.t("workbar.shallow"), Palette.Accent, enabled = !busyAction && refreshing.not()) {
-                    name?.let { model.updateProject(it, deep = false) }
-                }
-                ActionText(L10n.t("workbar.deep"), Palette.Accent, enabled = !busyAction) {
-                    name?.let { model.updateProject(it, deep = true) }
-                }
-                // 一键项目说明（mac ProjectBriefButton 对位，L10n "detail.projectBrief"）：AI 融进操作——
-                // 动作条就地带固定问题预填打开 agent sheet（作用域=本详情项目），不做独立 AI 入口
-                ActionText(L10n.t("detail.brief"), Palette.Ai, enabled = name != null) {
-                    name?.let { model.openAgent(briefTask(it), title = L10n.t("detail.brief")) }
-                }
-                // 图谱两页入口：只开仓库对应的页面；页内先探测已有产物，没有产物时由用户显式点
-                // 「AI 生成」。生成走引擎 skill graph + agent，不在详情页/ GUI 里静默直出。
-                // 两页跟着仓库走（用户定稿 2026-11-25：不弹窗、专门一页），入口就在这里。
-                GraphEntryChip(
-                    label = L10n.t("nav.graph"),
-                    icon = GraphKind.INDEX.tileIcon,
-                    tint = Palette.AccentText,
-                    enabled = name != null,
-                ) { name?.let { model.renderGraphArtifact(it, GraphKind.INDEX) } }
-                GraphEntryChip(
-                    label = L10n.t("nav.arch"),
-                    icon = GraphKind.ARCH.tileIcon,
-                    tint = Palette.DeepText,
-                    enabled = name != null,
-                ) { name?.let { model.renderGraphArtifact(it, GraphKind.ARCH) } }
-                ActionText(L10n.t("toolbar.refresh"), Palette.TextSecondary, enabled = !refreshing) {
-                    name?.let { model.loadDetail(it) }
-                }
-            }
-        }
-        }
-
-        // 更新结果用 typed receipt 展示；AI 已在深更新内部参与文档同步，不再挂一个只读一句话的「AI 解读」。
-        val updateForProject = lastUpdate?.takeIf { it.project == name }
-        if (updateForProject != null) {
-            item(key = "lastUpdate") {
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        Text(
-                            L10n.t("cmp.update.doneDocs", updateForProject.mode, name, updateForProject.docs.count { it.changed || it.created }),
-                            style = Type.body,
-                        )
-                        updateForProject.pull?.let { pull ->
-                            Text(
-                                if (pull.attempted) L10n.t("cmp.update.pullOk") else L10n.t("cmp.update.pullSkipped", pull.skipped),
-                                style = Type.micro.copy(color = Palette.TextSecondary),
-                            )
-                        }
-                        updateForProject.docs.forEach { doc ->
-                            val suffix = if (doc.created) L10n.t("cmp.update.docCreated") else if (doc.changed) L10n.t("cmp.update.docChanged") else L10n.t("cmp.update.docUnchanged")
-                            Text("${doc.file}：$suffix", style = Type.micro)
-                            if (doc.backup.isNotBlank()) Text(doc.backup, style = Type.micro.copy(color = Palette.TextTertiary))
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    // 一键项目说明：AI 融进操作，动作条就地打开 agent sheet，不做独立 AI 入口。
+                    ActionText(L10n.t("detail.brief"), Palette.Ai, enabled = name != null) {
+                        name?.let { model.openAgent(briefTask(it), title = L10n.t("detail.brief")) }
+                    }
+                    // 图谱两页入口：只开仓库对应的页面；没有产物时由用户显式点「AI 生成」。
+                    GraphEntryChip(
+                        label = L10n.t("nav.graph"),
+                        icon = GraphKind.INDEX.tileIcon,
+                        tint = Palette.AccentText,
+                        enabled = name != null,
+                    ) { name?.let { model.renderGraphArtifact(it, GraphKind.INDEX) } }
+                    GraphEntryChip(
+                        label = L10n.t("nav.arch"),
+                        icon = GraphKind.ARCH.tileIcon,
+                        tint = Palette.DeepText,
+                        enabled = name != null,
+                    ) { name?.let { model.renderGraphArtifact(it, GraphKind.ARCH) } }
+                    ActionText(L10n.t("toolbar.refresh"), Palette.TextSecondary, enabled = !refreshing) {
+                        name?.let { model.loadDetail(it) }
                     }
                 }
             }
+        }
+
+        // 更新结果用 typed receipt 展示；AI 已在深更新内部参与文档同步，不再挂只读摘要。
+        val updateForProject = lastUpdate?.takeIf { it.project == name }
+        if (updateForProject != null) {
+            updateReceiptItems(updateForProject)
         } else {
             lastResult?.let {
                 item(key = "lastResult") {
-                    GlassCard(Modifier.fillMaxWidth()) { Text(it, style = Type.body, maxLines = 3) }
+                    GlassCard(Modifier.fillMaxWidth().pageGap()) { TruncatedText(it, maxLines = 3) }
                 }
             }
         }
 
         when (val st = detailState) {
-            is LoadState.Failed -> item(key = "failed") { GlassCard(Modifier.fillMaxWidth()) {
-                Text(L10n.t("cmp.err.detailRead"), style = Type.section.copy(color = Palette.AmberText))
-                Text(st.reason, style = Type.body.copy(color = Palette.TextSecondary))
-            } }
-            is LoadState.Loading -> item(key = "loading") { GlassCard(Modifier.fillMaxWidth()) {
-                Text(L10n.t("bar.loading"), style = Type.body.copy(color = Palette.TextSecondary))
-            } }
+            is LoadState.Failed -> item(key = "failed") {
+                GlassCard(Modifier.fillMaxWidth().pageGap()) {
+                    Text(L10n.t("cmp.err.detailRead"), style = Type.section.copy(color = Palette.AmberText))
+                    TruncatedText(st.reason, style = Type.body.copy(color = Palette.TextSecondary), maxLines = 3)
+                }
+            }
+            is LoadState.Loading -> item(key = "loading") {
+                GlassCard(Modifier.fillMaxWidth().pageGap()) {
+                    Text(L10n.t("bar.loading"), style = Type.body.copy(color = Palette.TextSecondary))
+                }
+            }
             else -> {
                 if (p == null) {
-                    item(key = "nodata") { GlassCard(Modifier.fillMaxWidth()) { Text(L10n.t("cmp.detail.noData"), style = Type.body) } }
+                    item(key = "nodata") {
+                        GlassCard(Modifier.fillMaxWidth().pageGap()) { Text(L10n.t("cmp.detail.noData"), style = Type.body) }
+                    }
                 } else {
-                    if (!p.isReadable) item(key = "unreadable") { UnreadableCard(p) } else {
-                        // 脉搏 ‖ 提交构成 两列并排（mac DetailViews.swift:84-87 LazyVGrid 对位）
+                    if (!p.isReadable) {
+                        item(key = "unreadable") { UnreadableCard(p, Modifier.pageGap()) }
+                    } else {
                         item(key = "pulseRow") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                            Row(Modifier.fillMaxWidth().pageGap(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
                                 PulseCard(p, Modifier.weight(1f))
                                 CommitTypesCard(p, Modifier.weight(1f))
                             }
                         }
-                        item(key = "branch") { BranchCard(p) }
-                        // 里程碑卡（mac milestoneCard：本项目的里程碑 + 达成率）
-                        milestones?.let { all -> if (all.milestones.any { it.projectName == p.name }) item(key = "milestones") {
-                            DetailMilestoneCard(model, all.milestones.filter { it.projectName == p.name })
-                        } }
-                        item(key = "git") { GitCard(model, p, busyAction) }
-                        // 进度日志：只在有条目时出卡（mac DetailViews.swift:109 同款）
-                        if (p.journal.isNotEmpty()) item(key = "journal") { JournalCard(p) }
-                        item(key = "docs") { DocsCard(docs?.docs.orEmpty(), docs?.unreadable.orEmpty()) }
+                        branchSectionItems(p)
+                        val mine = milestones?.milestones.orEmpty().filter { it.projectName == p.name }
+                        if (mine.isNotEmpty()) detailMilestoneItems(model, mine)
+                        item(key = "git") { GitCard(model, p, busyAction, Modifier.pageGap()) }
+                        if (p.journal.isNotEmpty()) journalSectionItems(p)
+                        managedDocItems(docs?.docs.orEmpty(), docs?.unreadable.orEmpty())
                     }
                 }
             }
         }
     }
-    // 提交单（mac .sheet(commitSheetProject) 对位：页头「提交」按钮是唯一入口）。
-    // 常驻组合、按业务状态开合：关闭后窗口还要播 150ms 退场，留住最后的项目名给退场那几帧
+    // 提交单：页头动作条是唯一入口；常驻组合，按业务状态开合。
     val commitSheet by model.commitSheet.collectAsState()
     CommitSheet(model, retainLast(commitSheet) ?: name.orEmpty(), present = commitSheet != null)
 }
 
 @Composable
-private fun UnreadableCard(p: Project) {
-    GlassCard(Modifier.fillMaxWidth()) {
+private fun UnreadableCard(p: Project, modifier: Modifier = Modifier) {
+    GlassCard(modifier) {
         Pill(L10n.t("ms.filter.unreadable"), Palette.Red)
         Spacer(Modifier.height(Space.sm))
-        Text(p.error ?: L10n.t("cmp.err.noReason"), style = Type.body.copy(color = Palette.TextSecondary))
-        Text(L10n.t("cmp.detail.path", p.path), style = Type.micro)
+        TruncatedText(p.error ?: L10n.t("cmp.err.noReason"), style = Type.body.copy(color = Palette.TextSecondary), maxLines = 3)
+        TruncatedText(L10n.t("cmp.detail.path", p.path), style = Type.micro, maxLines = 2)
     }
 }
 
@@ -175,13 +195,12 @@ private fun UnreadableCard(p: Project) {
 @Composable
 private fun PulseCard(p: Project, modifier: Modifier = Modifier) {
     SectionCard(L10n.t("detail.pulse"), modifier) {
-        // 分支一行（同分支合并披露）
         val branchLine = if (p.currentBranch == p.defaultBranch) {
             L10n.t("cmp.detail.currentIsDefault", p.currentBranch ?: "?")
         } else {
             L10n.t("cmp.detail.branchLine", p.currentBranch ?: "?", p.defaultBranch ?: "?")
         }
-        Text(branchLine, style = Type.body)
+        TruncatedText(branchLine, style = Type.body, maxLines = 2)
         Spacer(Modifier.height(Space.sm))
         val dirty = p.dirty
         val dirtyText = when {
@@ -190,22 +209,26 @@ private fun PulseCard(p: Project, modifier: Modifier = Modifier) {
             dirty.ok -> L10n.t("cmp.detail.dirtyCounts", dirty.total, dirty.staged, dirty.modified, dirty.untracked)
             else -> L10n.t("cmp.detail.dirtyFailed", dirty.err ?: L10n.t("cmp.err.noReasonAlt"))
         }
-        Text(dirtyText, style = Type.body)
+        TruncatedText(dirtyText, style = Type.body, maxLines = 3)
         Spacer(Modifier.height(2.dp))
-        Text(
+        TruncatedText(
             buildString {
                 append(L10n.t("cmp.detail.commitCount", if ((p.commitCount ?: -1) < 0) L10n.t("cmp.detail.commitCountNA") else p.commitCount.toString()))
                 p.lastCommitAgo?.let { append(L10n.t("cmp.detail.lastCommitAt", it)) }
             },
             style = Type.body,
+            maxLines = 2,
         )
-        // 合并建议（缺键 = 就在默认分支，不是「没有」）
         p.mergeHint?.let { hint ->
             Spacer(Modifier.height(Space.sm))
-            Text(L10n.t("cmp.detail.mergeHint", hint.description, hint.ahead, hint.behind), style = Type.body.copy(color = Palette.AccentText))
+            TruncatedText(
+                L10n.t("cmp.detail.mergeHint", hint.description, hint.ahead, hint.behind),
+                style = Type.body.copy(color = Palette.AccentText),
+                maxLines = 3,
+            )
         }
         p.warnings?.takeIf { it.isNotEmpty() }?.forEach { w ->
-            Text("⚠ $w", style = Type.micro.copy(color = Palette.AmberText))
+            TruncatedText("⚠ $w", style = Type.micro.copy(color = Palette.AmberText), maxLines = 2)
         }
     }
 }
@@ -218,69 +241,85 @@ private fun CommitTypesCard(p: Project, modifier: Modifier = Modifier) {
         if (types.isEmpty()) {
             Text(L10n.t("detail.commit.none"), style = Type.body.copy(color = Palette.TextTertiary))
         } else {
-            // 堆叠条 + 图例（不取模；色板画不完的条数由切片说出来）
             CommitCompositionBlock(types, sampleTruncated = false)
             if (p.commitTypesTruncated == true) Text(L10n.t("dash.card.sample"), style = Type.micro, color = Palette.AmberText)
         }
     }
 }
 
+/** 分支卡拆成「卡头 + 每个分支一个 item」；外壳首尾相接，视觉仍是一张分区卡。 */
+internal fun LazyListScope.branchSectionItems(p: Project) {
+    val empty = p.branches.isEmpty()
+    item(key = "branch-header") {
+        DetailSectionSurface(
+            modifier = if (empty) Modifier.pageGap() else Modifier,
+            first = true,
+            last = empty,
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = if (empty) Space.lg else 0.dp),
+        ) {
+            Text(L10n.t("detail.branchProgress", branchScopeLine(p.branches.size, p.repoBranchCount)), style = Type.section)
+            if (empty) {
+                Spacer(Modifier.height(Space.sm))
+                Text(L10n.t("detail.branch.empty"), style = Type.body.copy(color = Palette.TextSecondary))
+                Text(L10n.t("detail.branch.empty.hint"), style = Type.micro)
+            } else {
+                Spacer(Modifier.height(Space.sm))
+            }
+        }
+    }
+    if (!empty) {
+        itemsIndexed(p.branches, key = { _, b -> ProjectDetailKeys.branch(b) }) { idx, b ->
+            val last = idx == p.branches.lastIndex
+            DetailSectionSurface(
+                modifier = if (last) Modifier.pageGap() else Modifier,
+                first = false,
+                last = last,
+                contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.md),
+            ) { BranchRow(b) }
+        }
+    }
+}
+
 @Composable
-private fun BranchCard(p: Project) {
-    val branches = p.branches
-    SectionCard(L10n.t("detail.branchProgress", branchScopeLine(branches.size, p.repoBranchCount)), Modifier.fillMaxWidth()) {
-        if (branches.isEmpty()) {
-            // 「没有分支记录」与「这个项目没有分支」是两回事：空态给的是下一步（mac 同款）
-            Text(L10n.t("detail.branch.empty"), style = Type.body.copy(color = Palette.TextSecondary))
-            Text(L10n.t("detail.branch.empty.hint"), style = Type.micro)
-        } else {
-            branches.forEachIndexed { idx, b ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Box(Modifier.size(8.dp).background(branchStatusTint(b.status), androidx.compose.foundation.shape.CircleShape))
-                    Text(b.name, style = Type.body.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                    if (b.isCurrent) Spacer(Modifier.width(Space.xs)); if (b.isCurrent) Pill(L10n.t("detail.branch.current"), Palette.Accent)
-                    if (b.isDefault) Spacer(Modifier.width(Space.xs)); if (b.isDefault) Pill(L10n.t("detail.branch.default"), Palette.TextSecondary)
-                    Spacer(Modifier.weight(1f))
-                    Text(b.statusLabel.ifBlank { b.status }, style = Type.label, color = Palette.TextSecondary)
-                    // 非「规则」提供方的条目要标出来（AI 摘要与规则摘要的可信度不同）
-                    if (b.provider.isNotBlank() && b.provider != "rules") {
-                        Spacer(Modifier.width(Space.xs))
-                        Pill(b.provider, Palette.Ai)
-                    }
-                    if (b.pendingCommits > 0) {
-                        Spacer(Modifier.width(Space.sm))
-                        Text(L10n.t("detail.pending.invalid"), style = Type.label, color = Palette.AmberText)
-                    } else if (b.baselineReset) {
-                        Spacer(Modifier.width(Space.sm))
-                        Text(L10n.t("detail.baseline.reset"), style = Type.label, color = Palette.TextTertiary)
-                    }
-                }
-                Column(Modifier.padding(start = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Text(b.summary, style = Type.label, color = Palette.TextSecondary, maxLines = 2)
-                    Text("${b.headShort} · ${b.headAgo}", style = Type.micro)
-                    b.highlights.forEach { h -> Text("· $h", style = Type.micro, maxLines = 1) }
-                    Row(Modifier.fillMaxWidth()) {
-                        // 领先默认分支数——基线重建过的分支，领先数已不可比，不报
-                        if (b.aheadOfDefault > 0 && !b.baselineReset) {
-                            Text(L10n.t("detail.branch.ahead", b.aheadOfDefault), style = Type.micro, color = Palette.AccentText)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        // 「多久没更新」自己处理 -1（读不出来）
-                        Text(branchStaleText(b.staleDays), style = Type.micro, color = branchStatusTint(b.status))
-                    }
-                    b.nextSteps.forEach { n ->
-                        Row {
-                            IconBox(FluentIcon.ArrowRight, size = 12.dp, tint = Palette.AccentText)
-                            Spacer(Modifier.width(Space.sm))
-                            Text(n, style = Type.micro, color = Palette.AccentText, maxLines = 2, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-                if (idx != branches.lastIndex) {
-                    androidx.compose.material3.HorizontalDivider(
-                        color = Palette.Stroke, modifier = Modifier.padding(vertical = Space.sm),
-                    )
-                }
+private fun BranchRow(b: Branch) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Box(Modifier.size(8.dp).background(branchStatusTint(b.status), androidx.compose.foundation.shape.CircleShape))
+        TruncatedText(
+            b.name,
+            modifier = Modifier.weight(1f),
+            style = Type.body.copy(fontFamily = FontFamily.Monospace),
+        )
+        if (b.isCurrent) Pill(L10n.t("detail.branch.current"), Palette.Accent)
+        if (b.isDefault) Pill(L10n.t("detail.branch.default"), Palette.TextSecondary)
+        TruncatedText(
+            b.statusLabel.ifBlank { b.status },
+            modifier = Modifier.widthIn(max = 140.dp),
+            style = Type.label,
+            color = Palette.TextSecondary,
+        )
+        if (b.provider.isNotBlank() && b.provider != "rules") Pill(b.provider, Palette.Ai)
+        if (b.pendingCommits > 0) {
+            Text(L10n.t("detail.pending.invalid"), style = Type.label, color = Palette.AmberText, maxLines = 1)
+        } else if (b.baselineReset) {
+            Text(L10n.t("detail.baseline.reset"), style = Type.label, color = Palette.TextTertiary, maxLines = 1)
+        }
+    }
+    Column(Modifier.padding(start = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        TruncatedText(b.summary, style = Type.label, color = Palette.TextSecondary, maxLines = 2)
+        Text("${b.headShort} · ${b.headAgo}", style = Type.micro)
+        b.highlights.forEach { h -> TruncatedText("· $h", style = Type.micro, maxLines = 1) }
+        Row(Modifier.fillMaxWidth()) {
+            if (b.aheadOfDefault > 0 && !b.baselineReset) {
+                Text(L10n.t("detail.branch.ahead", b.aheadOfDefault), style = Type.micro, color = Palette.AccentText, maxLines = 1)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(branchStaleText(b.staleDays), style = Type.micro, color = branchStatusTint(b.status), maxLines = 1)
+        }
+        b.nextSteps.forEach { n ->
+            Row {
+                IconBox(FluentIcon.ArrowRight, size = 12.dp, tint = Palette.AccentText)
+                Spacer(Modifier.width(Space.sm))
+                TruncatedText(n, style = Type.micro, color = Palette.AccentText, maxLines = 2, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -295,10 +334,19 @@ private fun branchStatusTint(status: String): Color = when (status) {
     else -> Palette.TextTertiary
 }
 
-/** 详情页里程碑卡（mac milestoneCard 对位）：达成率 + 进度 + 本项目的里程碑行。 */
+/** 详情页里程碑卡：达成率摘要与每条里程碑分层 lazy 渲染，行卡仍是原来的 GlassCard。 */
+internal fun LazyListScope.detailMilestoneItems(model: AppModel, mine: List<Milestone>) {
+    item(key = "milestones") { DetailMilestoneSummary(mine, Modifier.padding(bottom = Space.sm)) }
+    itemsIndexed(mine, key = { _, m -> ProjectDetailKeys.milestone(m) }) { idx, m ->
+        Box(Modifier.padding(bottom = if (idx == mine.lastIndex) Space.lg else Space.sm)) {
+            GuardedMilestoneRow(model, m)
+        }
+    }
+}
+
 @Composable
-private fun DetailMilestoneCard(model: AppModel, mine: List<canopy.engine.Milestone>) {
-    SectionCard(L10n.t("detail.ms.count", mine.size), Modifier.fillMaxWidth()) {
+private fun DetailMilestoneSummary(mine: List<Milestone>, modifier: Modifier = Modifier) {
+    SectionCard(L10n.t("detail.ms.count", mine.size), modifier) {
         if (mine.isEmpty()) {
             Text(L10n.t("detail.ms.none"), style = Type.body.copy(color = Palette.TextSecondary))
             Text(L10n.t("detail.ms.none.hint"), style = Type.micro)
@@ -318,41 +366,28 @@ private fun DetailMilestoneCard(model: AppModel, mine: List<canopy.engine.Milest
                     Box(Modifier.fillMaxWidth((t.done.toFloat() / decided).coerceIn(0f, 1f)).height(6.dp).background(Palette.Deep))
                 }
             }
-            androidx.compose.material3.HorizontalDivider(color = Palette.Stroke, modifier = Modifier.padding(vertical = Space.sm))
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                mine.forEach { m -> GuardedMilestoneRow(model, m) }
-            }
         }
     }
 }
 
 /**
- * git 白名单六操作（C8）+ 提交入口（mac DetailViews.swift:162-193 gitOpButtons 对位：
- * **提交是唯一入口、点开提交单**——CommitSheetView 承载勾选/信息/类型；这张卡只留
- * 其余五操作 + 改动构成披露 + 结果横幅）。
- *
- * 【提交口径，如实】本机引擎 `git commit` 是 add -A 全量（真机实测 --paths RC=2 拒），
- * 子集提交没有引擎语义——勾选集在提交单里作为核对清单、全选才能提交（见 CommitSheet.kt
- * 文件头）。改动构成行只报引擎 status 契约 dirty 里的四类计数（已暂存/修改/未跟踪/冲突）；
- * mac 类型集的 added/deleted/renamed 是 per-file XY 归一词，本机引擎没有 git status
- * 子命令、dirty.files 不带 kind——如实不造。
+ * git 白名单六操作（C8）+ 提交入口。提交是唯一入口，点开提交单；
+ * 其余五操作 + 改动构成披露 + 结果横幅留在本卡。
  */
 @Composable
-private fun GitCard(model: AppModel, p: Project, busy: Boolean) {
+private fun GitCard(model: AppModel, p: Project, busy: Boolean, modifier: Modifier = Modifier) {
     val feedback by model.gitFeedback.collectAsState()
 
-    SectionCard(L10n.t("detail.gitOps"), Modifier.fillMaxWidth()) {
+    SectionCard(L10n.t("detail.gitOps"), modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            // 提交（mac 用户定稿：放推送旁边的本地提交入口——点开选文件提交单）
             ActionText(L10n.t("gitop.commit"), Palette.Accent, enabled = !busy && p.isGit) { model.openCommitSheet(p.name) }
             listOf("pull", "push", L10n.t("dash.stash"), "unstash", "fetch").forEach { op ->
                 ActionText(op, Palette.TextSecondary, enabled = !busy) { model.gitOp(op, p.name) }
             }
         }
         Spacer(Modifier.height(Space.sm))
-        // ── 改动构成披露（引擎 dirty 四类计数；干净/读不出/缺键三态分开说）──
         val dirty = p.dirty
-        Text(
+        TruncatedText(
             when {
                 dirty == null -> L10n.t("cmp.detail.dirtyCardNA")
                 !dirty.ok -> L10n.t("cmp.detail.dirtyCardFailed", dirty.err ?: L10n.t("cmp.err.noReasonAlt"))
@@ -360,16 +395,16 @@ private fun GitCard(model: AppModel, p: Project, busy: Boolean) {
                 else -> L10n.t("cmp.detail.dirtyCardWill", dirty.staged, dirty.modified, dirty.untracked, dirty.conflicts)
             },
             style = Type.body.copy(color = Palette.TextSecondary),
+            maxLines = 3,
         )
-        // ── 结果反馈（mac「失败不弹走」对位；六操作的结果都落在这里——提交单自己
-        //    也有一份就地反馈，这里是页面级横幅）──
         feedback?.let { fb ->
             Spacer(Modifier.height(Space.xs))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (fb.ok) "✓" else "⚠", style = Type.label.copy(color = if (fb.ok) Palette.GreenText else Palette.AmberText))
                 Spacer(Modifier.width(Space.sm))
-                Text(
+                TruncatedText(
                     "git ${fb.op} ${fb.project}：${fb.text.trim().take(240).ifEmpty { if (fb.ok) "（引擎无输出）" else "（引擎未给出原因）" }}",
+                    modifier = Modifier.weight(1f),
                     style = Type.micro.copy(fontFamily = FontFamily.Monospace),
                     color = if (fb.ok) Palette.TextSecondary else Palette.AmberText,
                     maxLines = 3,
@@ -379,88 +414,176 @@ private fun GitCard(model: AppModel, p: Project, busy: Boolean) {
     }
 }
 
-/** 进度日志（mac journalCard 对位）：数据来自 status 内嵌的 project.journal。 */
-@Composable
-private fun JournalCard(p: Project) {
-    SectionCard(
-        L10n.t(
-            "detail.journalCard",
-            entryCountLine(p.progress.entryCount, p.progress.entriesKept, p.progress.entryCountTruncated),
-        ),
-        Modifier.fillMaxWidth(),
-    ) {
-        p.journal.forEachIndexed { idx, e ->
-            // 口径与截断必须由纯函数判定：同一个 +N 在浅/深两条路径上含义不同
-            val badge = commitCountBadge(e.commitCount, e.commitCountScope, e.commitCountTruncated)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Text(
-                    journalModeLabel(e.mode), style = Type.micro, color = Palette.TextSecondary,
-                    modifier = Modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Stroke)
-                        .padding(horizontal = Space.xs, vertical = 1.dp),
-                )
-                Spacer(Modifier.width(Space.sm + 2.dp))
-                Text(
-                    e.branch, style = Type.label.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                    color = Palette.TextSecondary,
-                )
-                Spacer(Modifier.width(Space.sm))
-                Text(e.summary, style = Type.label, maxLines = 1, modifier = Modifier.weight(1f))
-                // 绿色只留给「本轮新增」：累计量用绿色等于说「这次变好了这么多」
-                badge.text?.let {
-                    Spacer(Modifier.width(Space.sm))
-                    Text(
-                        it, style = Type.micro.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (badge.scope.isIncremental) Palette.GreenText else Palette.TextSecondary,
-                    )
-                }
-            }
-            badge.note?.let {
-                Spacer(Modifier.height(2.dp))
-                Text(it, style = Type.micro, color = Palette.AmberText)
-            }
-            if (idx != p.journal.lastIndex) {
-                androidx.compose.material3.HorizontalDivider(
-                    color = Palette.Stroke, modifier = Modifier.padding(vertical = Space.xs),
-                )
-            }
+/** 进度日志：卡头、每条日志、截断披露各自成为顶层 item。 */
+internal fun LazyListScope.journalSectionItems(p: Project) {
+    item(key = "journal-header") {
+        DetailSectionSurface(
+            first = true,
+            last = false,
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = 0.dp),
+        ) {
+            Text(
+                L10n.t(
+                    "detail.journalCard",
+                    entryCountLine(p.progress.entryCount, p.progress.entriesKept, p.progress.entryCountTruncated),
+                ),
+                style = Type.section,
+            )
+            Spacer(Modifier.height(Space.sm))
         }
-        // 窗口与全量必须能被区分开；journal.md 里有解析不了的行时也要说
-        if (p.journalTruncated == true) {
-            Text(L10n.t("detail.journal.truncated", p.journal.size, p.journalLimit), style = Type.micro, color = Palette.AmberText)
-        }
-        (p.journalUnparsableLines ?: 0).takeIf { it > 0 }?.let {
-            Text(L10n.t("detail.journal.unparsable", it), style = Type.micro, color = Palette.AmberText)
+    }
+    itemsIndexed(p.journal, key = { idx, e -> ProjectDetailKeys.journal(e, idx) }) { _, e ->
+        DetailSectionSurface(
+            first = false,
+            last = false,
+            contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs),
+        ) { JournalRow(e) }
+    }
+    item(key = "journal-footer") {
+        DetailSectionSurface(
+            modifier = Modifier.pageGap(),
+            first = false,
+            last = true,
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = 0.dp, bottom = Space.lg),
+        ) {
+            if (p.journalTruncated == true) {
+                Text(L10n.t("detail.journal.truncated", p.journal.size, p.journalLimit), style = Type.micro, color = Palette.AmberText)
+            }
+            (p.journalUnparsableLines ?: 0).takeIf { it > 0 }?.let {
+                Text(L10n.t("detail.journal.unparsable", it), style = Type.micro, color = Palette.AmberText)
+            }
         }
     }
 }
 
-/** 托管文档四态：存在可读 / 存在但读不出 / 不存在 / 未披露。 */
 @Composable
-private fun DocsCard(docs: List<canopy.engine.DocContent>, unreadable: List<String>) {
-    if (docs.isEmpty()) {
-        SectionCard(L10n.t("detail.managedDocs"), Modifier.fillMaxWidth()) {
-            Text(
-                if (unreadable.isNotEmpty()) L10n.t("cmp.detail.docsUnreadable", unreadable.joinToString("、"))
-                else L10n.t("cmp.detail.docsNoContent"),
-                style = Type.body.copy(color = if (unreadable.isNotEmpty()) Palette.AmberText else Palette.TextSecondary),
+private fun JournalRow(e: JournalEntryRecord) {
+    val badge = commitCountBadge(e.commitCount, e.commitCountScope, e.commitCountTruncated)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(
+            journalModeLabel(e.mode), style = Type.micro, color = Palette.TextSecondary,
+            modifier = Modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Stroke)
+                .padding(horizontal = Space.xs, vertical = 1.dp),
+        )
+        Spacer(Modifier.width(Space.sm + 2.dp))
+        TruncatedText(
+            e.branch,
+            modifier = Modifier.widthIn(max = 180.dp),
+            style = Type.label.copy(fontFamily = FontFamily.Monospace),
+            color = Palette.TextSecondary,
+        )
+        Spacer(Modifier.width(Space.sm))
+        TruncatedText(e.summary, style = Type.label, maxLines = 1, modifier = Modifier.weight(1f))
+        badge.text?.let {
+            Spacer(Modifier.width(Space.sm))
+            TruncatedText(
+                it,
+                modifier = Modifier.widthIn(max = 140.dp),
+                style = Type.micro.copy(fontWeight = FontWeight.SemiBold),
+                color = if (badge.scope.isIncremental) Palette.GreenText else Palette.TextSecondary,
             )
         }
-        return
     }
-    // 每份托管文档一张卡、渲染正文（mac DetailViews.swift:114-120 对位：原来只列文件名和首行，
-    // 用户在客户端里根本读不到文档）。正文走原生 Markdown，不起 WebView。
-    docs.forEach { d ->
-        SectionCard(d.file, Modifier.fillMaxWidth()) {
-            if (d.content.isBlank()) {
-                Text(L10n.t("cmp.detail.emptyFile"), style = Type.label, color = Palette.TextTertiary)
-            } else {
-                MarkdownText(d.content, Modifier.fillMaxWidth())
-            }
+    badge.note?.let { TruncatedText(it, style = Type.micro, color = Palette.AmberText, maxLines = 2) }
+}
+
+/** 托管文档四态：存在可读 / 存在但读不出 / 不存在 / 未披露；每份文档一个 lazy item。 */
+internal fun LazyListScope.managedDocItems(docs: List<DocContent>, unreadable: List<String>) {
+    if (docs.isEmpty()) {
+        item(key = "docs-empty") { DocsEmptyCard(unreadable, Modifier.pageGap()) }
+    } else {
+        docs.forEach { d ->
+            item(key = ProjectDetailKeys.doc(d.file)) { ManagedDocCard(d, Modifier.pageGap()) }
         }
     }
     if (unreadable.isNotEmpty()) {
-        GlassCard(Modifier.fillMaxWidth()) {
-            Text(L10n.t("cmp.detail.docsUnreadable", unreadable.joinToString("、")), style = Type.label, color = Palette.AmberText)
+        item(key = "docs-unreadable") {
+            GlassCard(Modifier.fillMaxWidth().pageGap()) {
+                TruncatedText(
+                    L10n.t("cmp.detail.docsUnreadable", unreadable.joinToString("、")),
+                    style = Type.label,
+                    color = Palette.AmberText,
+                    maxLines = 3,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocsEmptyCard(unreadable: List<String>, modifier: Modifier = Modifier) {
+    GlassCard(modifier) {
+        Text(L10n.t("detail.managedDocs"), style = Type.section)
+        Spacer(Modifier.height(Space.sm))
+        TruncatedText(
+            if (unreadable.isNotEmpty()) L10n.t("cmp.detail.docsUnreadable", unreadable.joinToString("、"))
+            else L10n.t("cmp.detail.docsNoContent"),
+            style = Type.body.copy(color = if (unreadable.isNotEmpty()) Palette.AmberText else Palette.TextSecondary),
+            maxLines = 3,
+        )
+    }
+}
+
+@Composable
+private fun ManagedDocCard(d: DocContent, modifier: Modifier = Modifier) {
+    DetailSectionSurface(modifier) {
+        TruncatedText(d.file, style = Type.section)
+        Spacer(Modifier.height(Space.sm))
+        if (d.content.isBlank()) {
+            Text(L10n.t("cmp.detail.emptyFile"), style = Type.label, color = Palette.TextTertiary)
+        } else {
+            MarkdownText(d.content, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** 更新回执也按文档拆 item；长文件名 / 备份路径加权截断，不把摘要和按钮挤走。 */
+internal fun LazyListScope.updateReceiptItems(receipt: UpdateReceipt) {
+    val docs = receipt.docs
+    item(key = "lastUpdate") {
+        DetailSectionSurface(
+            modifier = if (docs.isEmpty()) Modifier.pageGap() else Modifier,
+            first = true,
+            last = docs.isEmpty(),
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = if (docs.isEmpty()) Space.lg else 0.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                TruncatedText(
+                    L10n.t("cmp.update.doneDocs", receipt.mode, receipt.project, docs.count { it.changed || it.created }),
+                    style = Type.body,
+                    maxLines = 2,
+                )
+                receipt.pull?.let { pull ->
+                    TruncatedText(
+                        if (pull.attempted) L10n.t("cmp.update.pullOk") else L10n.t("cmp.update.pullSkipped", pull.skipped),
+                        style = Type.micro.copy(color = Palette.TextSecondary),
+                        maxLines = 2,
+                    )
+                }
+                if (docs.isNotEmpty()) Spacer(Modifier.height(Space.sm))
+            }
+        }
+    }
+    if (docs.isNotEmpty()) {
+        itemsIndexed(docs, key = { _, d -> ProjectDetailKeys.updateDoc(d.file) }) { idx, d ->
+            val last = idx == docs.lastIndex
+            DetailSectionSurface(
+                modifier = if (last) Modifier.pageGap() else Modifier,
+                first = false,
+                last = last,
+                contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TruncatedText(d.file, modifier = Modifier.weight(1f), style = Type.micro)
+                    Spacer(Modifier.width(Space.sm))
+                    val suffix = if (d.created) L10n.t("cmp.update.docCreated") else if (d.changed) L10n.t("cmp.update.docChanged") else L10n.t("cmp.update.docUnchanged")
+                    TruncatedText(suffix, modifier = Modifier.widthIn(max = 180.dp), style = Type.micro)
+                }
+                if (d.backup.isNotBlank()) {
+                    Spacer(Modifier.height(Space.xs))
+                    TruncatedText(d.backup, style = Type.micro.copy(color = Palette.TextTertiary), maxLines = 2)
+                }
+            }
         }
     }
 }
@@ -489,7 +612,7 @@ private fun typedAlready(msg: String): Boolean {
 
 /**
  * 提交信息拼装：类型非空 → "<type>: <信息>"；信息已自带类型前缀 → 原样（不双前缀）；
- * 信息空白 → null（引擎要求 --message 非空，git.cj:1846「需要提交信息」；按钮可用性挂在这里）。
+ * 信息空白 → null（引擎要求 --message 非空，git.cj:1846「需要提交信息」——按钮可用性挂在这里）。
  */
 fun commitMessage(type: String?, raw: String): String? {
     val msg = raw.trim()

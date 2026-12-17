@@ -222,11 +222,12 @@ class AppModel(private val engineBin: String) {
     /** 单项目详情：status <n>（含内嵌进度日志）→ docs（增强源，失败不短路）。 */
     fun loadDetail(name: String) {
         val req = detailRequest.incrementAndGet()
+        // Loading 必须先于清空：否则快速切项目会短暂出现 Loaded + null 的假「无数据」态。
+        _detailState.value = LoadState.Loading
         // 先清掉上一个项目的内容，别让 A 的卡片挂在 B 的标题下
         _detail.value = null
         _docs.value = null
         scope.launch {
-            _detailState.value = LoadState.Loading
             try {
                 val got = engine.status(name)
                 if (req == detailRequest.get()) {

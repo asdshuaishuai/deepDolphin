@@ -210,8 +210,7 @@ object Radius {
  *
  * 【档位怎么用】hover / 选中这类状态变化走 [normal]；浮层（弹窗、确认框）的出现走 [slow]；
  * 按下走 [fast]——按下是指针底下**已经发生**的事，150ms 的渐变让它像慢半拍才响应，
- * 松开恢复再回到 [normal]。曲线：进入用减速（[decelerate]，变化集中在前段、收尾轻），
- * 退出用加速（[accelerate]，起步轻、收尾快，看着像「被收走」而不是「闪没」）；
+ * 松开恢复再回到 [normal]。曲线：进入与退出都用减速（[decelerate]，变化集中在前段、收尾轻），
  * 退出时长取进入的一半（Interactions.kt 的 exitDurationOf）。所有过渡只从这里取数。
  */
 object Motion {
@@ -232,6 +231,12 @@ object Motion {
      * 过渡（hover / 焦点环 / 页面切换）不受它管：状态变化的即时反馈不属于持续运动。
      */
     var animate by mutableStateOf(true)
+
+    /** 减少动态效果：保留颜色/透明度反馈，移除位移、展开与过渡时长。 */
+    var reducedMotion by mutableStateOf(false)
+
+    /** 所有一次性动画的统一时长出口；设置页开关与启动配置共同驱动。 */
+    fun duration(millis: Int): Int = if (reducedMotion) 0 else millis
 }
 
 // ── 皮肤/材质令牌（Skin.kt 定义 Skin 与 Skins；这里的取值辅助供页面与卡片统一走）──
@@ -403,7 +408,7 @@ private const val PointerFocusWindowMillis = 500L
  */
 @Composable
 private fun Modifier.skeletonSurface(shape: Shape): Modifier {
-    if (!Motion.animate) {
+    if (!Motion.animate || Motion.reducedMotion) {
         return clip(shape).background(Palette.CardHover)
     }
     val sweep = rememberInfiniteTransition(label = "skeletonSweep")
@@ -497,7 +502,7 @@ fun Modifier.focusRing(
     var lastPointerDownAt by remember { mutableStateOf(0L) }
     val ringAlpha by animateFloatAsState(
         if (enabled && focused && !pointerSession) 1f else 0f,
-        tween(Motion.normal),
+        tween(Motion.duration(Motion.normal)),
         label = "focusRingAlpha",
     )
     onFocusEvent { state ->
@@ -559,7 +564,7 @@ fun Modifier.hoverLift(
 ): Modifier = composed {
     val hovered by interaction.collectIsHoveredAsState()
     val active = hovered && enabled
-    val k by animateFloatAsState(if (active) 1f else 0f, tween(Motion.normal), label = "hoverLiftK")
+    val k by animateFloatAsState(if (active) 1f else 0f, tween(Motion.duration(Motion.normal)), label = "hoverLiftK")
     // 档位在换肤时整段换：软阴影档走海拔增强，其余档位本修饰符不加阴影
     val softShadowProfile = Material.shadow != ShadowProfile.NONE && Material.shadow != ShadowProfile.HARD_OFFSET
     this
@@ -567,10 +572,10 @@ fun Modifier.hoverLift(
         .then(if (Material.shadow == ShadowProfile.HARD_OFFSET && active) Modifier.skinShadow(radius) else Modifier)
         // ② 上浮 +（软阴影档）海拔增强：一个 graphicsLayer，动画帧只重设层属性，不重建层
         .graphicsLayer {
-            translationY = -(lift * k).toPx()
+            translationY = if (Motion.reducedMotion) 0f else -(lift * k).toPx()
             if (softShadowProfile) {
                 shape = RoundedCornerShape(radius)
-                shadowElevation = (lift * 2f * k).toPx() // 海拔给 2×lift：软阴影 2dp 几乎看不见，4dp 才读得出「浮起来了」（GraphicsLayerScope 里这是 Float 像素值，不是 Dp）
+                shadowElevation = if (Motion.reducedMotion) 0f else (lift * 2f * k).toPx() // 海拔给 2×lift：软阴影 2dp 几乎看不见，4dp 才读得出「浮起来了」（GraphicsLayerScope 里这是 Float 像素值，不是 Dp）
                 ambientShadowColor = Material.shadowDark
                 spotShadowColor = Material.shadowDark
             }

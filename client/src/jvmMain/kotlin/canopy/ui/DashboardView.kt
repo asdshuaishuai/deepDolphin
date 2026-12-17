@@ -18,11 +18,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import canopy.engine.*
@@ -113,10 +112,10 @@ fun registryEmpty(envelope: StatusEnvelope?): Boolean = envelope != null && enve
 
 /** 胶囊 pill（语义色底 + 深色文字 = WCAG 对比度纪律）。形状与内边距走 Badge 令牌（pill 档：全圆 + h8/v2）。 */
 @Composable
-fun Pill(text: String, color: Color, dot: Boolean = false) {
+fun Pill(text: String, color: Color, dot: Boolean = false, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .clip(Badge.pillShape)
             .background(color.copy(alpha = 0.9f))
             .padding(horizontal = Badge.pillPadH, vertical = Badge.pillPadV),
@@ -128,7 +127,13 @@ fun Pill(text: String, color: Color, dot: Boolean = false) {
             Box(Modifier.size(6.dp).background(on, androidx.compose.foundation.shape.CircleShape))
             Spacer(Modifier.width(Space.xs))
         }
-        Text(text, style = Type.micro.copy(fontWeight = FontWeight.SemiBold), color = on)
+        Text(
+            text,
+            style = Type.micro.copy(fontWeight = FontWeight.SemiBold),
+            color = on,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -224,168 +229,164 @@ fun DashboardPage(model: AppModel) {
     val dashState by model.dashState.collectAsState()
     val refreshing by model.refreshing.collectAsState()
     val busyAction by model.busyAction.collectAsState()
-    val reindexBusy = busyAction || refreshing
     val projects = status?.projects.orEmpty()
     // 筛选态挂在 model 上（mac model.dashFilter 对位）：切到别的页再回来，筛选不丢
     val filter = model.dashFilter
+    val d = dash
+    // 派生数据按输入记忆：项目卡不再每次重组都扫全量里程碑，筛选/类型列表也不重算。
+    // KPI 与看板状态词含本地化文案，因此把语言作为记忆键，切语言仍即时刷新。
+    val kpis = remember(d, projects, L10n.language) { if (d == null) emptyList() else dashKpis(d, projects) }
+    val commitTypes = remember(projects) { availableCommitTypes(projects) }
+    val shown = remember(projects, filter) { projects.filter { filter.keeps(it) } }
+    val projectRows = remember(shown) { shown.chunked(2) }
+    val milestoneItems = d?.milestones?.items.orEmpty()
+    val milestonesByProject = remember(milestoneItems) { groupMilestonesByProject(milestoneItems) }
 
-    ScrollColumn(
+    ScrollLazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = Space.xl, vertical = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.lg),
     ) {
-        if (registryEmpty(status)) EmptyRegistryCta(model)
+        if (registryEmpty(status)) {
+            item(key = "empty-registry") { EmptyRegistryCta(model, busy = busyAction) }
+        }
 
         // 骨架/横幅 → 内容是**硬切**，不做交叉淡入：Crossfade 的两支版面高度不同（骨架 5 个占位 vs 整页内容），
         // 过渡期间两棵树同时在场、按透明度叠印——真窗口实测（2026-12-05）：中间帧不仅难看，还会**冻住**不走
         //（仪表盘叠印着一份上方塌缩的内容，几分钟不消；皮肤体检量到 17–43 处假冲突）。与上一批发布的基线行为一致。
-        val d = dash
         if (d != null) {
             // ── 段 1：页头（标题 + KPI 汇总行；对位 mac dashboardContent 的 hero）──
-            val kpis = dashKpis(d, projects)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.card))
-                    .background(heroBrushDiagonal())
-                    .drawBehind {
-                        // accent 顶 hairline（Fluent 头部点缀）
-                        drawRect(color = Palette.AccentText.copy(alpha = 0.55f), size = size.copy(height = 1.dp.toPx()))
-                    }
-                    .padding(horizontal = Space.xl, vertical = Space.lg),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(L10n.t("dash.title"), style = Type.display)
-                    Spacer(Modifier.height(Space.xs))
-                    Text(dashSummaryLine(kpis), style = Type.label)
-                }
-                // 一键项目群说明（mac GroupBriefButton 对位）：AI 融进操作——固定问题预填打开 agent sheet
-                Button(
-                    onClick = { model.openAgent(briefTask(null), title = L10n.t("brief.button")) },
-                    shape = RoundedCornerShape(Radius.control),
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Inlay, contentColor = Palette.TextPrimary),
-                ) { Text(L10n.t("brief.button")) }
-                Spacer(Modifier.width(Space.sm))
-                // 刷新：mac 在原生工具栏；CMP 无原生工具栏，这里与菜单条「操作 → 刷新」是同一动作
-                Button(
-                    onClick = { model.refreshAll() },
-                    enabled = !refreshing,
-                    shape = RoundedCornerShape(Radius.control),
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Inlay, contentColor = Palette.TextPrimary),
-                ) { Text(if (refreshing) L10n.t("cmp.common.refreshing") else L10n.t("toolbar.refresh")) }
-            }
-
-            // ── 段 2：筛选行（时间跨度 / 提交类型 / 重新索引——三个控件都真的改变下面画什么）──
-            GlassCard(Modifier.fillMaxWidth()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
-                    Text(L10n.t("dash.filter.span"), style = Type.label)
-                    // 口径写在控件旁：这是「最近更新」分档，不是「这段时间的提交量」。
-                    // 芯片组容器用实底 Palette.Card + hairline 描边——pageFill() 在带装饰的皮肤下
-                    // 返回透明，芯片组会直接浮在装饰上没有容器（浅色/装饰皮肤对比度缺口）。
-                    L10n.t("dash.filter.span.help").let { hint ->
-                        HelpTooltip(hint) {
-                            Row(
-                                Modifier.clip(RoundedCornerShape(Radius.control))
-                                    .background(Palette.Inlay)
-                                    .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
-                                    .padding(2.dp),
-                            ) {
-                                DashSpan.entries.forEach { s ->
-                                    val selected = filter.span == s
-                                    val chipInteraction = remember { MutableInteractionSource() }
-                                    Text(
-                                        s.label, style = Type.label,
-                                        color = if (selected) Palette.TextPrimary else Palette.TextSecondary,
-                                        modifier = Modifier
-                                            // 焦点环挂在 clickable 上游：键盘焦点画 accent 环，指针会话压环
-                                            .focusRing(radius = Radius.chip)
-                                            // 选中 = 悬停底那一档常驻；未选中悬停才出底；按下走按下面
-                                            .subtleLayer(
-                                                chipInteraction, radius = Radius.chip,
-                                                idle = if (selected) Palette.CardHover else Color.Transparent,
-                                            )
-                                            .clickable(interactionSource = chipInteraction, indication = null) { model.dashFilter = filter.copy(span = s) }
-                                            .padding(horizontal = Space.md, vertical = Space.xs),
-                                    )
-                                }
-                            }
+            item(key = "hero") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radius.card))
+                        .background(heroBrushDiagonal())
+                        .drawBehind {
+                            // accent 顶 hairline（Fluent 头部点缀）
+                            drawRect(color = Palette.AccentText.copy(alpha = 0.55f), size = size.copy(height = 1.dp.toPx()))
                         }
+                        .padding(horizontal = Space.xl, vertical = Space.lg),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L10n.t("dash.title"), style = Type.display)
+                        Spacer(Modifier.height(Space.xs))
+                        Text(dashSummaryLine(kpis), style = Type.label)
                     }
-                    // 提交类型下拉：只列真实出现过的类型；一个都没有时禁用并说明原因
-                    val commitTypes = availableCommitTypes(projects)
-                    var typesOpen by remember { mutableStateOf(false) }
-                    val typesInteraction = remember { MutableInteractionSource() }
-                    Box {
-                        HelpTooltip(
-                            if (commitTypes.isEmpty()) L10n.t("dash.filter.nocommits") else L10n.t("dash.filter.commits.help"),
-                        ) {
-                            Text(
-                                filter.commits.label, style = Type.label,
-                                color = if (commitTypes.isEmpty()) Palette.TextTertiary else Palette.TextPrimary,
-                                modifier = Modifier
-                                    .let { m ->
-                                        if (commitTypes.isEmpty()) {
-                                            m.clip(RoundedCornerShape(Radius.control)).background(Palette.BgBase)
-                                        } else {
-                                            // 可点：静置就是悬停底那一档，按下走按下面
-                                            m.subtleLayer(typesInteraction, radius = Radius.control, idle = Palette.CardHover, hover = Palette.CardHover)
-                                                .clickable(interactionSource = typesInteraction, indication = null) { typesOpen = !typesOpen }
-                                        }
-                                    }
-                                    .padding(horizontal = Space.md, vertical = Space.xs)
-                                    .width(170.dp),
-                            )
-                        }
-                        if (typesOpen) {
-                          // 弹层不参与父盒子的尺寸（matchParentSize），定位在控件正下方
-                          Box(Modifier.matchParentSize()) {
-                            Column(
-                                Modifier.offset(y = 30.dp).width(200.dp)
-                                    .shadow(8.dp, RoundedCornerShape(Radius.control))
-                                    .background(Palette.Popover).border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
-                                    .padding(Space.xs),
-                            ) {
-                                CommitTypeLine(DashCommitFilter.All.label) {
-                                    model.dashFilter = filter.copy(commits = DashCommitFilter.All); typesOpen = false
-                                }
-                                commitTypes.forEach { t ->
-                                    CommitTypeLine(t) {
-                                        model.dashFilter = filter.copy(commits = DashCommitFilter.Only(t)); typesOpen = false
-                                    }
-                                }
-                            }
-                          }
-                        }
-                    }
+                    // 一键项目群说明（mac GroupBriefButton 对位）：AI 融进操作——固定问题预填打开 agent sheet
                     Button(
-                        onClick = { model.runUpdate(deep = false) },
-                        enabled = !reindexBusy,
+                        onClick = { model.openAgent(briefTask(null), title = L10n.t("brief.button")) },
                         shape = RoundedCornerShape(Radius.control),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Inlay, contentColor = Palette.TextPrimary),
-                    ) {
-                        if (reindexBusy) {
-                            CircularProgressIndicator(Modifier.size(12.dp), color = Palette.AccentText, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(Space.sm))
-                            Text(L10n.t("cmp.dash.reindexing"), style = Type.body)
-                        } else {
-                            IconBox(FluentIcon.ArrowSync, size = 16.dp)
-                            Spacer(Modifier.width(Space.sm))
-                            Text(L10n.t("dash.reindex"), style = Type.body)
+                    ) { Text(L10n.t("brief.button")) }
+                    Spacer(Modifier.width(Space.sm))
+                    // 刷新：mac 在原生工具栏；CMP 无原生工具栏，这里与菜单条「操作 → 刷新」是同一动作
+                    Button(
+                        onClick = { model.refreshAll() },
+                        enabled = !refreshing,
+                        shape = RoundedCornerShape(Radius.control),
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Inlay, contentColor = Palette.TextPrimary),
+                    ) { Text(if (refreshing) L10n.t("cmp.common.refreshing") else L10n.t("toolbar.refresh")) }
+                }
+            }
+
+            // ── 段 2：筛选行（时间跨度 / 提交类型；更新动作统一由工作条持有）──
+            item(key = "filters") {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
+                        Text(L10n.t("dash.filter.span"), style = Type.label)
+                        // 口径写在控件旁：这是「最近更新」分档，不是「这段时间的提交量」。
+                        // 芯片组容器用实底 Palette.Card + hairline 描边——pageFill() 在带装饰的皮肤下
+                        // 返回透明，芯片组会直接浮在装饰上没有容器（浅色/装饰皮肤对比度缺口）。
+                        L10n.t("dash.filter.span.help").let { hint ->
+                            HelpTooltip(hint) {
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(Radius.control))
+                                        .background(Palette.Inlay)
+                                        .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
+                                        .padding(2.dp),
+                                ) {
+                                    DashSpan.entries.forEach { s ->
+                                        val selected = filter.span == s
+                                        val chipInteraction = remember { MutableInteractionSource() }
+                                        Text(
+                                            s.label, style = Type.label,
+                                            color = if (selected) Palette.TextPrimary else Palette.TextSecondary,
+                                            modifier = Modifier
+                                                // 焦点环挂在 clickable 上游：键盘焦点画 accent 环，指针会话压环
+                                                .focusRing(radius = Radius.chip)
+                                                // 选中 = 悬停底那一档常驻；未选中悬停才出底；按下走按下面
+                                                .subtleLayer(
+                                                    chipInteraction, radius = Radius.chip,
+                                                    idle = if (selected) Palette.CardHover else Color.Transparent,
+                                                )
+                                                .clickable(interactionSource = chipInteraction, indication = null) { model.dashFilter = filter.copy(span = s) }
+                                                .padding(horizontal = Space.md, vertical = Space.xs),
+                                        )
+                                    }
+                                }
+                            }
                         }
+                        // 提交类型下拉：只列真实出现过的类型；一个都没有时禁用并说明原因
+                        var typesOpen by remember { mutableStateOf(false) }
+                        val typesInteraction = remember { MutableInteractionSource() }
+                        Box {
+                            HelpTooltip(
+                                if (commitTypes.isEmpty()) L10n.t("dash.filter.nocommits") else L10n.t("dash.filter.commits.help"),
+                            ) {
+                                Text(
+                                    filter.commits.label, style = Type.label,
+                                    color = if (commitTypes.isEmpty()) Palette.TextTertiary else Palette.TextPrimary,
+                                    modifier = Modifier
+                                        .let { m ->
+                                            if (commitTypes.isEmpty()) {
+                                                m.clip(RoundedCornerShape(Radius.control)).background(Palette.BgBase)
+                                            } else {
+                                                // 可点：静置就是悬停底那一档，按下走按下面
+                                                m.subtleLayer(typesInteraction, radius = Radius.control, idle = Palette.CardHover, hover = Palette.CardHover)
+                                                    .clickable(interactionSource = typesInteraction, indication = null) { typesOpen = !typesOpen }
+                                            }
+                                        }
+                                        .padding(horizontal = Space.md, vertical = Space.xs)
+                                        .width(170.dp),
+                                )
+                            }
+                            if (typesOpen) {
+                                // 弹层不参与父盒子的尺寸（matchParentSize），定位在控件正下方
+                                Box(Modifier.matchParentSize()) {
+                                    Column(
+                                        Modifier.offset(y = 30.dp).width(200.dp)
+                                            .shadow(8.dp, RoundedCornerShape(Radius.control))
+                                            .background(Palette.Popover).border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
+                                            .padding(Space.xs),
+                                    ) {
+                                        CommitTypeLine(DashCommitFilter.All.label) {
+                                            model.dashFilter = filter.copy(commits = DashCommitFilter.All); typesOpen = false
+                                        }
+                                        commitTypes.forEach { t ->
+                                            CommitTypeLine(t) {
+                                                model.dashFilter = filter.copy(commits = DashCommitFilter.Only(t)); typesOpen = false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
                     }
-                    Spacer(Modifier.weight(1f))
                 }
             }
 
             // ── 段 3：4 张精选 KPI ──
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                kpis.forEach { KpiTile(it, Modifier.weight(1f)) }
+            item(key = "kpis") {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    kpis.forEach { KpiTile(it, Modifier.weight(1f)) }
+                }
             }
 
             // ── 段 4：逐项目进度卡网格（受时间跨度筛选）──
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                val shown = projects.filter { filter.keeps(it) }
+            item(key = "projects-head") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(L10n.t("dash.grid.title"), style = Type.section)
                     Spacer(Modifier.weight(1f))
@@ -395,7 +396,9 @@ fun DashboardPage(model: AppModel) {
                         style = Type.label,
                     )
                 }
-                if (projects.isNotEmpty() && shown.isEmpty()) {
+            }
+            if (projects.isNotEmpty() && shown.isEmpty()) {
+                item(key = "projects-empty") {
                     GlassCard(Modifier.fillMaxWidth()) {
                         Text(L10n.t("dash.grid.none.title"), style = Type.section)
                         Text(L10n.t("dash.grid.none.body", projects.size, filter.span.label), style = Type.label)
@@ -407,75 +410,79 @@ fun DashboardPage(model: AppModel) {
                         }
                     }
                 }
-                shown.chunked(2).forEach { rowProjects ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                        rowProjects.forEach { proj ->
-                            ProjectProgressCard(
-                                p = proj,
-                                milestones = d.milestones.items.filter { it.projectId == proj.id },
-                                filter = filter,
-                                onOpen = { model.goRoute(AppModel.Route.PROJECT, proj.name) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (rowProjects.size == 1) Spacer(Modifier.weight(1f))
+            }
+            items(
+                projectRows,
+                key = { row -> "project-row:" + row.joinToString("|") { projectKey(it) } },
+            ) { rowProjects ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    rowProjects.forEach { proj ->
+                        ProjectProgressCard(
+                            p = proj,
+                            milestones = milestonesByProject[proj.id].orEmpty(),
+                            filter = filter,
+                            onOpen = { model.goRoute(AppModel.Route.PROJECT, proj.name) },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    if (rowProjects.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
 
             // ── 语言分布 ‖ 里程碑 ──
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
-                SectionCard(L10n.t("dash.langDist"), Modifier.weight(1f)) {
-                    val langs = d.languages
-                    val coverage = languageCoverage(
-                        languageCount = langs.size,
-                        truncated = d.languagesTruncated == true,
-                        failed = d.languagesFailed,
-                        reasons = d.languagesFailedReasons,
-                        topCut = d.languagesTopCut == true,
-                        shownCount = minOf(langs.size, LANG_BAR_MAX),
-                    )
-                    if (langs.isEmpty()) {
-                        Text(coverage.emptyTitle, style = Type.body.copy(color = Palette.TextTertiary))
-                    } else {
-                        val shownLangs = langs.take(LANG_BAR_MAX)
-                        SegmentedBar(shownLangs.map { it.count }, shownLangs.indices.map { Composition12[it] })
-                        Spacer(Modifier.height(Space.sm))
-                        shownLangs.forEachIndexed { i, l ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(7.dp).background(Composition12[i], CircleShape))
-                                Spacer(Modifier.width(Space.sm))
-                                Text(l.language, style = Type.label, modifier = Modifier.weight(1f))
-                                Text("${l.count}", style = Type.label.copy(fontWeight = FontWeight.Medium), color = Palette.TextSecondary)
+            item(key = "language-milestones") {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                    SectionCard(L10n.t("dash.langDist"), Modifier.weight(1f)) {
+                        val langs = d.languages
+                        val coverage = languageCoverage(
+                            languageCount = langs.size,
+                            truncated = d.languagesTruncated == true,
+                            failed = d.languagesFailed,
+                            reasons = d.languagesFailedReasons,
+                            topCut = d.languagesTopCut == true,
+                            shownCount = minOf(langs.size, LANG_BAR_MAX),
+                        )
+                        if (langs.isEmpty()) {
+                            Text(coverage.emptyTitle, style = Type.body.copy(color = Palette.TextTertiary))
+                        } else {
+                            val shownLangs = langs.take(LANG_BAR_MAX)
+                            SegmentedBar(shownLangs.map { it.count }, shownLangs.indices.map { Composition12[it] })
+                            Spacer(Modifier.height(Space.sm))
+                            shownLangs.forEachIndexed { i, l ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(7.dp).background(Composition12[i], CircleShape))
+                                    Spacer(Modifier.width(Space.sm))
+                                    Text(l.language, style = Type.label, modifier = Modifier.weight(1f))
+                                    Text("${l.count}", style = Type.label.copy(fontWeight = FontWeight.Medium), color = Palette.TextSecondary)
+                                }
                             }
                         }
-                    }
-                    coverage.note?.let {
-                        Spacer(Modifier.height(Space.xs))
-                        Text(it, style = Type.micro)
-                    }
-                }
-                SectionCard(milestoneCardTitle(d.milestones.counts), Modifier.weight(1f)) {
-                    val items = d.milestones.items
-                    if (items.isEmpty()) {
-                        val degraded = d.milestones.counts.degraded
-                        Text(
-                            if (degraded) L10n.t("dash.msCard.unreadable") else L10n.t("dash.msCard.none"),
-                            style = Type.body.copy(color = if (degraded) Palette.AmberText else Palette.TextTertiary),
-                        )
-                        Text(
-                            if (degraded) L10n.t("dash.msCard.degradedetail", d.milestones.counts.storeHealth, d.milestones.counts.readCount)
-                            else L10n.t("dash.msCard.addHint"),
-                            style = Type.label,
-                        )
-                        // addHint 只教「去哪加」，不导——给它配一个直达入口（ms.new 现成键）。
-                        // 降级（读不出来）时入口不出现：现在该说的是存储健康，不是让人去新建
-                        if (!degraded) {
-                            Spacer(Modifier.height(Space.sm))
-                            ActionText(L10n.t("ms.new"), Palette.Accent) { model.goRoute(AppModel.Route.MILESTONES) }
+                        coverage.note?.let {
+                            Spacer(Modifier.height(Space.xs))
+                            Text(it, style = Type.micro)
                         }
-                    } else {
-                        val slice = milestoneCardSlice(items.size)
+                    }
+                    SectionCard(milestoneCardTitle(d.milestones.counts), Modifier.weight(1f)) {
+                        val items = d.milestones.items
+                        if (items.isEmpty()) {
+                            val degraded = d.milestones.counts.degraded
+                            Text(
+                                if (degraded) L10n.t("dash.msCard.unreadable") else L10n.t("dash.msCard.none"),
+                                style = Type.body.copy(color = if (degraded) Palette.AmberText else Palette.TextTertiary),
+                            )
+                            Text(
+                                if (degraded) L10n.t("dash.msCard.degradedetail", d.milestones.counts.storeHealth, d.milestones.counts.readCount)
+                                else L10n.t("dash.msCard.addHint"),
+                                style = Type.label,
+                            )
+                            // addHint 只教「去哪加」，不导——给它配一个直达入口（ms.new 现成键）。
+                            // 降级（读不出来）时入口不出现：现在该说的是存储健康，不是让人去新建
+                            if (!degraded) {
+                                Spacer(Modifier.height(Space.sm))
+                                ActionText(L10n.t("ms.new"), Palette.Accent) { model.goRoute(AppModel.Route.MILESTONES) }
+                            }
+                        } else {
+                            val slice = milestoneCardSlice(items.size)
                         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             items.take(slice.shown).forEach { m ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -491,12 +498,21 @@ fun DashboardPage(model: AppModel) {
                                         ),
                                     )
                                     Spacer(Modifier.width(Space.sm))
-                                    Text(m.projectName, style = Type.label)
+                                    Box(Modifier.weight(1f)) {
+                                        TruncatedText(m.projectName, style = Type.label)
+                                    }
                                     Spacer(Modifier.width(Space.xs))
-                                    Text(m.name, style = Type.body.copy(fontWeight = FontWeight.Medium))
-                                    Spacer(Modifier.weight(1f))
+                                    Box(Modifier.weight(1f)) {
+                                        TruncatedText(m.name, style = Type.body.copy(fontWeight = FontWeight.Medium))
+                                    }
+                                    Spacer(Modifier.width(Space.md))
                                     milestoneDueText(m).takeIf { it.isNotBlank() }?.let {
-                                        Text(it, style = Type.label, color = if (m.overdue) Palette.RedText else Palette.TextSecondary)
+                                        Text(
+                                            it,
+                                            style = Type.label,
+                                            color = if (m.overdue) Palette.RedText else Palette.TextSecondary,
+                                            maxLines = 1,
+                                        )
                                     }
                                 }
                             }
@@ -507,48 +523,59 @@ fun DashboardPage(model: AppModel) {
                         }
                     }
                 }
+                }
             }
 
             // ── 近 7 天活跃 ──
             if (d.activeProjects.isNotEmpty()) {
-                SectionCard(L10n.t("dash.active.title", d.activeProjects.size), Modifier.fillMaxWidth()) {
-                    d.activeProjects.forEach { a ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(7.dp).background(Palette.GreenText, CircleShape))
-                            Spacer(Modifier.width(Space.sm))
-                            Text(a.name, style = Type.body)
-                            Spacer(Modifier.weight(1f))
-                            Text(a.lastCommitAgo, style = Type.label, color = Palette.TextSecondary)
-                            a.headline?.let {
-                                Spacer(Modifier.width(Space.md))
-                                // 长标题：280dp 封顶 + ellipsis，真截到才悬停给全文
-                                TruncatedText(it, Modifier.widthIn(max = 280.dp), color = Palette.TextTertiary)
+                item(key = "active-projects") {
+                    SectionCard(L10n.t("dash.active.title", d.activeProjects.size), Modifier.fillMaxWidth()) {
+                        d.activeProjects.forEach { a ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(7.dp).background(Palette.GreenText, CircleShape))
+                                Spacer(Modifier.width(Space.sm))
+                                Box(Modifier.weight(1f)) {
+                                    TruncatedText(a.name, style = Type.body)
+                                }
+                                Text(a.lastCommitAgo, style = Type.label, color = Palette.TextSecondary, maxLines = 1)
+                                a.headline?.let {
+                                    Spacer(Modifier.width(Space.md))
+                                    // 长标题：280dp 封顶 + ellipsis，真截到才悬停给全文
+                                    Box(Modifier.weight(1f)) {
+                                        TruncatedText(it, Modifier.widthIn(max = 280.dp), color = Palette.TextTertiary)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         } else {
-            when (val st = dashState) {
-                is LoadState.Failed -> GlassCard(Modifier.fillMaxWidth()) {
-                    Text(L10n.t("dash.failed.title"), style = Type.section.copy(color = Palette.AmberText))
-                    Spacer(Modifier.height(Space.xs))
-                    Text(st.reason, style = Type.body.copy(color = Palette.TextSecondary))
-                }
-                else -> {
-                    // 首读加载态：形状占位（微光扫过），不转圈——4 张 KPI 骨架 tile + 2 张项目卡骨架，
-                    // 版面节奏与加载完成后的「4 KPI → 项目卡网格」对得上，避免文字卡换骨架时的版面跳动
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                            repeat(4) { SkeletonCard(Modifier.weight(1f)) }
+            item(key = "dashboard-state") {
+                when (val st = dashState) {
+                    is LoadState.Failed -> GlassCard(Modifier.fillMaxWidth()) {
+                        Text(L10n.t("dash.failed.title"), style = Type.section.copy(color = Palette.AmberText))
+                        Spacer(Modifier.height(Space.xs))
+                        Text(st.reason, style = Type.body.copy(color = Palette.TextSecondary))
+                    }
+                    else -> {
+                        // 首读加载态：形状占位（微光扫过），不转圈——4 张 KPI 骨架 tile + 2 张项目卡骨架，
+                        // 版面节奏与加载完成后的「4 KPI → 项目卡网格」对得上，避免文字卡换骨架时的版面跳动
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                                repeat(4) { SkeletonCard(Modifier.weight(1f)) }
+                            }
+                            repeat(2) { SkeletonCard(Modifier.fillMaxWidth(), height = 176.dp) }
                         }
-                        repeat(2) { SkeletonCard(Modifier.fillMaxWidth(), height = 176.dp) }
                     }
                 }
             }
         }
     }
 }
+
+/** 稳定项目键：引擎 id 是身份；旧信封缺 id 时退路径，再退名字，不用会随筛选变化的下标。 */
+private fun projectKey(p: Project): String = p.id.ifBlank { p.path.ifBlank { p.name } }
 
 /** 提交类型下拉里的一行：悬停提亮、按下走按下面（原来是裸 clickable 的 Material 波纹）。 */
 @Composable
@@ -565,8 +592,7 @@ private fun CommitTypeLine(label: String, onClick: () -> Unit) {
 
 /** 空态 CTA 磁贴（对位 mac/bui `.empty`「还没有注册项目」+ 扫描/添加入口）。 */
 @Composable
-private fun EmptyRegistryCta(model: AppModel) {
-    val busy by model.busyAction.collectAsState()
+private fun EmptyRegistryCta(model: AppModel, busy: Boolean) {
     val lastResult by model.lastResult.collectAsState()
     var scanRoot by remember { mutableStateOf(System.getProperty("user.home") ?: "") }
     var scanDepth by remember { mutableStateOf("2") }
@@ -641,6 +667,10 @@ private fun EmptyRegistryCta(model: AppModel) {
     }
 }
 
+/** 里程碑按项目预分组：保留引擎顺序，项目卡只取自己那一份，避免 O(projects × milestones) 扫描。 */
+internal fun groupMilestonesByProject(items: List<Milestone>): Map<String, List<Milestone>> =
+    items.groupBy { it.projectId }
+
 /** 里程碑完成率（mac ProjectProgressCard.milestoneRatio 对位：达成 / (达成 + 进行中)，unknown 不计入）。 */
 data class MilestoneRatio(val done: Int, val open: Int, val unknown: Int) {
     val ratio: Float? get() = if (done + open == 0) null else done.toFloat() / (done + open)
@@ -666,6 +696,7 @@ private fun livenessTone(l: Liveness): Color = when (l) {
  * 逐项目进度卡（mac ProjectProgressCard 对位）：
  * 标识 → 状态 → 描述 → 里程碑完成度 + 分支 → 提交结构（受类型筛选）→ 最近提交 + 入口。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectProgressCard(
     p: Project,
@@ -684,15 +715,22 @@ fun ProjectProgressCard(
         // 行 1：项目名（等宽）+ 状态词
         val l = livenessOf(p)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 长项目名：ellipsis + 真截到才出 tooltip 全文（原来 maxLines=1 硬截，读不到全名）
-            Box(Modifier.weight(1f, fill = false)) {
+            // 长项目名：weight 吃剩余宽度，ellipsis + 真截到才出 tooltip 全文。
+            Box(Modifier.weight(1f)) {
                 TruncatedText(p.name, style = Type.card.copy(fontFamily = Mono))
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(Space.xs))
             Box(Modifier.size(7.dp).background(livenessTone(l), CircleShape))
             Spacer(Modifier.width(Space.xs))
-            // 「久未更新」要说清是多少天（不传天数会显示成「? 天没更新」）
-            Text(stateWordOf(l, daysSinceLastCommit(p)), style = Type.label, color = livenessTone(l))
+            // 「久未更新」要说清是多少天（不传天数会显示成「? 天没更新」）；状态词也不许挤掉项目名。
+            Text(
+                stateWordOf(l, daysSinceLastCommit(p)),
+                style = Type.label,
+                color = livenessTone(l),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+            )
         }
         Spacer(Modifier.height(Space.xs))
         // 行 2：一句描述。读不出来时不能编一句
@@ -708,23 +746,36 @@ fun ProjectProgressCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             val m = milestoneRatioOf(milestones)
             val decided = m.done + m.open
-            when {
-                decided == 0 && m.unknown > 0 -> Text(L10n.t("dash.ms.unreadableCount", m.unknown), style = Type.label, color = Palette.AmberText)
-                decided == 0 -> Text(L10n.t("dash.ms.none"), style = Type.label, color = Palette.TextTertiary)
-                else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Text(L10n.t("dash.ms.label"), style = Type.label, color = Palette.TextTertiary)
-                    Text("${m.done}/$decided", style = Type.label.copy(fontWeight = FontWeight.Medium), color = Palette.TextSecondary)
-                    val pct = (m.done.toDouble() * 100 / decided).roundToInt()
-                    Text("$pct%", style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.DeepText)
-                    if (m.unknown > 0) Text(L10n.t("dash.ms.unknownNote", m.unknown), style = Type.label, color = Palette.AmberText)
+            Box(Modifier.weight(1f)) {
+                when {
+                    decided == 0 && m.unknown > 0 -> Text(L10n.t("dash.ms.unreadableCount", m.unknown), style = Type.label, color = Palette.AmberText)
+                    decided == 0 -> Text(L10n.t("dash.ms.none"), style = Type.label, color = Palette.TextTertiary)
+                    else -> FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(L10n.t("dash.ms.label"), style = Type.label, color = Palette.TextTertiary)
+                        Text("${m.done}/$decided", style = Type.label.copy(fontWeight = FontWeight.Medium), color = Palette.TextSecondary)
+                        val pct = (m.done.toDouble() * 100 / decided).roundToInt()
+                        Text("$pct%", style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.DeepText)
+                        if (m.unknown > 0) Text(L10n.t("dash.ms.unknownNote", m.unknown), style = Type.label, color = Palette.AmberText)
+                    }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Text(L10n.t("dash.card.branch"), style = Type.label, color = Palette.TextTertiary)
-            Spacer(Modifier.width(Space.xs))
-            // 引擎恒发 currentBranch；追踪数组空时不能说「无分支记录」——那正是把「不知道」说成「没有」
-            val branchLabel = p.primaryBranch?.name ?: p.currentBranch?.takeIf { it.isNotBlank() } ?: L10n.t("detail.nobranch")
-            TruncatedText(branchLabel, style = Type.label.copy(fontFamily = Mono), color = Palette.TextSecondary)
+            Spacer(Modifier.width(Space.md))
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(L10n.t("dash.card.branch"), style = Type.label, color = Palette.TextTertiary, maxLines = 1)
+                Spacer(Modifier.width(Space.xs))
+                // 引擎恒发 currentBranch；追踪数组空时不能说「无分支记录」——那正是把「不知道」说成「没有」
+                val branchLabel = p.primaryBranch?.name ?: p.currentBranch?.takeIf { it.isNotBlank() } ?: L10n.t("detail.nobranch")
+                Box(Modifier.weight(1f)) {
+                    TruncatedText(branchLabel, style = Type.label.copy(fontFamily = Mono), color = Palette.TextSecondary)
+                }
+            }
         }
         // 行 4：提交结构（堆叠条 + 图例，受提交类型筛选控制）
         if (p.isReadable) {
@@ -754,7 +805,9 @@ fun ProjectProgressCard(
             val branchDetailMissing = p.primaryBranch == null && p.isReadable
             when {
                 head != null -> {
-                    TruncatedText(head.headShort.ifBlank { head.name }, style = Type.label.copy(fontFamily = Mono), color = Palette.TextSecondary)
+                    Box(Modifier.widthIn(max = 120.dp)) {
+                        TruncatedText(head.headShort.ifBlank { head.name }, style = Type.label.copy(fontFamily = Mono), color = Palette.TextSecondary)
+                    }
                     Spacer(Modifier.width(Space.sm))
                     // 长提交标题吃掉剩余宽度（weight 的 TruncatedText 外包一层 Box），动作 chip 不被挤走
                     Box(Modifier.weight(1f)) {

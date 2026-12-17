@@ -10,7 +10,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **386 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **408 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
@@ -38,6 +38,11 @@
   时间解析两笔性能。按下色出处、时长曲线、预乘插值等收口在 `ui/Interactions.kt`；逐皮肤按下色保 4.5
   由 `MotionTest` 钉，像素级由 `InteractionUiTest` 量。真窗口逐帧数据与「Crossfade 不同版面互 fade 会叠印
   且冻结」的回归经过见 PLAN.md 本批一节。
+- **UI/UX 与性能批（2026-12-17）**：安装并应用 `emilkowalski/skills` 的 design-engineering、动画审查、
+  动画性能、worst-case、layout-shift 与 interruptibility 规约。近万模型目录改为过滤 + lazy 下拉；仪表盘 /
+  看板 / 里程碑 / 详情 / agent 历史拆成稳定 key 的可见行；图谱 probe/render 串行，WebView 按加载代际
+  丢弃旧完成事件；设置 IO 移出 composition；里程碑新建改响应式 sheet；工作条成为唯一更新入口；
+  新增「减少动态效果」（`app.reducedMotion`）。真窗口截图与验证边界见 PLAN.md。
 - 图谱两页的**嵌入尺寸融合**（2026-11-26）：产物按拿到的视口排布（引擎侧：架构图泳道折行、热力图按区域选列），
   外壳这边把回执挪进页头、底部不再压条、把控件高 / 圆角令牌递给产物、窗口最小 960×640。详见 PLAN.md。
   客户端退回没有尺寸令牌的写法也不坏——产物那边每个变量都有回退值。
@@ -100,7 +105,7 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 | **看板** | 按引擎 `branch.status` 原值分列（active/stale/idle/merged），不重算引擎已给的结论；采集失败单独「读不出」列；分支返回不全在页头披露「引擎返回 M/N」；列头计数与行数同源 |
 | **里程碑** | 列表 + 新建（tag 自动达成/date/desc）+ 行内动作达成/重开/放弃/删除；删除/放弃必过确认框 |
 | **项目详情** | 单项目三源（`status <名>` / docs / journal，失败不短路、逐源披露）+ git 白名单六操作（commit 带类型前缀选择 + ok/output 结果反馈，失败信息留住）+ 浅/深更新；入口按钮「代码图谱/架构图」打开仓库对应页面，页内显式 AI 生成 |
-| **设置** | 四 tab：**通用（语言选择器 + 自启动）**/ AI（models.dev 渠道与模型目录、API 兼容格式、每渠道 key、系统 agent）/ **自动化**（定时更新：间隔档 0/1/3/6/12/24 小时 + 浅/深轨道，写 settings.conf `update.*` 独立节、改完立即生效）/ **关于（四文档子 tab：关于/帮助/开源感谢/更新日志，四语言内容对位 mac DocsPages）** |
+| **设置** | 四 tab：**通用（语言选择器 + 减少动态效果 + 自启动）**/ AI（models.dev 可搜索渠道与模型目录、API 兼容格式、每渠道 key、系统 agent）/ **自动化**（定时更新：间隔档 0/1/3/6/12/24 小时 + 浅/深轨道，写 settings.conf `update.*` 独立节、改完立即生效）/ **关于（四文档子 tab：关于/帮助/开源感谢/更新日志，四语言内容对位 mac DocsPages）** |
 
 **代码图谱（热力图）/ 架构图**是跟着仓库走的独立页面（`Route.GRAPH` / `Route.ARCH`，
 入口在各仓库详情页，不弹窗——用户定稿 2026-11-25；mac 是独立最大化窗口，此处不追 mac）：

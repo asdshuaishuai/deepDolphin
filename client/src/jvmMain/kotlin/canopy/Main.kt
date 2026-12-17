@@ -182,6 +182,11 @@ fun App(
     // env == null 是「还没读到」，不是「没有项目」——分开说（侧栏空态同纪律）。
     LaunchedEffect(model) {
         val m = model ?: return@LaunchedEffect
+        val reducedMotion = withContext(Dispatchers.IO) {
+            ConfStore.readKey("app.reducedMotion")?.toBooleanStrictOrNull() ?: false
+        }
+        Motion.reducedMotion = reducedMotion
+        Motion.animate = !reducedMotion
         // 旧版本只有一把全局 key：启动时迁移到当时配置的渠道，之后各渠道严格独立。
         val resolved = withContext(Dispatchers.IO) {
             val saved = ConfStore.readAi()

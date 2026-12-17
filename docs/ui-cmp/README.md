@@ -185,3 +185,22 @@ CMP 客户端的窗口 / 打包器 / 桌面项此前从没接过这套资产（�
 *38 · 皮肤体检抓到的 Crossfade 叠印回归（上：基线；下：叠印中）：「骨架→内容」交叉淡入的两支版面高度不同，
 中间帧两棵树按透明度叠印且在真窗口冻结不走。悬停遍体检量到 glass 19 / liquid 30 / aero 43 处假冲突，
 基线同范围对照 0 冲突，由此定位为本批回归；三处 Crossfade 已全部撤为硬切。*
+
+## UI/UX 与性能批（2026-12-17）
+
+开发态隔离实例按窗口取图；`XDG_CONFIG_HOME` / `XDG_CACHE_HOME` / `DEEPGIT_HOME` 全部指向 `/tmp` 副本，
+没有读写用户真实配置或进度。用户正在运行的 Canopy 未被操作。检测到 `org.deepin.dde.lock` 全屏窗口后
+停止所有键鼠输入，后续页面改用 CLI 深链启动并只读截图；因此 AI 设置页与里程碑 sheet 的真窗口交互图
+未补拍，二者由 `CatalogDropdownTest` / `ViewPerformanceTest` 的离屏判据覆盖。
+
+| 文件 | 内容 |
+|---|---|
+| `2026-12-17-ui-perf/dashboard-1280.png` | 仪表盘 1270×830：lazy 项目行、 remembered 里程碑分组、单一工作条更新入口 |
+| `2026-12-17-ui-perf/settings-general-1280.png` | 设置 · 通用 1270×830：新增「减少动态效果」，配置读取不再阻塞 composition |
+| `2026-12-17-ui-perf/settings-general-960.png` | 设置 · 通用 960×640：滚动区只消费剩余高度，底部自启动卡仍可滚动到达 |
+| `2026-12-17-ui-perf/milestones-1280.png` | 里程碑 1270×830：仓库分组与稳定 key 的 lazy 行 |
+| `2026-12-17-ui-perf/milestones-960.png` | 里程碑 960×640：筛选、分组标题与操作在窄窗仍完整 |
+| `2026-12-17-ui-perf/codegraph-1280.png` | 代码图谱 1270×830：基础 / 置信度评估模式与稳定空态视口 |
+| `2026-12-17-ui-perf/codegraph-960.png` | 代码图谱 960×640：页头控件不互相挤压，agent 面板不再改变 WebView 尺寸 |
+| `2026-12-17-ui-perf/architecture-1280.png` | 架构图 1270×830：独立页面、无置信度开关 |
+| `2026-12-17-ui-perf/architecture-960.png` | 架构图 960×640：独立架构图入口与稳定视口 |

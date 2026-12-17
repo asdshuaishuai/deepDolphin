@@ -35,4 +35,17 @@ class DashboardGridTest {
         val r = milestoneRatioOf(emptyList())
         assertNull(r.ratio)
     }
+
+    @Test
+    fun milestonesAreGroupedByProjectWithoutReordering() {
+        val a1 = Milestone(name = "a-1", projectId = "a", status = "open")
+        val b1 = Milestone(name = "b-1", projectId = "b", status = "done")
+        val a2 = Milestone(name = "a-2", projectId = "a", status = "done")
+
+        val grouped = groupMilestonesByProject(listOf(a1, b1, a2))
+
+        assertEquals(listOf(a1, a2), grouped["a"], "同一项目的里程碑保持引擎顺序")
+        assertEquals(listOf(b1), grouped["b"])
+        assertNull(grouped["missing"], "没有里程碑的项目不应被造出空事实")
+    }
 }

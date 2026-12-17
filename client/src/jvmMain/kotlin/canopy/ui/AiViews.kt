@@ -15,6 +15,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
@@ -42,6 +44,7 @@ import canopy.ui.Radius
 import canopy.ui.Space
 import canopy.ui.Type
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -196,6 +199,7 @@ fun mergeKeyInto(existing: String, key: String, value: String): String {
 
 /** settings.conf 读写（~/.config/canopy/settings.conf；ai.* 合并纪律见 AiSettings）。 */
 object ConfStore {
+    private val writeLock = Any()
     private val confFile: File
         get() {
             val xdg = System.getenv("XDG_CONFIG_HOME") ?: System.getProperty("user.home") + "/.config"
@@ -204,44 +208,51 @@ object ConfStore {
             return File(dir, "settings.conf").also { it.parentFile?.mkdirs() }
         }
 
-    fun read(): String = if (confFile.isFile) confFile.readText() else ""
+    fun read(): String = synchronized(writeLock) { if (confFile.isFile) confFile.readText() else "" }
 
     /** 配置目录（~/.config/canopy；XDG 可改）。 */
     fun dir(): File = confFile.parentFile!!.also { it.mkdirs() }
 
-    fun writeAi(cfg: AiSettings): String? = try {
-        confFile.writeText(AiSettings.mergeInto(read(), cfg))
+    /** 调用方已持有 writeLock；同目录临时文件 + 原子替换，避免半份配置被别的进程读到。 */
+    private fun writeLocked(text: String): String? = try {
+        val target = confFile
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        java.nio.file.Files.writeString(tmp.toPath(), text, Charsets.UTF_8)
+        try {
+            java.nio.file.Files.move(
+                tmp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
         null
     } catch (e: Exception) {
         e.message
+    }
+
+    fun writeAi(cfg: AiSettings): String? = synchronized(writeLock) {
+        writeLocked(AiSettings.mergeInto(read(), cfg))
     }
 
     fun readAi(): AiSettings = AiSettings.fromConf(read())
 
     /** 定时更新（update.* 独立节，mac "update.autoHours" UserDefaults 键的 conf 对位）。 */
-    fun writeAuto(cfg: AutoUpdateSettings): String? = try {
-        confFile.writeText(AutoUpdateSettings.mergeInto(read(), cfg))
-        null
-    } catch (e: Exception) {
-        e.message
+    fun writeAuto(cfg: AutoUpdateSettings): String? = synchronized(writeLock) {
+        writeLocked(AutoUpdateSettings.mergeInto(read(), cfg))
     }
 
     fun readAuto(): AutoUpdateSettings = AutoUpdateSettings.fromConf(read())
 
-    /** 界面语言（app.language 独立键节，mac UserDefaults "app.language" 的 conf 对位）。 */
-    fun writeLanguage(lang: AppLanguage): String? = try {
-        confFile.writeText(L10n.mergeLanguageInto(read(), lang))
-        null
-    } catch (e: Exception) {
-        e.message
+    /** 界面语言（app.language 独立键节，mac UserDefaults "app.language" 对位）。 */
+    fun writeLanguage(lang: AppLanguage): String? = synchronized(writeLock) {
+        writeLocked(L10n.mergeLanguageInto(read(), lang))
     }
 
     /** 通用单键读写（app.skin 等独立键节；只动自己的键，其余行原样保留）。 */
-    fun writeKey(key: String, value: String): String? = try {
-        confFile.writeText(mergeKeyInto(read(), key, value))
-        null
-    } catch (e: Exception) {
-        e.message
+    fun writeKey(key: String, value: String): String? = synchronized(writeLock) {
+        writeLocked(mergeKeyInto(read(), key, value))
     }
 
     fun readKey(key: String): String? = read().lines().mapNotNull { line ->
@@ -272,7 +283,7 @@ fun SettingsPage(model: AppModel) {
             onSelect = { tab = it },
         )
         ScrollColumn(
-            Modifier.fillMaxSize(),
+            Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Space.xl, vertical = Space.lg),
             verticalArrangement = Arrangement.spacedBy(Space.md),
         ) {
@@ -297,6 +308,7 @@ fun SettingsPage(model: AppModel) {
 private fun GeneralPane() {
     AppearanceCard()
     LanguageCard()
+    ReducedMotionCard()
     AutostartCard()
 }
 
@@ -384,15 +396,53 @@ private fun LanguageCard() {
     }
 }
 
+/** 减少动态效果：颜色/透明度反馈保留，位移、展开与过渡时长归零。 */
+@Composable
+private fun ReducedMotionCard() {
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val requests = remember { Channel<Boolean>(Channel.CONFLATED) }
+    LaunchedEffect(Unit) {
+        for (enabled in requests) {
+            message = withContext(Dispatchers.IO) { ConfStore.writeKey("app.reducedMotion", enabled.toString()) }
+        }
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(L10n.t("cmp.settings.reducedMotion"), style = Type.section)
+                Text(L10n.t("cmp.settings.reducedMotionHint"), style = Type.micro, color = Palette.TextSecondary)
+            }
+            Switch(
+                checked = Motion.reducedMotion,
+                colors = fluentSwitchColors(),
+                onCheckedChange = { enabled ->
+                    Motion.reducedMotion = enabled
+                    Motion.animate = !enabled
+                    scope.launch { requests.send(enabled) }
+                },
+            )
+        }
+        message?.let {
+            Spacer(Modifier.height(Space.sm))
+            Text(L10n.t("cmp.settings.writeFailed", it), style = Type.micro, color = Palette.AmberText)
+        }
+    }
+}
+
 /** 自启动卡（mac GeneralTab 第二 Section 的 Linux XDG 对位）。 */
 @Composable
 private fun AutostartCard() {
-    val entry = remember { autostartEntry() }
     val dir = remember { SysInt.autostartDir() }
-    // 旧品牌的自启条目也算「开着」——它确实会在开机时拉起程序；开关一动，旧条目就被新条目替换掉
-    var enabled by remember {
-        mutableStateOf(File(dir, "canopy.desktop").isFile || File(dir, LEGACY_AUTOSTART_FILE).isFile)
+    val probe by produceState<Pair<String?, Boolean>?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) {
+            autostartEntry() to (File(dir, "canopy.desktop").isFile || File(dir, LEGACY_AUTOSTART_FILE).isFile)
+        }
     }
+    val entry = probe?.first
+    // 旧品牌的自启条目也算「开着」——它确实会在开机时拉起程序；开关一动，旧条目就被新条目替换掉
+    var enabled by remember { mutableStateOf(false) }
+    LaunchedEffect(probe) { probe?.let { enabled = it.second } }
     var message by remember { mutableStateOf<String?>(null) }
     GlassCard(Modifier.fillMaxWidth()) {
         Text(L10n.t("cmp.settings.autostartShort"), style = Type.section)
@@ -401,8 +451,11 @@ private fun AutostartCard() {
             Column(Modifier.weight(1f)) {
                 Text(L10n.t("settings.autostartToggle"), style = Type.body)
                 Text(
-                    entry?.let { L10n.t("cmp.settings.entryPath", it) }
-                        ?: L10n.t("cmp.settings.autostartDevNote"),
+                    when {
+                        probe == null -> L10n.t("cmp.settings.loading")
+                        entry != null -> L10n.t("cmp.settings.entryPath", entry)
+                        else -> L10n.t("cmp.settings.autostartDevNote")
+                    },
                     style = Type.micro, color = Palette.TextSecondary,
                 )
             }
@@ -449,8 +502,14 @@ internal fun autostartEntry(): String? {
  */
 @Composable
 private fun SchedulePane(model: AppModel) {
-    var cfg by remember { mutableStateOf(model.autoUpdateSettings()) }
+    var cfg by remember { mutableStateOf<AutoUpdateSettings?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { cfg = withContext(Dispatchers.IO) { model.autoUpdateSettings() } }
+    if (cfg == null) {
+        GlassCard(Modifier.fillMaxWidth()) { Text(L10n.t("cmp.settings.loading"), style = Type.body.copy(color = Palette.TextSecondary)) }
+        return
+    }
+    val current = cfg ?: return
 
     fun apply(next: AutoUpdateSettings) {
         cfg = next
@@ -470,15 +529,15 @@ private fun SchedulePane(model: AppModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             AutoUpdateSettings.HOUR_CHOICES.forEach { h ->
                 val label = L10n.t(when (h) { 0 -> "schedule.off"; 1 -> "schedule.h1"; 3 -> "schedule.h3"; 6 -> "schedule.h6"; 12 -> "schedule.h12"; 24 -> "schedule.h24"; else -> return@forEach })
-                ChoicePill(label, selected = cfg.hours == h) { apply(cfg.copy(hours = h)) }
+                ChoicePill(label, selected = current.hours == h) { apply(current.copy(hours = h)) }
             }
         }
         Spacer(Modifier.height(Space.md))
         Text(L10n.t("cmp.schedule.track"), style = Type.micro, color = Palette.TextSecondary)
         Spacer(Modifier.height(Space.xs))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            ChoicePill(L10n.t("cmp.schedule.trackShallow"), selected = !cfg.deep) { apply(cfg.copy(deep = false)) }
-            ChoicePill(L10n.t("cmp.schedule.trackDeep"), selected = cfg.deep) { apply(cfg.copy(deep = true)) }
+            ChoicePill(L10n.t("cmp.schedule.trackShallow"), selected = !current.deep) { apply(current.copy(deep = false)) }
+            ChoicePill(L10n.t("cmp.schedule.trackDeep"), selected = current.deep) { apply(current.copy(deep = true)) }
         }
         Spacer(Modifier.height(Space.md))
         Text(L10n.t("cmp.schedule.note1"), style = Type.micro, color = Palette.TextSecondary)
@@ -621,15 +680,21 @@ private fun AgentIntegrationCard(model: AppModel) {
 
 @Composable
 fun AiSettingsPane(model: AppModel) {
-    val saved = remember { ConfStore.readAi() }
+    var saved by remember { mutableStateOf<AiSettings?>(null) }
     val home = remember { File(System.getProperty("user.home")) }
+    LaunchedEffect(Unit) { saved = withContext(Dispatchers.IO) { ConfStore.readAi() } }
+    if (saved == null) {
+        GlassCard(Modifier.fillMaxWidth()) { Text(L10n.t("cmp.settings.loading"), style = Type.body.copy(color = Palette.TextSecondary)) }
+        return
+    }
+    val loaded = saved ?: return
     var snapshot by remember { mutableStateOf<CatalogSnapshot?>(null) }
-    var provider by remember { mutableStateOf(saved.providerID) }
-    var model_ by remember { mutableStateOf(saved.model) }
-    var baseURL by remember { mutableStateOf(saved.baseURL) }
-    var customBaseURL by remember { mutableStateOf(saved.baseURL) }
-    var apiFormat by remember { mutableStateOf(saved.apiFormat) }
-    var customEndpoint by remember { mutableStateOf(saved.customEndpoint) }
+    var provider by remember { mutableStateOf(loaded.providerID) }
+    var model_ by remember { mutableStateOf(loaded.model) }
+    var baseURL by remember { mutableStateOf(loaded.baseURL) }
+    var customBaseURL by remember { mutableStateOf(loaded.baseURL) }
+    var apiFormat by remember { mutableStateOf(loaded.apiFormat) }
+    var customEndpoint by remember { mutableStateOf(loaded.customEndpoint) }
     var apiKey by remember { mutableStateOf("") } // 不回填明文；切换渠道时也清空，避免把 key 存错渠道
     var message by remember { mutableStateOf<String?>(null) }
     var busyTest by remember { mutableStateOf(false) }
@@ -661,10 +726,9 @@ fun AiSettingsPane(model: AppModel) {
             add("custom" to L10n.t("cmp.ai.customProvider"))
         }
     }
-    val modelOptions = remember(currentProvider, model_) {
+    val modelOptions = remember(currentProvider) {
         buildList {
             currentProvider?.models?.forEach { m -> add(m.id to "${m.name} · ${m.id}") }
-            if (model_.isNotBlank() && currentProvider?.model(model_) == null) add(model_ to model_)
         }
     }
     val formatOptions = remember(customEndpoint, currentProvider, selectedModel, apiFormat, L10n.language) {
@@ -769,7 +833,7 @@ fun AiSettingsPane(model: AppModel) {
             if (snapshot == null) {
                 Text(L10n.t("cmp.ai.catalogLoading"), style = Type.body.copy(color = Palette.TextSecondary))
             } else {
-                FluentDropdown(
+                FluentSearchableDropdown(
                     options = providerOptions,
                     selectedKey = provider,
                     placeholder = L10n.t("cmp.ai.provider"),
@@ -807,13 +871,14 @@ fun AiSettingsPane(model: AppModel) {
             if (modelOptions.isEmpty()) {
                 Text(L10n.t("cmp.ai.noModels"), style = Type.body.copy(color = Palette.TextSecondary))
             } else {
-                FluentDropdown(
+                FluentSearchableDropdown(
                     options = modelOptions,
                     selectedKey = model_,
                     placeholder = L10n.t("cmp.ai.manualModel"),
                     onSelect = ::selectModel,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = editorEnabled,
+                    overrideLabel = model_.takeIf { currentProvider?.model(it) == null },
                 )
             }
             selectedModel?.let { m ->
@@ -979,9 +1044,11 @@ fun AiSettingsPane(model: AppModel) {
                     shape = RoundedCornerShape(Radius.control),
                 ) { Text(if (busyTest) L10n.t("cmp.ai.testing") else L10n.t("cmp.ai.test")) }
             }
-            message?.let {
-                Spacer(Modifier.height(Space.sm))
-                Text(it, style = Type.body.copy(color = if (it.contains("✓") || it.startsWith(L10n.t("cmp.ai.testOk", ""))) Palette.GreenText else Palette.AmberText))
+            // 状态行常驻高度：保存/测试结果回来时不再把下面的卡片往下推。
+            Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.CenterStart) {
+                message?.let {
+                    Text(it, style = Type.micro.copy(color = if (it.contains("✓") || it.startsWith(L10n.t("cmp.ai.testOk", ""))) Palette.GreenText else Palette.AmberText))
+                }
             }
         }
 
@@ -1020,11 +1087,21 @@ private fun AiModelFacts(m: CatalogModel) {
 @Composable
 private fun SystemAgentCard() {
     var discovery by remember { mutableStateOf<SystemAgentDiscovery?>(null) }
-    var mode by remember { mutableStateOf(ConfStore.readKey("ai.agentBackend") ?: "auto") }
-    var selectedId by remember { mutableStateOf(ConfStore.readKey("ai.systemAgentId") ?: "") }
-    var allowWrites by remember { mutableStateOf(ConfStore.readKey("ai.systemAgentAllowWrites") == "true") }
+    var mode by remember { mutableStateOf("auto") }
+    var selectedId by remember { mutableStateOf("") }
+    var allowWrites by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            Triple(
+                ConfStore.readKey("ai.agentBackend") ?: "auto",
+                ConfStore.readKey("ai.systemAgentId") ?: "",
+                ConfStore.readKey("ai.systemAgentAllowWrites") == "true",
+            )
+        }
+        mode = loaded.first
+        selectedId = loaded.second
+        allowWrites = loaded.third
         discovery = withContext(Dispatchers.IO) { discoverSystemAgents() }
     }
 
@@ -1263,17 +1340,20 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
             ActionText(L10n.t("common.close"), Palette.TextSecondary, enabled = true) { model.closeAgent() }
         }
         Spacer(Modifier.height(Space.md))
-        // 消息区
-        ScrollColumn(
+        // 消息区：每条消息一个 lazy item；长对话不再一次组合全部 Markdown。
+        LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             if (messages.isEmpty()) {
-                Text(L10n.t("cmp.agent.noHistory"), style = Type.section.copy(color = Palette.TextSecondary))
-                Text(L10n.t("cmp.agent.noHistoryHint"), style = Type.body.copy(color = Palette.TextSecondary))
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(L10n.t("cmp.agent.noHistory"), style = Type.section.copy(color = Palette.TextSecondary))
+                        Text(L10n.t("cmp.agent.noHistoryHint"), style = Type.body.copy(color = Palette.TextSecondary))
+                    }
+                }
             }
-            val lastAssistant = messages.indexOfLast { it.role == Role.assistant }
-            messages.forEachIndexed { idx, m ->
+            itemsIndexed(messages, key = { idx, m -> "$idx-${m.role}-${m.toolCallId}" }) { _, m ->
                 when (m.role) {
                     Role.user -> Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         Box(
@@ -1293,12 +1373,16 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
                     }
                 }
             }
-            if (events.isNotEmpty()) GlassCard(Modifier.fillMaxWidth()) {
-                events.forEach { Text(it, style = Type.micro, color = Palette.TextSecondary) }
-            }
-            errorBanner?.let {
+            if (events.isNotEmpty()) item {
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Text(it, style = Type.body.copy(color = Palette.AmberText))
+                    events.takeLast(50).forEach { Text(it, style = Type.micro, color = Palette.TextSecondary) }
+                }
+            }
+            errorBanner?.let { banner ->
+                item {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Text(banner, style = Type.body.copy(color = Palette.AmberText))
+                    }
                 }
             }
         }

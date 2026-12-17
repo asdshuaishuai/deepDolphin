@@ -19,17 +19,23 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -221,6 +227,7 @@ fun FluentDropdown(
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     },
@@ -229,6 +236,110 @@ fun FluentDropdown(
                         onSelect(key)
                     },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 大目录专用下拉：触发器与 [FluentDropdown] 同形，菜单内过滤 + LazyColumn，只组合可见行。
+ * models.dev 有近万模型；原实现打开菜单会一次组合全部选项，输入模型名时还会重建整份标签。
+ */
+@Composable
+fun FluentSearchableDropdown(
+    options: List<Pair<String, String>>,
+    selectedKey: String?,
+    placeholder: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    overrideLabel: String? = null,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val interaction = remember { MutableInteractionSource() }
+    val border = animateTone(
+        when {
+            !enabled -> Palette.Stroke
+            open -> Palette.AccentText
+            else -> Palette.StrokeHover
+        },
+        label = "searchableDropdownBorder",
+    )
+    val selectedLabel = overrideLabel ?: remember(options, selectedKey) { options.firstOrNull { it.first == selectedKey }?.second }
+    val filtered = remember(options, query) {
+        val q = query.trim()
+        val matches = if (q.isEmpty()) options else options.filter { it.first.contains(q, ignoreCase = true) || it.second.contains(q, ignoreCase = true) }
+        matches.take(200)
+    }
+    LaunchedEffect(open) { if (!open) query = "" }
+    BoxWithConstraints(modifier) {
+        val menuWidth = maxWidth
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(FieldHeight)
+                    .focusRing(enabled = enabled)
+                    .subtleLayer(interaction, radius = Radius.control, enabled = enabled)
+                    .toneStroke(border, Material.borderWidth, Radius.control)
+                    .clickable(interactionSource = interaction, indication = null, enabled = enabled) { open = true }
+                    .padding(horizontal = 12.dp),
+            ) {
+                BasicText(
+                    text = selectedLabel ?: placeholder,
+                    style = Type.body.copy(
+                        color = when {
+                            selectedLabel == null -> Palette.TextSecondary
+                            !enabled -> Palette.TextTertiary
+                            else -> Palette.TextPrimary
+                        },
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Space.sm))
+                IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = Palette.TextSecondary)
+            }
+            DropdownMenu(
+                expanded = open,
+                onDismissRequest = { open = false },
+                modifier = Modifier.width(menuWidth),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(L10n.t("cmp.ui.filterOptions"), style = Type.micro) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.xs),
+                    singleLine = true,
+                )
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+                    items(filtered, key = { it.first }) { (key, label) ->
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.width(16.dp)) {
+                                        if (key == selectedKey) IconBox(FluentIcon.Checkmark, size = 14.dp, tint = Palette.AccentText)
+                                    }
+                                    Spacer(Modifier.width(Space.sm))
+                                    BasicText(
+                                        text = label,
+                                        style = Type.body.copy(color = if (key == selectedKey) Palette.AccentText else Palette.TextPrimary),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                open = false
+                                onSelect(key)
+                            },
+                        )
+                    }
+                }
             }
         }
     }

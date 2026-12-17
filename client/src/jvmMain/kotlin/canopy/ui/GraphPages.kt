@@ -27,14 +27,9 @@
 
 package canopy.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,6 +77,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // ── 回执/产物路径提取（纯函数；对位 mac CodeGraphPageVM.receipt / extractHTMLPath + 复用判定）──
 //
@@ -184,6 +181,12 @@ class GraphPageModel(
     val projectName: String,
     val kind: GraphKind,
     private val model: AppModel,
+    private val renderOperation: suspend (Boolean, Boolean, Boolean) -> String = { background, userRefresh, confidenceEvaluation ->
+        model.renderGraph(kind, projectName, allowForce = !background, userRefresh = userRefresh, confidenceEvaluation = confidenceEvaluation)
+    },
+    private val probeOperation: suspend () -> Pair<Boolean, String> = {
+        model.engine.renderCheck(kind.cliKind, projectName)
+    },
 ) {
     var rendering by mutableStateOf(false)
         private set
@@ -199,6 +202,8 @@ class GraphPageModel(
     var status by mutableStateOf<GraphReceipt?>(null)
 
     private val cacheKey: String get() = graphCacheKey(kind, projectName)
+    private val operationMutex = Mutex()
+    private var generation = 0
 
     init {
         htmlPath = lastGoodPath[cacheKey]
@@ -210,31 +215,34 @@ class GraphPageModel(
      * （重载会闪一下，画面没变就不闪）。
      */
     suspend fun render(background: Boolean, userRefresh: Boolean = false, confidenceEvaluation: Boolean = false) {
-        if (!background) {
-            rendering = true; error = null
-        }
-        try {
-            val text = model.renderGraph(
-                kind, projectName, allowForce = !background, userRefresh = userRefresh,
-                confidenceEvaluation = confidenceEvaluation,
-            )
-            receiptLine(text)?.let { status = GraphReceipt(ok = true, text = it) }
-            val p = extractHtmlPath(text)
-            if (p != null) {
-                val reused = renderReused(text)
-                val pathChanged = htmlPath != p
-                htmlPath = p
-                lastGoodPath[cacheKey] = p
-                if (shouldReloadWebView(reused, pathChanged)) reloadToken++
-            } else {
-                error = text.ifBlank { L10n.t("cmp.err.renderNoPath", kind.cliKind) }
-                status = GraphReceipt(ok = false, text = receiptLine(text) ?: "render failed")
+        operationMutex.withLock {
+            val request = ++generation
+            if (!background) {
+                rendering = true; error = null
             }
-        } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
-            status = GraphReceipt(ok = false, text = error!!)
-        } finally {
-            rendering = false
+            try {
+                val text = renderOperation(background, userRefresh, confidenceEvaluation)
+                if (request != generation) return@withLock
+                receiptLine(text)?.let { status = GraphReceipt(ok = true, text = it) }
+                val p = extractHtmlPath(text)
+                if (p != null) {
+                    val reused = renderReused(text)
+                    val pathChanged = htmlPath != p
+                    htmlPath = p
+                    lastGoodPath[cacheKey] = p
+                    if (shouldReloadWebView(reused, pathChanged)) reloadToken++
+                } else {
+                    error = text.ifBlank { L10n.t("cmp.err.renderNoPath", kind.cliKind) }
+                    status = GraphReceipt(ok = false, text = receiptLine(text) ?: "render failed")
+                }
+            } catch (e: Exception) {
+                if (request == generation) {
+                    error = e.message ?: e.javaClass.simpleName
+                    status = GraphReceipt(ok = false, text = error!!)
+                }
+            } finally {
+                if (request == generation) rendering = false
+            }
         }
     }
 
@@ -244,23 +252,27 @@ class GraphPageModel(
 
     /** 只探测已有产物，绝不触发生成；AI agent 完成后用这条把产物装载进 WebView。 */
     suspend fun probeExisting() {
-        try {
-            val (exists, out) = model.engine.renderCheck(kind.cliKind, projectName)
-            if (exists) {
-                val path = extractHtmlPath(out)
-                if (path != null) {
-                    val changed = htmlPath != path
-                    htmlPath = path
-                    lastGoodPath[cacheKey] = path
-                    if (changed) reloadToken++
-                    status = GraphReceipt(ok = true, text = receiptLine(out) ?: path)
+        operationMutex.withLock {
+            val request = ++generation
+            try {
+                val (exists, out) = probeOperation()
+                if (request != generation) return@withLock
+                if (exists) {
+                    val path = extractHtmlPath(out)
+                    if (path != null) {
+                        val changed = htmlPath != path
+                        htmlPath = path
+                        lastGoodPath[cacheKey] = path
+                        if (changed) reloadToken++
+                        status = GraphReceipt(ok = true, text = receiptLine(out) ?: path)
+                    }
+                } else {
+                    htmlPath = null
+                    status = null
                 }
-            } else {
-                htmlPath = null
-                status = null
+            } catch (e: Exception) {
+                if (request == generation) error = e.message ?: e.javaClass.simpleName
             }
-        } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
         }
     }
 }
@@ -271,7 +283,6 @@ enum class GraphKind(
     val route: AppModel.Route,
     private val titleKey: String,
     private val subtitleKey: String,
-    val tileBrush: Brush,
     val tileIcon: FluentIcon,
 ) {
     INDEX(
@@ -279,7 +290,6 @@ enum class GraphKind(
         route = AppModel.Route.GRAPH,
         titleKey = "nav.graph",
         subtitleKey = "cgraph.subtitle",
-        tileBrush = accentBrush(), // mac tint .blue → Palette.Accent 同语义内部深→亮渐变
         tileIcon = FluentIcon.DataHistogram,
     ),
     ARCH(
@@ -287,9 +297,14 @@ enum class GraphKind(
         route = AppModel.Route.ARCH,
         titleKey = "nav.arch",
         subtitleKey = "arch.subtitle",
-        tileBrush = deepBrush(), // mac tint .purple → Palette.Deep 同语义内部深→亮渐变
         tileIcon = FluentIcon.Organization,
     );
+
+    /** 瓦片色随换肤派生，不能像旧枚举字段那样在类加载时冻结。 */
+    fun tileBrush(): Brush = when (this) {
+        INDEX -> accentBrush()
+        ARCH -> deepBrush()
+    }
 
     /** 标题词随取随译（枚举只存键——L10n.t 在调用点求值，换语言即时生效）。 */
     fun titleWord(): String = L10n.t(titleKey)
@@ -321,6 +336,7 @@ internal fun GraphPage(
     val vm = remember(name, kind) { GraphPageModel(name, kind, model) }
     val controller = remember(name, kind) { GraphAgentController(model, kind, name) }
     var confidenceEvaluation by remember(name, kind) { mutableStateOf(initialConfidenceEvaluation) }
+    var showAgentPanel by remember(name, kind) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(vm) {
         NavTrace.mark("graph-enter ${kind.name}")
@@ -328,6 +344,7 @@ internal fun GraphPage(
         vm.probeExisting()
     }
     fun generate() {
+        showAgentPanel = true
         scope.launch {
             controller.generate(confidenceEvaluation)
             if (controller.error == null) vm.probeExisting()
@@ -337,7 +354,7 @@ internal fun GraphPage(
         GraphPageHeader(
             kind = kind,
             repo = name,
-            rendering = vm.rendering,
+            rendering = vm.rendering || controller.busy,
             status = vm.status,
             onDismissStatus = { vm.clearStatus() },
             onRefresh = { scope.launch { vm.render(background = false, userRefresh = true, confidenceEvaluation = confidenceEvaluation) } },
@@ -367,20 +384,30 @@ internal fun GraphPage(
                 FluentButton(L10n.t("cmp.graph.aiGenerate"), onClick = { generate() }, container = Palette.Accent)
             }
         }
-        if (controller.busy || controller.error != null || controller.events.isNotEmpty() || controller.lastResult != null) {
-            GlassCard(Modifier.fillMaxWidth().padding(horizontal = Space.xl).heightIn(max = 140.dp)) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(L10n.t("cmp.graph.agentEvents"), style = Type.micro.copy(color = Palette.TextSecondary))
-                    controller.events.takeLast(20).forEach { line ->
-                        Text(line, style = Type.micro, maxLines = 2)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            // 视口大小只由外壳决定：agent 面板浮在画布上，不再插入布局把 WebView 挤小。
+            GraphContentArea(Modifier.fillMaxSize(), vm)
+            if (showAgentPanel && (controller.busy || controller.error != null || controller.events.isNotEmpty() || controller.lastResult != null)) {
+                GlassCard(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .padding(horizontal = Space.xl)
+                        .padding(bottom = Space.md)
+                        .heightIn(max = 140.dp),
+                ) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(L10n.t("cmp.graph.agentEvents"), style = Type.micro.copy(color = Palette.TextSecondary), modifier = Modifier.weight(1f))
+                            ActionText(L10n.t("common.close"), Palette.TextSecondary) { showAgentPanel = false }
+                        }
+                        controller.events.takeLast(20).forEach { line ->
+                            Text(line, style = Type.micro, maxLines = 2)
+                        }
+                        controller.error?.let { Text(L10n.t("cmp.graph.generateFailed", it), style = Type.micro.copy(color = Palette.AmberText)) }
+                        controller.lastResult?.let { Text(it, style = Type.micro) }
                     }
-                    controller.error?.let { Text(L10n.t("cmp.graph.generateFailed", it), style = Type.micro.copy(color = Palette.AmberText)) }
-                    controller.lastResult?.let { Text(it, style = Type.micro) }
                 }
             }
-            Spacer(Modifier.height(Space.sm))
         }
-        GraphContentArea(Modifier.weight(1f).fillMaxWidth(), vm)
     }
 }
 
@@ -423,7 +450,7 @@ internal fun GraphPageHeader(
         ) {
             // 图标瓦片：圆角方块 + 白色图标，同一产品两个页面的视觉锚（渐变 = 语义色内部深→亮）
             Box(
-                Modifier.size(32.dp).clip(RoundedCornerShape(Radius.control)).background(kind.tileBrush),
+                Modifier.size(32.dp).clip(RoundedCornerShape(Radius.control)).background(kind.tileBrush()),
                 contentAlignment = Alignment.Center,
             ) { IconBox(kind.tileIcon, size = 20.dp, tint = readableOn(Palette.Accent)) }
             Spacer(Modifier.width(Space.md))
@@ -433,18 +460,17 @@ internal fun GraphPageHeader(
                     Text("$repo · ${kind.subtitle()}", style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            // 渲染中的转圈 + 文案：横向展开 / 收起（原来一出现就把右边的按钮挤一下）
-            AnimatedVisibility(
-                visible = rendering,
-                enter = fadeIn(enterTween()) + expandHorizontally(enterTween(), expandFrom = Alignment.Start),
-                exit = fadeOut(exitTween()) + shrinkHorizontally(exitTween(), shrinkTowards = Alignment.Start),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(14.dp), color = Palette.AccentText, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(Space.sm))
-                    Text(L10n.t("graph.rendering"), style = Type.label, color = Palette.TextSecondary)
+            // 状态槽固定宽度：转圈出现/消失不再横向挤动右侧按钮。
+            if (!compact) {
+                Box(Modifier.width(112.dp), contentAlignment = Alignment.CenterStart) {
+                    if (rendering) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(14.dp), color = Palette.AccentText, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(Space.sm))
+                            Text(L10n.t("graph.rendering"), style = Type.label, color = Palette.TextSecondary)
+                        }
+                    }
                 }
-                Spacer(Modifier.width(Space.md))
             }
             status?.let { receipt ->
                 GraphReceiptChip(receipt, onDismissStatus, Modifier.weight(1f, fill = false).padding(horizontal = Space.md))
@@ -487,6 +513,7 @@ private fun GraphReceiptChip(receipt: GraphReceipt, onDismiss: (() -> Unit)?, mo
             color = if (receipt.ok) Palette.TextSecondary else Palette.AmberText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (onDismiss != null) {
             Spacer(Modifier.width(Space.sm))

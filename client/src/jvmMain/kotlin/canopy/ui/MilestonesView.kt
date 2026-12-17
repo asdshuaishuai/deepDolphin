@@ -18,11 +18,6 @@
 
 package canopy.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -33,27 +28,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import canopy.engine.Milestone
 import canopy.ui.Palette
 import canopy.ui.Space
 import canopy.ui.Type
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.PaddingValues
 
 // ══════════════════════════════════════════════════════════════════════
@@ -68,6 +58,16 @@ data class MilestoneGroup(val projectId: String, val projectName: String, val it
 data class MsTally(val open: Int, val done: Int, val dropped: Int, val unknown: Int)
 
 object DashMilestoneScope {
+
+    /** 新建表单的必填项；判定不依赖 Compose / 文案，判据见 ViewPerformanceTest。 */
+    enum class FormIssue { Project, Name }
+
+    /** 项目优先于名称：空项目时先告诉用户把里程碑挂到哪个仓库。 */
+    fun formIssue(project: String, name: String): FormIssue? = when {
+        project.isBlank() -> FormIssue.Project
+        name.isBlank() -> FormIssue.Name
+        else -> null
+    }
 
     /** 按范围收窄。project 为 null = 全部项目（对位 mac items(_:project:)）。
      *  收窄的是**明细**；全局 counts（dashboard 口径）没有项目维度，收窄后不能继续报它。 */
@@ -153,17 +153,163 @@ fun ActionText(
 }
 
 @Composable
-private fun LabeledField(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
-    Column {
-        Text(label, style = Type.micro)
+private fun LabeledField(
+    label: String,
+    value: String,
+    singleLine: Boolean = true,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Text(label, style = Type.micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
         OutlinedTextField(
             colors = fluentTextFieldColors(),
             value = value,
             onValueChange = onChange,
             singleLine = singleLine,
-            modifier = Modifier.width(220.dp),
+            modifier = fieldModifier.fillMaxWidth(),
             textStyle = Type.body,
         )
+    }
+}
+
+/** 新建里程碑的主体；单独拆出是为了在 960×640 下量字段换行与底部按钮是否固定。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MilestoneFormContent(
+    projects: List<canopy.engine.Project>,
+    project: String,
+    name: String,
+    tag: String,
+    date: String,
+    description: String,
+    error: String?,
+    busy: Boolean,
+    onProject: (String) -> Unit,
+    onName: (String) -> Unit,
+    onTag: (String) -> Unit,
+    onDate: (String) -> Unit,
+    onDescription: (String) -> Unit,
+    onCreate: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(L10n.t("ms.new"), style = Type.title, modifier = Modifier.weight(1f))
+            IconButton(FluentIcon.Dismiss, onClick = onDismiss)
+        }
+        // 字段区才是滚动区：标题、校验行与按钮始终留在弹层里，长描述不把创建键顶出屏幕。
+        ScrollColumn(
+            Modifier.weight(1f, fill = false).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                verticalArrangement = Arrangement.spacedBy(Space.sm),
+            ) {
+                Column(Modifier.width(220.dp)) {
+                    Text(L10n.t("ms.form.project"), style = Type.micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FluentDropdown(
+                        options = projects.map { it.name to it.name },
+                        selectedKey = project.ifBlank { null },
+                        placeholder = L10n.t("cmp.form.selectProject"),
+                        onSelect = onProject,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                LabeledField(L10n.t("ms.name"), name, onChange = onName, modifier = Modifier.width(220.dp))
+                LabeledField(L10n.t("cmp.ms.tagOptional"), tag, onChange = onTag, modifier = Modifier.width(220.dp))
+                LabeledField(L10n.t("cmp.ms.dateOptional"), date, onChange = onDate, modifier = Modifier.width(220.dp))
+            }
+            LabeledField(
+                L10n.t("cmp.ms.descOptional"),
+                description,
+                singleLine = false,
+                onChange = onDescription,
+                modifier = Modifier.fillMaxWidth(),
+                fieldModifier = Modifier.heightIn(min = 96.dp),
+            )
+        }
+        // 校验 / 忙碌共用一个固定高度：错误出现时按钮不上跳，忙碌结束也不回弹。
+        Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.CenterStart) {
+            val status = error ?: if (busy) L10n.t("cmp.scan.busy") else null
+            status?.let {
+                TruncatedText(
+                    it,
+                    style = Type.body.copy(color = if (error != null) Palette.RedText else Palette.TextSecondary),
+                    maxLines = 2,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.weight(1f))
+            FluentButton(text = L10n.t("common.cancel"), onClick = onDismiss, enabled = !busy)
+            FluentButton(
+                text = L10n.t("ms.form.create"),
+                onClick = onCreate,
+                emphasis = Emphasis.Primary,
+                enabled = !busy,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MilestoneFormSheet(
+    projects: List<canopy.engine.Project>,
+    present: Boolean,
+    project: String,
+    name: String,
+    tag: String,
+    date: String,
+    description: String,
+    error: String?,
+    busy: Boolean,
+    onProject: (String) -> Unit,
+    onName: (String) -> Unit,
+    onTag: (String) -> Unit,
+    onDate: (String) -> Unit,
+    onDescription: (String) -> Unit,
+    onCreate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SheetPresence(present = present, onDismissRequest = onDismiss) { motion ->
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // 最小窗 960×640：宽封顶 640、高不超过视口九成；更窄的窗口按比例收，字段由 FlowRow 换行。
+            val sheetWidth = minOf(640.dp, maxWidth * 0.92f)
+            val sheetHeight = minOf(560.dp, maxHeight * 0.9f)
+            SheetSurface(
+                Modifier.width(sheetWidth).heightIn(max = sheetHeight),
+                motion,
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                MilestoneFormContent(
+                    projects = projects,
+                    project = project,
+                    name = name,
+                    tag = tag,
+                    date = date,
+                    description = description,
+                    error = error,
+                    busy = busy,
+                    onProject = onProject,
+                    onName = onName,
+                    onTag = onTag,
+                    onDate = onDate,
+                    onDescription = onDescription,
+                    onCreate = onCreate,
+                    onDismiss = onDismiss,
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 
@@ -182,7 +328,7 @@ fun MilestonesPage(model: AppModel) {
     var showForm by remember { mutableStateOf(false) }
     // 删除 / 放弃的确认是窗口级模态（AppModel.askMilestoneConfirm），本页不再各持一份待确认状态
 
-    // 新建表单草稿
+    // 新建表单草稿；收起只关弹层、不清草稿，重新打开接着写。
     var fProject by remember { mutableStateOf("") }
     var fName by remember { mutableStateOf("") }
     var fTag by remember { mutableStateOf("") }
@@ -198,27 +344,26 @@ fun MilestonesPage(model: AppModel) {
     val tally = DashMilestoneScope.tally(shown)
     val knownProjects = remember(all) { DashMilestoneScope.groups(all) } // 下拉用：首现顺序
 
-    ScrollColumn(
+    ScrollLazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = Space.xl, vertical = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.lg),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(L10n.t("ms.page.title"), style = Type.title)
-                Spacer(Modifier.height(Space.xs))
-                Text(L10n.t("cmp.ms.healthLine", ms?.readCount ?: 0, ms?.storeHealth ?: "?"), style = Type.label)
+        item(key = "header") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(L10n.t("ms.page.title"), style = Type.title)
+                    Spacer(Modifier.height(Space.xs))
+                    Text(L10n.t("cmp.ms.healthLine", ms?.readCount ?: 0, ms?.storeHealth ?: "?"), style = Type.label)
+                }
+                FluentButton(
+                    text = L10n.t("ms.new"),
+                    onClick = { showForm = true },
+                    emphasis = Emphasis.Primary,
+                )
             }
-            Button(
-                onClick = { showForm = !showForm },
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
-            ) { Text(if (showForm) L10n.t("cmp.ms.collapseForm") else L10n.t("ms.new")) }
         }
-
-        // ── 筛选条 + 新建表单（同属「输入区」，包成一组，间距纪律见下）──
-        Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            // 筛选条（常驻内容区顶部，对位 mac milestoneFilterBar：仓库下拉 + 搜索 + 筛出计数）
+        item(key = "filter") {
             MilestoneFilterBar(
                 knownProjects = knownProjects,
                 projectFilter = projectFilter,
@@ -228,182 +373,201 @@ fun MilestonesPage(model: AppModel) {
                 scopedCount = scoped.size,
                 shownCount = shown.size,
             )
-            // 新建表单（卡片化 + 收起 + 项目下拉）。展开 / 收起有过渡（高度 + 淡入淡出）；
-            // 【间距纪律】它上方那段间距放在过渡容器的**里面**——外层列是 spacedBy，
-            // 一个高度为 0 的兄弟节点照样占一格间距，放在外面收起时就多出 12dp 空白。
-            AnimatedVisibility(
-                visible = showForm,
-                enter = expandVertically(enterTween()) + fadeIn(enterTween()),
-                exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
-            ) {
-                Column {
-                    Spacer(Modifier.height(Space.lg))
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Text(L10n.t("ms.new"), style = Type.section)
-                        Spacer(Modifier.height(Space.md))
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            Column {
-                                Text(L10n.t("ms.form.project"), style = Type.micro)
-                                FluentDropdown(
-                                    options = projects.map { it.name to it.name },
-                                    selectedKey = fProject.ifBlank { null },
-                                    placeholder = L10n.t("cmp.form.selectProject"),
-                                    onSelect = { fProject = it },
-                                    modifier = Modifier.width(180.dp),
-                                )
-                            }
-                            LabeledField(L10n.t("ms.name"), fName) { fName = it }
-                            LabeledField(L10n.t("cmp.ms.tagOptional"), fTag) { fTag = it }
-                            LabeledField(L10n.t("cmp.ms.dateOptional"), fDate) { fDate = it }
-                        }
-                        Spacer(Modifier.height(Space.sm))
-                        LabeledField(L10n.t("cmp.ms.descOptional"), fDesc, singleLine = false) { fDesc = it }
-                        formError?.let {
-                            Spacer(Modifier.height(Space.xs))
-                            Text(it, style = Type.body.copy(color = Palette.RedText))
-                        }
-                        Spacer(Modifier.height(Space.md))
-                        Button(
-                            onClick = {
-                                when {
-                                    fProject.isBlank() -> formError = L10n.t("cmp.ms.errProject")
-                                    fName.isBlank() -> formError = L10n.t("cmp.ms.errName")
-                                    else -> {
-                                        formError = null
-                                        model.milestoneAdd(fProject, fName, fTag.ifBlank { null }, fDate.ifBlank { null }, fDesc.ifBlank { null })
-                                        fName = ""; fTag = ""; fDate = ""; fDesc = ""
-                                        showForm = false
-                                    }
-                                }
-                            },
-                            enabled = !busyAction,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
-                        ) { Text(L10n.t("ms.form.create")) }
-                    }
-                }
-            }
         }
 
         // ⚠️ 判定顺序是刻意的（对位 mac MilestonesView.swift:62-75）：
-        //   **先看读没读出来，再看空不空**——「读取失败」与「真的还没有」
-        //   是两句话，混成一句用户会以为自己还没建。
+        //   **先看读没读出来，再看空不空**——「读取失败」与「真的还没有」是两句话。
         when (val st = msState) {
-            is LoadState.Failed -> GlassCard(Modifier.fillMaxWidth()) {
-                Text(L10n.t("ms.page.unreadable"), style = Type.section.copy(color = Palette.AmberText))
-                Spacer(Modifier.height(Space.xs))
-                Text(st.reason, style = Type.body.copy(color = Palette.TextSecondary))
-                Text(L10n.t("cmp.ms.loadFailed"), style = Type.micro)
+            is LoadState.Failed -> item(key = "failed") {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Text(L10n.t("ms.page.unreadable"), style = Type.section.copy(color = Palette.AmberText))
+                    Spacer(Modifier.height(Space.xs))
+                    Text(st.reason, style = Type.body.copy(color = Palette.TextSecondary))
+                    Text(L10n.t("cmp.ms.loadFailed"), style = Type.micro)
+                }
             }
             LoadState.Loading -> if (all.isEmpty()) {
-                // 首读加载态：形状占位（组头一条线 + 3 张行卡骨架，微光扫过），替换一行「读取中」文字——
-                // 列表首次加载不转圈；行卡骨架与加载完成后的里程碑行节奏对得上
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    SkeletonLine(width = 180.dp, height = 16.dp)
-                    repeat(3) { SkeletonCard(Modifier.fillMaxWidth(), height = 72.dp) }
+                item(key = "loading") {
+                    // 首读加载态：形状占位与加载完成后的里程碑行节奏对得上。
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        SkeletonLine(width = 180.dp, height = 16.dp)
+                        repeat(3) { SkeletonCard(Modifier.fillMaxWidth(), height = 72.dp) }
+                    }
                 }
             }
             else -> {
                 val empty = SearchFilter.emptyReason(allCount = scoped.size, shownCount = shown.size, query = query)
                 if (empty != null) {
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Text(SearchFilter.emptyText(empty, noun = L10n.t("ms.page.title")), style = Type.section)
-                        Spacer(Modifier.height(Space.xs))
-                        // 空态副说明：收窄到单仓库后「没有」有两种完全不同的原因
-                        //（对位 mac emptySubtitle：这个仓库真的没有 vs 有但全被搜索滤掉了）。
-                        val filterName = knownProjects.firstOrNull { it.projectId == projectFilter }?.projectName
-                        Text(
-                            when {
-                                empty is SearchEmpty.NoData && projectFilter != null && filterName != null ->
-                                    L10n.t("cmp.ms.emptyProjectHint", filterName)
-                                empty is SearchEmpty.NoData -> L10n.t("ms.empty.hint")
-                                else -> L10n.t("ms.empty.search")
-                            },
-                            style = Type.body.copy(color = Palette.TextSecondary),
-                        )
-                        Spacer(Modifier.height(Space.sm))
-                        // 空态要教下一步：一键清搜索 + 切回全部仓库（标签复用「全部」），
-                        // 别让用户回头找顶上的筛选条自己一项项还原
-                        ActionText(L10n.t("cmp.ms.allShort"), Palette.Accent) {
-                            query = ""
-                            projectFilter = null
+                    item(key = "empty") {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Text(SearchFilter.emptyText(empty, noun = L10n.t("ms.page.title")), style = Type.section)
+                            Spacer(Modifier.height(Space.xs))
+                            val filterName = knownProjects.firstOrNull { it.projectId == projectFilter }?.projectName
+                            Text(
+                                when {
+                                    empty is SearchEmpty.NoData && projectFilter != null && filterName != null ->
+                                        L10n.t("cmp.ms.emptyProjectHint", filterName)
+                                    empty is SearchEmpty.NoData -> L10n.t("ms.empty.hint")
+                                    else -> L10n.t("ms.empty.search")
+                                },
+                                style = Type.body.copy(color = Palette.TextSecondary),
+                            )
+                            Spacer(Modifier.height(Space.sm))
+                            ActionText(L10n.t("cmp.ms.allShort"), Palette.Accent) {
+                                query = ""
+                                projectFilter = null
+                            }
                         }
                     }
                 } else {
-                    // ── 按项目分组的列表（对位 mac：里程碑绑在项目上，摊平就分不清谁是谁）──
-                    groups.forEach { g ->
-                        Column(Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // 单仓库范围时分组标题就是那个仓库本身；全局时带计数。
-                                Text(
-                                    if (projectFilter == null) g.projectName else "${g.projectName}（${g.items.size}）",
-                                    style = Type.section,
+                    milestoneGroupItems(
+                        groups = groups,
+                        projectFilter = projectFilter,
+                        scopedCount = scoped.size,
+                        shownCount = shown.size,
+                        busy = busyAction,
+                        onOnlyProject = { projectFilter = it },
+                        onDone = { m -> model.milestoneAction(m.projectId, m.name, "done") },
+                        onReopen = { m -> model.milestoneAction(m.projectId, m.name, "reopen") },
+                        onDrop = { m -> model.askMilestoneConfirm(drop = true, project = m.projectId, name = m.name) },
+                        onRemove = { m -> model.askMilestoneConfirm(drop = false, project = m.projectId, name = m.name) },
+                        onOpenProject = { m -> model.goRoute(AppModel.Route.PROJECT, m.projectName) },
+                    )
+                    item(key = "tally") {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                                TruncatedText(
+                                    if (projectFilter == null) L10n.t("ms.scope.all") else
+                                        L10n.t("ms.scope.project", knownProjects.firstOrNull { it.projectId == projectFilter }?.projectName ?: projectFilter),
+                                    modifier = Modifier.weight(1f),
+                                    style = Type.label,
                                 )
-                                Spacer(Modifier.width(Space.sm))
-                                SearchFilter.resultSummary(
-                                    allCount = scoped.size, shownCount = shown.size, noun = L10n.t("ms.page.title"),
-                                )?.let { Text(it, style = Type.micro) }
-                                Spacer(Modifier.weight(1f))
-                                // 「只看这个项目」切换：点击即把 projectFilter 收窄到该组
-                                //（对位 mac projectFilter 状态的本页快捷入口；已收窄到本组时收起）。
-                                if (projectFilter != g.projectId) {
-                                    ActionText(L10n.t("cmp.ms.onlyThisProject"), Palette.Accent) { projectFilter = g.projectId }
+                                Text("${tally.open}", style = Type.body.copy(color = Palette.AccentText))
+                                Text(L10n.t("ms.filter.open"), style = Type.label)
+                                Text("${tally.done}", style = Type.body.copy(color = Palette.GreenText))
+                                Text(L10n.t("ms.filter.done"), style = Type.label)
+                                Text("${tally.dropped}", style = Type.body.copy(color = Palette.TextSecondary))
+                                Text(L10n.t("ms.filter.dropped"), style = Type.label)
+                                if (tally.unknown > 0) {
+                                    Text("${tally.unknown}", style = Type.body.copy(color = Palette.AmberText))
+                                    Text(L10n.t("ms.filter.unreadable"), style = Type.label)
                                 }
                             }
-                            Spacer(Modifier.height(Space.sm))
-                            g.items.forEach { m ->
-                                MilestoneRow(
-                                    m = m,
-                                    busy = busyAction,
-                                    onDone = { model.milestoneAction(m.projectId, m.name, "done") },
-                                    onReopen = { model.milestoneAction(m.projectId, m.name, "reopen") },
-                                    onDrop = { model.askMilestoneConfirm(drop = true, project = m.projectId, name = m.name) },
-                                    onRemove = { model.askMilestoneConfirm(drop = false, project = m.projectId, name = m.name) },
-                                    onOpenProject = { model.goRoute(AppModel.Route.PROJECT, m.projectName) },
+                            if (!DashMilestoneScope.isComplete(all, ms?.readCount)) {
+                                Spacer(Modifier.height(Space.xs))
+                                Text(
+                                    L10n.t("cmp.ms.detailPartial", all.size, ms?.readCount ?: "?"),
+                                    style = Type.micro.copy(color = Palette.AmberText),
                                 )
                             }
-                        }
-                    }
-
-                    // ── 范围统计：按明细、按当前范围算（对位 mac：不读全局 counts——
-                    //    收窄到单仓库后继续报全局数字，等于把全局完成率说成这个仓库的）──
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                            Text(
-                                if (projectFilter == null) L10n.t("ms.scope.all") else
-                                    L10n.t("ms.scope.project", knownProjects.firstOrNull { it.projectId == projectFilter }?.projectName ?: projectFilter),
-                                style = Type.label,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Text("${tally.open}", style = Type.body.copy(color = Palette.AccentText))
-                            Text(L10n.t("ms.filter.open"), style = Type.label)
-                            Text("${tally.done}", style = Type.body.copy(color = Palette.GreenText))
-                            Text(L10n.t("ms.filter.done"), style = Type.label)
-                            Text("${tally.dropped}", style = Type.body.copy(color = Palette.TextSecondary))
-                            Text(L10n.t("ms.filter.dropped"), style = Type.label)
-                            if (tally.unknown > 0) {
-                                Text("${tally.unknown}", style = Type.body.copy(color = Palette.AmberText))
-                                Text(L10n.t("ms.filter.unreadable"), style = Type.label)
-                            }
-                        }
-                        if (!DashMilestoneScope.isComplete(all, ms?.readCount)) {
-                            Spacer(Modifier.height(Space.xs))
-                            // 明细被窗口截过 ⇒ 上面的数只是**下界**，必须说出来。
-                            Text(
-                                L10n.t("cmp.ms.detailPartial", all.size, ms?.readCount ?: "?"),
-                                style = Type.micro.copy(color = Palette.AmberText),
-                            )
                         }
                     }
                 }
 
-                // 孤儿披露
                 ms?.orphaned.orEmpty().takeIf { it.isNotEmpty() }?.let { orphans ->
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Text(L10n.t("cmp.ms.orphans", orphans.size), style = Type.micro.copy(color = Palette.AmberText))
+                    item(key = "orphans") {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Text(L10n.t("cmp.ms.orphans", orphans.size), style = Type.micro.copy(color = Palette.AmberText))
+                        }
                     }
                 }
             }
+        }
+    }
+
+    MilestoneFormSheet(
+        projects = projects,
+        present = showForm,
+        project = fProject,
+        name = fName,
+        tag = fTag,
+        date = fDate,
+        description = fDesc,
+        error = formError,
+        busy = busyAction,
+        onProject = { fProject = it },
+        onName = { fName = it },
+        onTag = { fTag = it },
+        onDate = { fDate = it },
+        onDescription = { fDesc = it },
+        onCreate = {
+            val issue = DashMilestoneScope.formIssue(fProject, fName)
+            formError = when (issue) {
+                DashMilestoneScope.FormIssue.Project -> L10n.t("cmp.ms.errProject")
+                DashMilestoneScope.FormIssue.Name -> L10n.t("cmp.ms.errName")
+                null -> null
+            }
+            if (issue == null) {
+                model.milestoneAdd(fProject, fName, fTag.ifBlank { null }, fDate.ifBlank { null }, fDesc.ifBlank { null })
+                fName = ""; fTag = ""; fDate = ""; fDesc = ""
+                showForm = false
+            }
+        },
+        onDismiss = { showForm = false },
+    )
+}
+
+/** 分组头与每条里程碑都是顶层 lazy item；键用项目 / 里程碑身份，不用会随筛选漂移的下标。 */
+internal fun LazyListScope.milestoneGroupItems(
+    groups: List<MilestoneGroup>,
+    projectFilter: String?,
+    scopedCount: Int,
+    shownCount: Int,
+    busy: Boolean,
+    onOnlyProject: (String) -> Unit,
+    onDone: (Milestone) -> Unit,
+    onReopen: (Milestone) -> Unit,
+    onDrop: (Milestone) -> Unit,
+    onRemove: (Milestone) -> Unit,
+    onOpenProject: (Milestone) -> Unit,
+) {
+    groups.forEach { group ->
+        item(key = "milestone-group:${group.projectId}") {
+            MilestoneGroupHeader(
+                group = group,
+                projectFilter = projectFilter,
+                scopedCount = scopedCount,
+                shownCount = shownCount,
+                onOnlyProject = onOnlyProject,
+            )
+        }
+        items(group.items, key = { "milestone:${it.id}" }) { milestone ->
+            MilestoneRow(
+                m = milestone,
+                busy = busy,
+                onDone = { onDone(milestone) },
+                onReopen = { onReopen(milestone) },
+                onDrop = { onDrop(milestone) },
+                onRemove = { onRemove(milestone) },
+                onOpenProject = { onOpenProject(milestone) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MilestoneGroupHeader(
+    group: MilestoneGroup,
+    projectFilter: String?,
+    scopedCount: Int,
+    shownCount: Int,
+    onOnlyProject: (String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TruncatedText(
+            if (projectFilter == null) group.projectName else "${group.projectName}（${group.items.size}）",
+            modifier = Modifier.weight(1f),
+            style = Type.section,
+        )
+        Spacer(Modifier.width(Space.sm))
+        SearchFilter.resultSummary(
+            allCount = scopedCount, shownCount = shownCount, noun = L10n.t("ms.page.title"),
+        )?.let {
+            Text(it, style = Type.micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (projectFilter != group.projectId) {
+            Spacer(Modifier.width(Space.sm))
+            ActionText(L10n.t("cmp.ms.onlyThisProject"), Palette.Accent) { onOnlyProject(group.projectId) }
         }
     }
 }
@@ -496,7 +660,11 @@ internal fun MilestoneRow(
                 ) { IconBox(stateIcon, size = 12.dp, tint = iconTint) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        Text(m.projectName, style = Type.label)
+                        TruncatedText(
+                            m.projectName.ifBlank { m.projectId },
+                            modifier = Modifier.widthIn(max = 140.dp),
+                            style = Type.label,
+                        )
                         // 长名：weight 吃掉剩余宽度 + ellipsis（真截到才出 tooltip 全文）——
                         // 不加截断会把右侧状态/动作列挤出卡片
                         Box(Modifier.weight(1f)) {
@@ -509,15 +677,31 @@ internal fun MilestoneRow(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         // 绑了 tag 但还没打到：把 tag 名亮出来（达成靠 tag 出现，用户得知道等哪个）
-                        if (m.tagName.isNotBlank() && !m.tagReached) Text("tag ${m.tagName}", style = Type.micro)
+                        if (m.tagName.isNotBlank() && !m.tagReached) {
+                            TruncatedText(
+                                "tag ${m.tagName}",
+                                modifier = Modifier.widthIn(max = 180.dp),
+                                style = Type.micro,
+                            )
+                        }
                         if (m.commitsSinceReadable) {
                             if (m.commitsSince > 0) Text(milestoneCommitsText(m), style = Type.micro)
                         } else {
-                            Text(milestoneUnverifiedNote(m), style = Type.micro, color = Palette.AmberText, maxLines = 2)
+                            TruncatedText(
+                                milestoneUnverifiedNote(m),
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = Type.micro,
+                                color = Palette.AmberText,
+                                maxLines = 2,
+                            )
                         }
                     }
                 }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Column(
+                    Modifier.widthIn(max = 170.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
                     val statusTint = when {
                         m.status == "done" -> Palette.GreenText
                         m.status == "dropped" -> Palette.TextSecondary
@@ -525,14 +709,18 @@ internal fun MilestoneRow(
                         m.overdue -> Palette.RedText
                         else -> Palette.TextPrimary
                     }
-                    Text(milestoneStatusLabel(m), style = Type.body.copy(fontWeight = FontWeight.Medium), color = statusTint)
+                    TruncatedText(
+                        milestoneStatusLabel(m),
+                        style = Type.body.copy(fontWeight = FontWeight.Medium),
+                        color = statusTint,
+                    )
                     val due = milestoneDueText(m)
                     when {
-                        due.isNotBlank() -> Text(
+                        due.isNotBlank() -> TruncatedText(
                             L10n.t("ms.row.due", m.targetDate, due), style = Type.micro,
                             color = if (m.overdue) Palette.RedText else Palette.TextSecondary,
                         )
-                        m.targetDate.isNotBlank() -> Text(L10n.t("ms.row.dueOnly", m.targetDate), style = Type.micro)
+                        m.targetDate.isNotBlank() -> TruncatedText(L10n.t("ms.row.dueOnly", m.targetDate), style = Type.micro)
                     }
                 }
                 // 行内动作（mac 同款三个）：达成（进行中才有）/ 重新打开（非进行中且可核验）/ 删除；放弃在右键菜单

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -41,6 +42,9 @@ sealed interface HtmlSource {
     data class LocalFile(val path: String) : HtmlSource
     data class Content(val html: String) : HtmlSource
 }
+
+/** 一次装载请求的完整身份；source/token/垫片任一变化都会让旧完成事件失效。 */
+private data class WebLoadKey(val source: HtmlSource, val token: Any?, val headScript: String?)
 
 /**
  * 嵌入器外观 → 引擎产物的 prefers-color-scheme。
@@ -327,53 +331,77 @@ private fun WebViewBody(
 
     // 装载调度（对位 mac GraphWebView.updateNSView 的 Coordinator 去重）：
     // 源变更 → navigator 装载；同源仅 token 变 → reload()（垫了脚本的页面要重读、重落副本）
-    val lastLoad = remember(transparent) { mutableStateOf<Pair<HtmlSource, Any?>?>(null) }
-    LaunchedEffect(laidOut, source, reloadToken) {
+    val currentOnEvent by rememberUpdatedState(onEvent)
+    val currentKey = remember(source, reloadToken, headScript) {
+        source?.let { WebLoadKey(it, reloadToken, headScript) }
+    }
+    val lastLoad = remember(transparent) { mutableStateOf<WebLoadKey?>(null) }
+    var activeLoad by remember(transparent) { mutableStateOf<WebLoadKey?>(null) }
+    var completedLoad by remember(transparent) { mutableStateOf<WebLoadKey?>(null) }
+    var seenLoading by remember(transparent) { mutableStateOf(false) }
+    var stateAtLoad by remember(transparent) { mutableStateOf<LoadingState?>(null) }
+    LaunchedEffect(laidOut, currentKey) {
         if (!laidOut) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
-        val last = lastLoad.value
-        when {
-            source == null -> {}
-            // 同源仅 token 变 → reload()。垫了脚本的页面除外：它装的是读进来的快照，reload 只会把
-            // 旧快照再放一遍，必须重读文件
-            last != null && last.first == source && last.second != reloadToken && headScript == null -> navigator.reload()
-            last == null || last.first != source || last.second != reloadToken -> navigator.load(source, headScript)
-            else -> {} // 同源同 token：SwiftUI 式重复调用不重复装载
+        val key = currentKey
+        if (key == null) {
+            activeLoad = null; completedLoad = null; seenLoading = false; stateAtLoad = null; lastLoad.value = null
+            return@LaunchedEffect
         }
-        if (source != null) lastLoad.value = source to reloadToken
+        val last = lastLoad.value
+        if (last == key) return@LaunchedEffect
+        // 先失效旧完成事件，再发起新请求；库可能在我们读取 loadingState 前就复用旧 Finished。
+        stateAtLoad = webViewState.loadingState
+        activeLoad = key
+        completedLoad = null
+        seenLoading = false
+        when {
+            last == null -> navigator.load(key.source, key.headScript)
+            last.source != key.source -> navigator.load(key.source, key.headScript)
+            last.token != key.token && key.headScript == null && last.headScript == null -> navigator.reload()
+            else -> navigator.load(key.source, key.headScript)
+        }
+        lastLoad.value = key
     }
 
     // 加载完成 → 事件（主帧错误如实报 Failed；否则 Loaded 带 JS 句柄）
-    LaunchedEffect(webViewState, source, reloadToken) {
+    LaunchedEffect(webViewState, currentKey) {
         snapshotFlow { webViewState.loadingState }.collect { ls ->
-            if (ls is LoadingState.Finished) {
-                val mainErr = webViewState.errorsForCurrentRequest.firstOrNull { it.isFromMainFrame }
-                if (mainErr != null) {
-                    onEvent?.invoke(HtmlWebEvent.Failed(L10n.t("cmp.webview.loadFailed", mainErr.description, mainErr.code)))
-                } else {
-                    onEvent?.invoke(
-                        HtmlWebEvent.Loaded { script, onResult -> navigator.evaluateJavaScript(script, onResult) },
-                    )
-                    // 缩放核对：装载完成后读页面的 devicePixelRatio，与外壳的 density 对账（顺带记一行 stdout 便于排查）
-                    navigator.evaluateJavaScript("window.devicePixelRatio") { raw ->
-                        val pageScale = raw?.trim()?.trim('"')?.toFloatOrNull()
-                        println("WEBVIEW_SCALE density=${density.density} fontScale=${density.fontScale} pageDpr=$raw")
-                        if (pageScale != null && pageScale > 0f) {
-                            onEvent?.invoke(HtmlWebEvent.Scale(density.density, pageScale))
+            if (currentKey == null || activeLoad != currentKey) return@collect
+            when (ls) {
+                is LoadingState.Loading -> if (ls != stateAtLoad) seenLoading = true
+                is LoadingState.Finished -> if (seenLoading) {
+                    seenLoading = false
+                    completedLoad = currentKey
+                    val mainErr = webViewState.errorsForCurrentRequest.firstOrNull { it.isFromMainFrame }
+                    if (mainErr != null) {
+                        currentOnEvent?.invoke(HtmlWebEvent.Failed(L10n.t("cmp.webview.loadFailed", mainErr.description, mainErr.code)))
+                    } else {
+                        currentOnEvent?.invoke(
+                            HtmlWebEvent.Loaded { script, onResult -> navigator.evaluateJavaScript(script, onResult) },
+                        )
+                        // 缩放核对：装载完成后读页面的 devicePixelRatio，与外壳的 density 对账（顺带记一行 stdout 便于排查）
+                        navigator.evaluateJavaScript("window.devicePixelRatio") { raw ->
+                            val pageScale = raw?.trim()?.trim('"')?.toFloatOrNull()
+                            println("WEBVIEW_SCALE density=${density.density} fontScale=${density.fontScale} pageDpr=$raw")
+                            if (pageScale != null && pageScale > 0f) {
+                                currentOnEvent?.invoke(HtmlWebEvent.Scale(density.density, pageScale))
+                            }
                         }
                     }
                 }
+                else -> Unit
             }
         }
     }
 
-    // 看门狗：15s 没等到加载完成回调 → 如实回退（含 browser 静默缺席的情形）
-    LaunchedEffect(source, reloadToken) {
-        if (source == null) return@LaunchedEffect
+    // 看门狗：15s 没等到当前请求完成 → 如实回退（含 browser 静默缺席或未观察到 Loading 的情形）
+    LaunchedEffect(currentKey) {
+        val key = currentKey ?: return@LaunchedEffect
         delay(15_000)
-        if (webViewState.loadingState !is LoadingState.Finished) {
-            onEvent?.invoke(HtmlWebEvent.Failed(L10n.t("cmp.webview.webviewTimeout")))
+        if (activeLoad == key && completedLoad != key) {
+            currentOnEvent?.invoke(HtmlWebEvent.Failed(L10n.t("cmp.webview.webviewTimeout")))
         }
     }
 
