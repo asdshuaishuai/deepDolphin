@@ -10,7 +10,7 @@
 //   · 动画值只在绘制期读：悬停 / 按下渐变播完，拿动画值的那个作用域与按钮里的内容都一次没重组；
 //   · 按下色接线：描边次按钮按下 = 皮肤令牌 CardPressed，实心主按钮与选中的实心胶囊按下 = pressedOf
 //     算出的保底色（后者是扫描单模式页签的静态底色盖住动画层缺陷修掉后的像素判据）。
-// 另有页签下划线「滑过去」（切换后约 30ms 时下划线在两个页签之间）与进入过渡的首帧透明。
+// 另有页签下划线「切换即落位」与骨架静态占位的像素判据。
 //
 // 【测试环境的三条实测事实，写判据要照着来】
 //   ① 测试时钟：mainClock.advanceTimeBy 逐帧推进**已经在跑**的动画；但「状态变更 → 依赖它的 effect 协程
@@ -175,7 +175,7 @@ class InteractionUiTest {
         val present = mutableStateOf(false)
         setContent {
             Box(Modifier.size(200.dp).background(Color.Black).testTag("stage")) {
-                PresentRetainer(present.value, enterMillis = Motion.slow) { _, motion ->
+                PresentRetainer(present.value, enterMillis = Motion.standard) { _, motion ->
                     Box(
                         Modifier.size(100.dp).align(Alignment.Center).testTag("sheet")
                             .graphicsLayer { alpha = motion.value }
@@ -198,9 +198,9 @@ class InteractionUiTest {
         assertEquals(Color.Black, center(), "进入的第一帧：整层透明")
         settle()
         val start = center()
-        mainClock.advanceTimeBy(Motion.slow / 2L)
+        mainClock.advanceTimeBy(Motion.standard / 2L)
         val mid = center()
-        mainClock.advanceTimeBy(Motion.slow.toLong())
+        mainClock.advanceTimeBy(Motion.standard.toLong())
         val end = center()
         assertTrue(start.luminance() < mid.luminance(), "淡入：半程已经亮起来（$start → $mid）")
         assertTrue(mid.luminance() < end.luminance(), "淡入：半程还没到头（$mid → $end）")
@@ -211,7 +211,7 @@ class InteractionUiTest {
         waitForIdle()
         sheet().assertExists()                        // 业务上已经关了，内容还在
         settle()
-        val exit = exitDurationOf(Motion.slow)
+        val exit = Motion.quick
         mainClock.advanceTimeBy(exit - 32L)
         sheet().assertExists()
         assertTrue(center().luminance() < end.luminance(), "退场：还在变暗")
@@ -225,7 +225,7 @@ class InteractionUiTest {
         mainClock.autoAdvance = false
         val present = mutableStateOf(false)
         setContent {
-            PresentRetainer(present.value, enterMillis = Motion.slow) { _, _ -> Box(Modifier.size(50.dp).testTag("sheet")) }
+            PresentRetainer(present.value, enterMillis = Motion.standard) { _, _ -> Box(Modifier.size(50.dp).testTag("sheet")) }
         }
         fun sheet() = onNodeWithTag("sheet", useUnmergedTree = true)
         waitForIdle()
@@ -233,7 +233,7 @@ class InteractionUiTest {
 
         runOnIdle { present.value = true }
         settle()
-        mainClock.advanceTimeBy(Motion.slow.toLong())
+        mainClock.advanceTimeBy(Motion.standard.toLong())
         sheet().assertExists()
 
         runOnIdle { present.value = false }
@@ -243,13 +243,13 @@ class InteractionUiTest {
 
         runOnIdle { present.value = true }            // 中途反悔：接着淡回来
         settle()
-        mainClock.advanceTimeBy(Motion.slow.toLong())
+        mainClock.advanceTimeBy(Motion.standard.toLong())
         sheet().assertExists()
 
         // 之后关掉仍能正常退场（中途反悔没有把「在场」卡死）
         runOnIdle { present.value = false }
         settle()
-        mainClock.advanceTimeBy(Motion.slow.toLong())
+        mainClock.advanceTimeBy(Motion.standard.toLong())
         sheet().assertDoesNotExist()
     }
 
@@ -299,12 +299,12 @@ class InteractionUiTest {
         val idle = fill()
         onNodeWithTag("btn").performMouseInput { enter(center) }
         settle()
-        mainClock.advanceTimeBy(300)
+        mainClock.advanceTimeBy(Motion.quick.toLong())
         settle()
         val hovered = fill()
         onNodeWithTag("btn").performMouseInput { press(MouseButton.Primary) }
         settle()
-        mainClock.advanceTimeBy(300)
+        mainClock.advanceTimeBy(Motion.quick.toLong())
         settle()
         val pressed = fill()
         assertEquals(Palette.Accent, idle, "静置 = Accent")
@@ -367,7 +367,7 @@ class InteractionUiTest {
         mainClock.advanceTimeBy(48)
         settle()
         val midway = fill()
-        mainClock.advanceTimeBy(300)
+        mainClock.advanceTimeBy(Motion.quick.toLong())
         settle()
         assertEquals(Color.Red, fill(), "渐变播完：落到悬停色")
         assertFalse(midway == Color.Blue || midway == Color.Red, "中途采到的是过渡帧（动画确实逐帧在走）：$midway")
@@ -458,7 +458,30 @@ class InteractionUiTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun pivotUnderlineSlidesInsteadOfJumping() = runComposeUiTest {
+    fun skeletonPixelsStayStillAcrossFrames() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            Box(Modifier.size(120.dp, 40.dp).background(Color.Black)) {
+                SkeletonLine(Modifier.size(100.dp, 12.dp).testTag("skeleton"))
+            }
+        }
+        settle()
+        val before = onNodeWithTag("skeleton").captureToImage().toPixelMap()
+        mainClock.advanceTimeBy(400L)
+        settle()
+        val after = onNodeWithTag("skeleton").captureToImage().toPixelMap()
+        assertEquals(before.width, after.width)
+        assertEquals(before.height, after.height)
+        for (y in 0 until before.height) {
+            for (x in 0 until before.width) {
+                assertEquals(before[x, y], after[x, y], "骨架跨帧不得移动或扫光：($x,$y)")
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun pivotUnderlineJumpsStraightToSelection() = runComposeUiTest {
         // 空标签：页签宽 = 左右内边距 32px，不需要字体也能量
         mainClock.autoAdvance = false
         var selected by mutableStateOf(0)
@@ -471,15 +494,13 @@ class InteractionUiTest {
         settle()
         assertEquals(0..31, underline(), "初始：下划线在第一个页签下，直接落位")
 
-        // 切到第三个页签。这里用状态切而不是点击：点击会让页签取焦，键盘焦点环的左右边各 2px 也是 accent，
-        // 会和下划线连成一段（实测 63..96），量不干净；点击的接线是 clickable 的常规行为，不在这条里
+        // 切到第三个页签。macOS 原生 TabView 没有自定义指示条滑动，选中即到位。
         runOnIdle { selected = 2 }
         settle()
+        assertEquals(64..95, underline(), "切换后下划线立即在第三个页签下")
         mainClock.advanceTimeBy(32L)
-        val mid = underline()
-        assertTrue(mid.first > 0 && mid.last < 95, "切换约 30ms 后下划线在两个页签之间（在滑）：$mid")
-        mainClock.advanceTimeBy(Motion.normal.toLong())
-        assertEquals(64..95, underline(), "滑到第三个页签下")
+        settle()
+        assertEquals(64..95, underline(), "后续帧不得继续滑动")
     }
 
 }

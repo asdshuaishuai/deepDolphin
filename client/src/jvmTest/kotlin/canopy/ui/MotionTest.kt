@@ -2,8 +2,8 @@
 //
 // 【为什么要有它】Interactions.kt 把时长、曲线、按下色收成一处，界面只说「静置 / 悬停 / 按下各是什么色」。
 // 收口之后「按住那一瞬字还读不读得清」就不再是十几个调用点各自的运气，而是 pressedOf 一个函数的责任——
-// 这里逐套皮肤把它钉住。退出时长、曲线方向、页签下划线的目标区间、骨架高光带的位置、时间串解析缓存、
-// 确认框的「只有点了确认才执行」、图谱页切换不参与过渡、颜色动画按预乘插值（不经过半透明黑）、
+// 这里逐套皮肤把它钉住。macOS 两档令牌、曲线方向、页签下划线的目标区间、骨架静态、时间串解析缓存、
+// 确认框的「只有点了确认才执行」、页面舞台不做过渡、颜色动画按预乘插值（不经过半透明黑）、
 // 侧栏层的悬停 / 按下色、动画层上不许再叠静态底色（同链的 .background 会把层反馈整个盖住）也各有一条。
 // 界面级的判据（像素量）在 InteractionUiTest。
 
@@ -43,10 +43,11 @@ class MotionTest {
     }
 
     @Test
-    fun tokensAreOrderedAndCurvesLandOnTheirEndpoints() {
-        assertTrue(Motion.fast in 1 until Motion.normal, "按下档必须短于常规档：${Motion.fast} vs ${Motion.normal}")
-        assertTrue(Motion.normal < Motion.slow, "常规档必须短于浮层档")
-        for (easing in listOf(Motion.decelerate, Motion.accelerate)) {
+    fun tokensMatchMacOsAndCurvesLandOnTheirEndpoints() {
+        assertEquals(120, Motion.quick, "macOS DSMotion.quick = easeOut 0.12s")
+        assertEquals(200, Motion.standard, "macOS DSMotion.standard = easeInOut 0.20s")
+        assertTrue(Motion.quick < Motion.standard, "即时反馈必须短于连续/模态动画")
+        for (easing in listOf(Motion.easeOut, Motion.easeInOut)) {
             assertEquals(0f, easing.transform(0f), 0.001f)
             assertEquals(1f, easing.transform(1f), 0.001f)
             var last = -1f
@@ -56,58 +57,44 @@ class MotionTest {
                 last = v
             }
         }
-        // 方向：减速曲线前 1/4 时间走过一大半（出现的事一上来就在眼前），加速曲线前 1/4 只走一小截
-        assertTrue(Motion.decelerate.transform(0.25f) > 0.5f, "进入曲线应当先快后慢")
-        assertTrue(Motion.accelerate.transform(0.25f) < 0.5f, "加速曲线应前慢后快（保留给持续/系统动画）")
+        assertTrue(Motion.easeOut.transform(0.25f) > Motion.easeInOut.transform(0.25f), "easeOut 在前段应比 easeInOut 响应更快")
+        assertTrue(Motion.easeOut.transform(0.5f) > 0.5f, "easeOut 半程应已走过一半")
+        assertTrue(Motion.easeInOut.transform(0.25f) < 0.5f, "easeInOut 前段应缓慢加速")
+        assertTrue(Motion.easeInOut.transform(0.75f) > 0.5f, "easeInOut 后段应缓慢减速")
     }
 
     @Test
-    fun exitTakesHalfOfEnterButNeverLessThanThePressTick() {
-        assertEquals(150, exitDurationOf(Motion.slow), "浮层：进 300 退 150")
-        assertEquals(Motion.fast, exitDurationOf(Motion.normal), "页面：进 150 退 75")
-        assertEquals(Motion.fast, exitDurationOf(10), "再短的进入也不把退出压到按下档以下")
-    }
-
-    @Test
-    fun specsCarryTheTokens() {
-        val enter = enterTween<Float>(Motion.slow)
-        assertEquals(Motion.slow, enter.durationMillis)
-        assertSame(Motion.decelerate, enter.easing)
-        val exit = exitTween<Float>(Motion.slow)
-        assertEquals(150, exit.durationMillis)
-        assertSame(Motion.decelerate, exit.easing)
-        assertEquals(Motion.normal, enterTween<Float>().durationMillis, "缺省是常规档")
+    fun specsCarryTheMacOsTokens() {
+        val standard = standardTween<Float>()
+        assertEquals(Motion.standard, standard.durationMillis)
+        assertSame(Motion.easeInOut, standard.easing)
+        val quick = quickTween<Float>()
+        assertEquals(Motion.quick, quick.durationMillis)
+        assertSame(Motion.easeOut, quick.easing)
     }
 
     @Test
     fun reducedMotionCollapsesDurationButKeepsFeedback() {
         val oldReduced = Motion.reducedMotion
-        val oldAnimate = Motion.animate
         try {
             Motion.reducedMotion = true
-            assertEquals(0, Motion.duration(Motion.normal))
-            assertEquals(0, enterTween<Float>(Motion.slow).durationMillis)
-            assertEquals(0, exitTween<Float>(Motion.slow).durationMillis)
-            assertEquals(Motion.normal, Motion.normal, "令牌基线不被设置改写")
-            Motion.animate = false
-            assertFalse(Motion.animate)
+            assertEquals(0, Motion.duration(Motion.quick))
+            assertEquals(0, standardTween<Float>().durationMillis)
+            assertEquals(0, quickTween<Float>().durationMillis)
+            assertEquals(Motion.quick, Motion.quick, "令牌基线不被设置改写")
         } finally {
             Motion.reducedMotion = oldReduced
-            Motion.animate = oldAnimate
         }
     }
 
     @Test
-    fun graphPageTransitionsNeverAnimate() {
-        // 图谱页在页面舞台里用 null 表示：只要有一端是它就不播过渡（WebView 是真实子窗口，盖不住也淡不得）
-        val plain = listOf(AppModel.Route.DASHBOARD, AppModel.Route.PROJECT, AppModel.Route.SETTINGS)
-        for (from in plain) {
-            assertFalse(pageTransitionIsAnimated(from, null), "进图谱页：$from 必须瞬时让位")
-            assertFalse(pageTransitionIsAnimated(null, from), "出图谱页：到 $from 不与图谱页交叉淡入")
-        }
-        assertFalse(pageTransitionIsAnimated(null, null), "图谱页之间（舞台里都是 null）：无过渡")
-        assertTrue(pageTransitionIsAnimated(AppModel.Route.DASHBOARD, AppModel.Route.PROJECT), "普通页面之间照常播过渡")
-        assertTrue(pageTransitionIsAnimated(AppModel.Route.PROJECT, AppModel.Route.PROJECT), "同一页（无切换）按播处理，与原 AnimatedContent 行为一致")
+    fun pageStageSwitchesRoutesWithoutAnimation() {
+        val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
+        val stage = main.substringAfter("private fun PageStage(").substringBefore("/** 导航文字左缘")
+        assertTrue(stage.contains("when (route)"), "普通页面必须像 macOS switch 一样直接切换")
+        assertFalse(stage.contains("AnimatedContent"), "页面舞台不得再做交叉淡入淡出")
+        assertFalse(stage.contains("slideInVertically"), "页面切换不得上浮")
+        assertFalse(stage.contains("fadeIn") || stage.contains("fadeOut"), "页面切换不得淡入淡出")
     }
 
     @Test
@@ -232,11 +219,12 @@ class MotionTest {
     }
 
     @Test
-    fun skeletonBandStartsAndEndsFullyOutside() {
-        assertEquals(-60f, sweepLeft(100f, 60f, 0f), 0.001f, "x=0：整条带在左缘之外")
-        assertEquals(100f, sweepLeft(100f, 60f, 1f), 0.001f, "x=1：整条带在右缘之外")
-        // 扫到中点时，带的中线正好落在区域中线上
-        assertEquals(50f, sweepLeft(100f, 60f, 0.5f) + 30f, 0.001f)
+    fun skeletonIsStaticAndHasNoInfiniteAnimation() {
+        val design = java.io.File("src/jvmMain/kotlin/canopy/ui/Design.kt").readText()
+        val skeleton = design.substringAfter("private fun Modifier.skeletonSurface").substringBefore("/** 单行文字占位")
+        assertTrue(skeleton.contains("clip(shape).background(Palette.CardHover)"), "骨架只能是静态占位色")
+        assertFalse(design.contains("rememberInfiniteTransition"), "客户端不得保留无限骨架微光")
+        assertFalse(design.contains("sweepLeft"), "微光几何应随动画一起退役")
     }
 
     @Test

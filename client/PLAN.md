@@ -1612,3 +1612,35 @@ sidecar），不提供裸 deb 作为发行路径。
   按窗口截图确认菜单条仅一个刷新、工作条仅一组深浅更新，归档
   `docs/ui-cmp/2026-12-17-ui-perf/packaged-dashboard-dedup-1280.png`。检测到锁屏窗口，全程未发键鼠；
   只停止本次启动的隔离验证进程，用户真实实例未操作。
+
+## 仓库操作菜单与 macOS 动效对齐批（2026-12-17）
+
+- 用户口径：「删除按钮能不能右键菜单，或者操作小彩蛋三个点，而不是直接出来，很容易误操作」与
+  「客户端的动画效果，对齐macos」。仓库行不再直接摆垃圾桶：行尾三个点打开 Fluent 菜单，右键打开
+  同一个 `ContextMenuArea` 菜单；两者都复用 `onDelete`，菜单项再进既有窗口级确认框。只读行不显示菜单。
+- 动效基准重新读取冻结的 SwiftUI 客户端（用户本轮明确要求对齐，只作参考，不修改 `macos/`）：
+  `DSMotion.quick = easeOut(0.12s)`、`standard = easeInOut(0.20s)`；全项目唯一显式动画是 agent transcript
+  自动滚动。页面、列表、Tab、disclosure、菜单、sheet、hover/press、骨架均无客户端自定义动画。
+- Compose 统一为 `Motion.quick=120ms/EaseOut` 与 `Motion.standard=200ms/EaseInOut`：hover / press / 焦点环 /
+  滚动条走 quick，sheet 与遮罩走 standard 进入、quick 退出。删除旧 75/150/300ms、accelerate/decelerate、
+  半小时长退出与 `Motion.animate` 死状态；减少动态效果继续把时长归零。
+- 做减法：`PageStage` 从 `AnimatedContent` 改为直接 `when(route)`；工作条、反馈条、disclosure、速览刷新
+  瞬时显隐；Pivot 下划线选中即落位；卡片删除 2dp 上浮与阴影增强；骨架删除 1200ms 微光，只留静态占位；
+  sheet 删除 12dp 上浮，只保留透明度。硬偏移皮肤的按下位移在减少动态效果下关闭。
+- 补齐 macOS 唯一显式动画：agent transcript 保留 `LazyListState`，新消息/事件到来时用 200ms easeInOut
+  滚到底部。Compose 1.13 的 `animateScrollToItem` 不暴露 `animationSpec`，实现为先量到末端的真实距离，再用
+  `Animatable + dispatchRawDelta` 逐帧提交增量；`AgentScrollTest` 验证不先跳末尾、半程在两端之间、200ms 后
+  最后一项可见。
+- 判据：`RepoItemDeleteTest` 覆盖三个点菜单、右键不打开仓库、只读行无菜单、确认/取消；
+  `MotionTest` 钉死 120/200、曲线、页面无过渡、骨架静态；`InteractionUiTest` 增加骨架跨帧像素一致与
+  Pivot 立即到位；`DesignRefinementTest` 守卫无 hover 位移、无页面/结构动画、无 sheet 位移、agent 滚动接线。
+  禁缓存全量 **418 项，417 passed / 1 skipped / 0 failed**。
+- 负控真红后还原：仓库菜单三组（直接垃圾桶、绕过确认、禁用右键）与动效六组（quick 改 300ms、卡片位移、
+  页面 AnimatedContent、sheet 位移、骨架微光、Pivot 延迟）分别真红。
+- 边界：图谱页仍因 Linux JCEF 真实子窗口约束而瞬时切换；引擎 HTML 内部动画不改；Material3 原生菜单 /
+  tooltip / progress / switch 保留平台行为；本轮是源码级 macOS 基准对齐，没有在 macOS 上运行 CMP 做逐帧对比。
+- 发行复验：唯一 with-engine 包 **114,180,576 bytes（109 MB）**，SHA-256
+  `f75e3dea7804305ad412bb8ecd8e9c7e52fcc456ce16b7e5226ff70231338458`。临时 HOME 安装、引擎自检与
+  jar 逐字节一致性通过；安装 jar SHA-256 `3464d3c5c35b61d07e4e769fc436b91ae14f8b8f0726fb8d06c8e8181426b48d`。
+  打包态仪表盘 `STARTUP_MS=1045`、首帧 411ms，三个隔离仓库正常；窗口截图确认行尾是官方三个点图标，
+  归档 `docs/ui-cmp/2026-12-17-ui-perf/packaged-motion-dashboard-1280.png`。锁屏存在，全程未发键鼠。

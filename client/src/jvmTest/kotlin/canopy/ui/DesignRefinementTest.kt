@@ -114,9 +114,9 @@ class DesignRefinementTest {
     }
 
     @Test
-    fun motionTiersAre150And300() {
-        assertEquals(150, Motion.normal)
-        assertEquals(300, Motion.slow)
+    fun motionTiersMatchMacOs() {
+        assertEquals(120, Motion.quick)
+        assertEquals(200, Motion.standard)
     }
 
     @Test
@@ -202,9 +202,44 @@ class DesignRefinementTest {
     }
 
     @Test
-    fun repositoryRowsExposeRemovalAction() {
+    fun motionParityRemovesDecorativeAndStructuralAnimation() {
+        val design = java.io.File("src/jvmMain/kotlin/canopy/ui/Design.kt").readText()
+        val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
+        val buttons = java.io.File("src/jvmMain/kotlin/canopy/ui/Buttons.kt").readText()
+        val interactions = java.io.File("src/jvmMain/kotlin/canopy/ui/Interactions.kt").readText()
+        val dashboard = java.io.File("src/jvmMain/kotlin/canopy/ui/DashboardView.kt").readText()
+        val board = java.io.File("src/jvmMain/kotlin/canopy/ui/BoardView.kt").readText()
+        val confidence = java.io.File("src/jvmMain/kotlin/canopy/ui/ConfidencePages.kt").readText()
+        val quick = java.io.File("src/jvmMain/kotlin/canopy/ui/QuickView.kt").readText()
+        val stage = main.substringAfter("private fun PageStage(").substringBefore("/** 导航文字左缘")
+        val pivot = buttons.substringAfter("fun Pivot(").substringBefore("/** Fluent 开关配色")
+        assertFalse(design.contains("fun Modifier.hoverLift"), "macOS 基准没有卡片 hover 上浮")
+        assertFalse(dashboard.contains("translationY") || board.contains("translationY"), "卡片不得再接回位移")
+        assertFalse(stage.contains("AnimatedContent"), "页面舞台必须瞬时切换")
+        assertFalse(pivot.contains("Animatable"), "Pivot 下划线不得滑动")
+        assertFalse(interactions.contains("translationY"), "sheet 不得上浮")
+        assertFalse(confidence.contains("AnimatedVisibility"), "disclosure 不得做高度动画")
+        assertFalse(quick.contains("AnimatedVisibility"), "速览刷新不得做展开动画")
+    }
+
+    @Test
+    fun agentTranscriptUsesMacOsStandardAutoScroll() {
+        val text = java.io.File("src/jvmMain/kotlin/canopy/ui/AiViews.kt").readText()
+        assertTrue(text.contains("rememberLazyListState()"), "agent transcript 必须保留列表状态")
+        assertTrue(text.contains("listState.animateToLast(transcriptItemCount - 1)"), "新内容必须跟随到底部")
+        assertTrue(text.contains("progress.animateTo(distance, animationSpec = standardTween())"), "自动滚动必须用 200ms easeInOut")
+    }
+
+    @Test
+    fun repositoryRowsExposeRemovalOnlyThroughOverflowMenu() {
         val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
         val model = java.io.File("src/jvmMain/kotlin/canopy/ui/AppModel.kt").readText()
+        val row = main.substringAfter("fun RepoItem(").substringBefore("/** 档位 → 颜色")
+        assertFalse(Regex("""IconButton\(\s*FluentIcon\.Delete""").containsMatchIn(row), "仓库行不得直接摆删除按钮")
+        assertTrue(row.contains("FluentIcon.MoreVertical"), "仓库行必须用三个点承载破坏动作")
+        assertTrue(row.contains("ContextMenuArea(items = { contextItems }, enabled = onDelete != null)"), "右键菜单必须与三个点共用同一组动作")
+        assertTrue(row.contains("listOf(ContextMenuItem(L10n.t(\"cmp.repo.remove\")) { onDelete?.invoke() })"), "右键菜单必须复用 onDelete，不另写一条删除链")
+        assertTrue(Regex("""menuOpen = false\s+remove\(\)""").containsMatchIn(row), "三个点菜单必须先关闭再请求删除")
         assertTrue(main.contains("onDelete = { model.askRemoveProjectConfirm(p.name) }"), "仓库行必须把删除动作接到确认框")
         assertTrue(model.contains("engine.removeProject(name)"), "删除必须经引擎移除注册项，客户端不能自己写业务数据")
     }

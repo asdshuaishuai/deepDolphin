@@ -9,9 +9,6 @@
 
 package canopy.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +31,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -59,7 +55,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import kotlinx.coroutines.launch
 
 /** Fluent 控件的标准高度。 */
 val ControlHeight: Dp = 32.dp
@@ -226,12 +221,10 @@ private fun ButtonChrome(
             active -> bgHover
             else -> bgIdle
         },
-        fast = pressedNow,
         label = "btnBg",
     )
     val border = animateTone(
         if (outlined) (if (active || pressedNow) Palette.StrokeHover else Palette.Stroke) else Color.Transparent,
-        fast = pressedNow,
         label = "btnBorder",
     )
     val contentColor = if (enabled) fg else fg.copy(alpha = 0.45f)
@@ -241,7 +234,7 @@ private fun ButtonChrome(
             modifier
                 .skinShadow(Radius.control, pressedAt = pressed && hardShadow)
                 .graphicsLayer {
-                    if (pressed && hardShadow) {
+                    if (pressed && hardShadow && !Motion.reducedMotion) {
                         translationX = 3.dp.toPx(); translationY = 3.dp.toPx()
                     }
                 }
@@ -266,41 +259,27 @@ private fun ButtonChrome(
 }
 
 /**
- * Fluent Pivot（页签条）：一条 40 高的导航，选中项文字转主色、底下压一条 3dp accent 下划线，
- * **切换页签时下划线滑过去**（WinUI Pivot 的标准动效：下划线连着两个页签走，说明「同一层里换了页」；
- * 原来是各页签各画各的，一换就闪现）；未选中项坐一层浅底，hover 提亮、按下走按下面。
+ * Fluent Pivot（页签条）：一条 40 高的导航，选中项文字转主色、底下压一条 3dp accent 下划线。
+ * macOS 原生 TabView 没有自定义指示条滑动；这里选中即落位，只保留 hover / press 颜色反馈。
  * 设置页主导航用它——原来是一排 accent 胶囊，选中的那一颗又亮又圆，看着像按钮而不是「我在哪一页」。
  */
 @Composable
 fun Pivot(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    // 各页签在页签行里的横向区间（px；没量到的为 null）。目标在组合期算，动画值在绘制期读：
+    // 各页签在页签行里的横向区间（px；没量到的为 null）。目标在组合期算，绘制期直接读，
     // 窗口缩放让区间变了只重绘，不重组页签。
     val tracks = remember(items.size) { mutableStateListOf<Rect?>().also { list -> repeat(items.size) { list.add(null) } } }
     val target = indicatorTrack(tracks, selected)
-    val lineLeft = remember { Animatable(0f) }
-    val lineWidth = remember { Animatable(0f) }
-    LaunchedEffect(target) {
-        val t = target ?: return@LaunchedEffect
-        if (lineWidth.value <= 0f) {
-            // 第一次量到：直接落位，不从行首滑进来
-            lineLeft.snapTo(t.left)
-            lineWidth.snapTo(t.width)
-        } else {
-            launch { lineLeft.animateTo(t.left, tween(Motion.duration(Motion.normal), easing = Motion.decelerate)) }
-            launch { lineWidth.animateTo(t.width, tween(Motion.duration(Motion.normal), easing = Motion.decelerate)) }
-        }
-    }
     Column(
         modifier.fillMaxWidth().drawWithContent {
             drawContent()
-            // 整条底部 1px 分隔线 + 选中项下划线，都压在页签的底色之上（下划线滑过未选中页签时不被盖住）
+            // 整条底部 1px 分隔线 + 选中项下划线，都压在页签的底色之上
             drawRect(Palette.Stroke, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
-            val w = lineWidth.value
-            if (w > 0f) {
+            val t = target
+            if (t != null && t.width > 0f) {
                 drawRect(
                     Palette.AccentText,
-                    topLeft = Offset(lineLeft.value, size.height - 3.dp.toPx()),
-                    size = Size(w, 3.dp.toPx()),
+                    topLeft = Offset(t.left, size.height - 3.dp.toPx()),
+                    size = Size(t.width, 3.dp.toPx()),
                 )
             }
         },

@@ -1,11 +1,8 @@
-// Interactions.kt —— 交互反馈与过渡的共享件：层反馈（静置 / 悬停 / 按下）、页面进入、弹层宿主。
+// Interactions.kt —— 交互反馈与过渡的共享件：层反馈（静置 / 悬停 / 按下）、弹层宿主。
 //
-// 【为什么有一节】2026-12-05 之前的现状：全应用只有一种动画——hover 换底色（150ms tween），
-// 页面切换、弹窗、确认框、反馈条、页签下划线、表单展开全是硬切；交互也不成体系——
-// 一部分可点元素还带着 Material 的水波纹（调用点没关 indication），侧栏导航项 / 仓库行没有 hover，
-// 多数控件按下没有反馈，主按钮的「按下色」对不透明底色实际无效（只改了 alpha）。
-// 这里把这些收成一套件：调用点只说「静置 / 悬停 / 按下各是什么色」，时长、曲线、
-// 「按下快、松开慢」与「动画值只在绘制期读」都由这里保证。
+// 【为什么有一节】调用点只说「静置 / 悬停 / 按下各是什么色」，时长、曲线与「动画值只在绘制期读」
+// 由这里保证。2026-12-17 起对齐 macOS：hover / press / 焦点环走 120ms easeOut，sheet 走
+// 200ms easeInOut 进入 / 120ms easeOut 退出；页面、列表、Tab、disclosure 不再由这里提供结构动画。
 //
 // 【层反馈的纪律】按下色只有两种出处，不许裸写：
 //   · 皮肤令牌 Palette.CardPressed——卡片、描边按钮、透明层（导航项 / chip / 文字动作）的按下一律用它。
@@ -72,20 +69,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.max
 
-// ── 时长与曲线（派生自 Motion 令牌；调用点不裸写毫秒数）──
+// ── 时长与曲线（对齐 macOS DSMotion；调用点不裸写毫秒数）──
 
-/** 退出时长 = 进入时长的一半，但不短于按下档 [Motion.fast]（纯函数，判据见 MotionTest）。 */
-internal fun exitDurationOf(enterMillis: Int): Int = max(Motion.fast, enterMillis / 2)
+/** 连续运动 / 模态出现：200ms easeInOut。 */
+internal fun <T> standardTween(millis: Int = Motion.standard): TweenSpec<T> =
+    tween(Motion.duration(millis), easing = Motion.easeInOut)
 
-/** 进入类过渡（出现 / 展开）：[millis] 毫秒、减速曲线。 */
-internal fun <T> enterTween(millis: Int = Motion.normal): TweenSpec<T> =
-    tween(Motion.duration(millis), easing = Motion.decelerate)
-
-/** 退出类过渡（消失 / 收起）：时长是 [enterMillis] 的一半；曲线仍用减速，让离开的动作立刻响应。 */
-internal fun <T> exitTween(enterMillis: Int = Motion.normal): TweenSpec<T> =
-    tween(Motion.duration(exitDurationOf(enterMillis)), easing = Motion.decelerate)
+/** 即时反馈 / 退出：120ms easeOut。 */
+internal fun <T> quickTween(millis: Int = Motion.quick): TweenSpec<T> =
+    tween(Motion.duration(millis), easing = Motion.easeOut)
 
 // ── 指示（indication）──
 
@@ -163,18 +156,10 @@ internal val PremultipliedColorConverter: TwoWayConverter<Color, AnimationVector
     },
 )
 
-/** 悬停 / 按下的底色动画；[fast] = 这一帧的目标是按下（75ms 到位），松开恢复走常规档。 */
+/** 悬停 / 按下 / 选中的底色动画：统一 120ms easeOut，立即响应。 */
 @Composable
-internal fun animateTone(target: Color, fast: Boolean = false, label: String = "tone"): State<Color> =
-    animateValueAsState(target, PremultipliedColorConverter, tween(Motion.duration(if (fast) Motion.fast else Motion.normal)), label = label)
-
-/**
- * 一般的「层色」动画（与 [animateTone] 同一个插值器）：凡是一端可能是透明的颜色动画都走它，
- * 比如 NavigationView 的选中指示条（accent ↔ 透明）——不走预乘的话它会先闪一下黑再变成 accent。
- */
-@Composable
-fun animateLayerColor(target: Color, millis: Int = Motion.normal, label: String = "layerColor"): State<Color> =
-    animateValueAsState(target, PremultipliedColorConverter, tween(Motion.duration(millis)), label = label)
+internal fun animateTone(target: Color, label: String = "tone"): State<Color> =
+    animateValueAsState(target, PremultipliedColorConverter, quickTween(), label = label)
 
 /** 圆角填充，颜色在绘制期读（配合 [animateTone]：逐帧只重绘）。 */
 internal fun Modifier.toneFill(color: State<Color>, radius: Dp): Modifier =
@@ -222,7 +207,7 @@ fun Modifier.subtleLayer(
             enabled && hovered -> hoverHere
             else -> idle
         },
-        fast = enabled && pressedNow,
+        label = "layerTone",
     )
     return toneFill(tone, radius)
 }
@@ -265,41 +250,18 @@ internal fun layerPressed(backdrop: Color, fg: Color): Color {
 internal fun tintPressed(tint: Color): Color =
     lerp(tint, Color.Black.copy(alpha = tint.alpha), TintPressDarken)
 
-// ── 页面进入 ──
-
-/**
- * 页面切换要不要播过渡（Main.PageStage 用）：两端都是普通页面才播；有一端是图谱页（在舞台里用 null 表示）
- * 就瞬时——图谱页的 WebView 在 Linux 上是真实的子窗口，淡入淡出的那几帧压在它上面会画出垃圾帧，
- * 而它自己也不能挂透明度（Interactions.kt 文件头与 PageStage 的说明有实测数据）。
- */
-internal fun pageTransitionIsAnimated(initial: AppModel.Route?, target: AppModel.Route?): Boolean =
-    initial != null && target != null
-
-/** 页面 / 分页面板进入时从下方浮起的距离（Main.kt 的 AnimatedContent 在用）。 */
-val PageRise = 6.dp
-
-// 【为什么没有 enterMotion（单页自己的进入过渡）】2026-12-05 写过一版：graphicsLayer 只改层属性、
-// 判据证明不重组内容。但真窗口与离屏体检都稳定复现：设置页内容包上它之后**两棵内容树叠印**——
-// 自启动卡画到页面顶部、外观卡的前两行被盖住，几分钟不消（与「骨架→内容」Crossfade 的冻结叠印同族：
-// Animatable 驱动的图形层过渡在本环境的合成器上会画出过期层缓冲）。分页内容的进入已由
-// Main.kt 的 AnimatedContent（页间）承担，单页内部的段落切换保持硬切；已用像素判据
-//（enterMotionStartsTransparentAndReplaysOnKeyChange 随功能一起退役）钉过的行为不再存在。
-
 // ── 弹层 ──
-
-/** 弹层 / 确认框出现时从下方浮起的距离：Fluent ContentDialog 的进入幅度，收到 12dp——再大像「弹」。 */
-val SheetRise = 12.dp
 
 /**
  * 「在场」逻辑（不建窗口，判据可离屏直测）：[present] = true → 立刻在场，[motion] 从 0 淡到 1
- * （[enterMillis] 毫秒、减速）；[present] = false → [motion] 淡回 0（时长是进入的一半、加速），
- * **播完才不在场**。[motion] 是只读视图，表面在 graphicsLayer 里读它——逐帧只重绘、不重组内容。
+ * （200ms easeInOut）；[present] = false → [motion] 用 120ms easeOut 淡回 0，播完才不在场。
+ * [motion] 是只读视图，表面在 graphicsLayer 里读它——逐帧只重绘、不重组内容。
  * 中途反悔（退出播到一半又打开）接着淡回来：同一个动画值，不闪。
  */
 @Composable
 internal fun PresentRetainer(
     present: Boolean,
-    enterMillis: Int = Motion.slow,
+    enterMillis: Int = Motion.standard,
     content: @Composable (shown: Boolean, motion: State<Float>) -> Unit,
 ) {
     val motion = remember { Animatable(0f) }
@@ -309,9 +271,9 @@ internal fun PresentRetainer(
     LaunchedEffect(present) {
         if (present) {
             retained = true
-            motion.animateTo(1f, enterTween(enterMillis))
+            motion.animateTo(1f, standardTween(enterMillis))
         } else if (motion.value > 0f && !Motion.reducedMotion) {
-            motion.animateTo(0f, exitTween(enterMillis))
+            motion.animateTo(0f, quickTween())
             retained = false
         } else {
             retained = false
@@ -326,7 +288,7 @@ internal fun PresentRetainer(
 /**
  * 弹层的出现与退出（宿主）：[PresentRetainer] 管在场与淡入淡出，这里只负责窗口。
  * 原来的弹窗是「业务状态一变窗口就没」，没有任何退场——Fluent 的 ContentDialog 是有退场的。
- * 关闭路径不变：调用点照旧把业务状态置空，「多留 150ms 播完退场」是这里的事。
+ * 关闭路径不变：调用点照旧把业务状态置空，「多留 120ms 播完退场」是这里的事。
  */
 @Composable
 fun SheetPresence(
@@ -339,8 +301,8 @@ fun SheetPresence(
 }
 
 /**
- * 弹层表面：圆角卡 + 投影 + 浮层底 + hairline 描边，随 [motion]（0 隐藏 → 1 就位，[SheetPresence] 给）淡入上浮。
- * 各弹窗原先各写一遍这串修饰符，这里收成一处；动效只改 graphicsLayer 的属性，内容不逐帧重组。
+ * 弹层表面：圆角卡 + 投影 + 浮层底 + hairline 描边，只随 [motion] 淡入淡出。
+ * macOS 基准没有自定义 sheet 位移；这里不加上浮，避免把原生模态动画译成移动端 bottom-sheet。
  */
 @Composable
 fun SheetSurface(
@@ -353,10 +315,7 @@ fun SheetSurface(
     val shape: Shape = RoundedCornerShape(Radius.card)
     Column(
         modifier
-            .graphicsLayer {
-                alpha = motion.value
-                translationY = (SheetRise * (1f - motion.value)).toPx()
-            }
+            .graphicsLayer { alpha = motion.value }
             .clip(shape)
             .shadow(12.dp, shape)
             .background(Palette.Popover)
@@ -378,8 +337,8 @@ internal fun <T> retainLast(value: T?): T? {
 // ── 页签下划线 ──
 
 /**
- * 选中页签下划线该滑到的横向区间（纯函数，判据见 MotionTest）：[tracks] 是各页签在页签行里的位置，
- * 没量到的为 null；越界 / 没量到 = null（下划线不动，不画到 0 宽）。
+ * 选中页签下划线的横向目标区间（纯函数，判据见 MotionTest）：[tracks] 是各页签在页签行里的位置，
+ * 没量到的为 null；越界 / 没量到 = null（不画到 0 宽）。
  */
 internal fun indicatorTrack(tracks: List<Rect?>, selected: Int): Rect? =
     tracks.getOrNull(selected)?.takeIf { it.width > 0f }
@@ -388,7 +347,8 @@ internal fun indicatorTrack(tracks: List<Rect?>, selected: Int): Rect? =
 
 /**
  * 导航计时（CANOPY_NAV_TRACE=1 时打到 stdout）：路由切换 → 新页首帧 → WebView 就绪。
- * 「进一页要多久」是量出来的，不是感觉出来的——图谱页常驻槽前后的差别靠它说话。
+ * 「进一页要多久」是量出来的，不是感觉出来的——图谱页瞬时进出的耗时靠 NavTrace 打点
+ * （CANOPY_NAV_TRACE=1）如实量。
  */
 object NavTrace {
     private val on = System.getenv("CANOPY_NAV_TRACE") != null

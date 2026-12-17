@@ -5,18 +5,20 @@
 
 package canopy.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
@@ -418,7 +420,6 @@ private fun ReducedMotionCard() {
                 colors = fluentSwitchColors(),
                 onCheckedChange = { enabled ->
                     Motion.reducedMotion = enabled
-                    Motion.animate = !enabled
                     scope.launch { requests.send(enabled) }
                 },
             )
@@ -1266,6 +1267,7 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
     var busy by remember { mutableStateOf(false) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
     var events by remember { mutableStateOf(listOf<String>()) }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val cancelFlag = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -1322,6 +1324,15 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
         initialTask?.takeIf { messages.isEmpty() }?.let { send(it) }
     }
 
+    // macOS AgentView 唯一的显式动效：新内容到来时用 200ms easeInOut 跟随到底部。
+    val transcriptItemCount = (if (messages.isEmpty()) 1 else 0) + messages.size +
+        (if (events.isNotEmpty()) 1 else 0) + (if (errorBanner != null) 1 else 0)
+    LaunchedEffect(transcriptItemCount, errorBanner) {
+        if (transcriptItemCount > 0) {
+            listState.animateToLast(transcriptItemCount - 1)
+        }
+    }
+
     Column(Modifier.fillMaxSize().padding(Space.lg)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1342,7 +1353,8 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
         Spacer(Modifier.height(Space.md))
         // 消息区：每条消息一个 lazy item；长对话不再一次组合全部 Markdown。
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             if (messages.isEmpty()) {
@@ -1410,6 +1422,25 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
             ) { Text(if (busy) L10n.t("cmp.agent.thinkingShort") else L10n.t("agent.send")) }
         }
+    }
+}
+
+/**
+ * 滚到最后一项并保留 macOS 的 200ms easeInOut。Compose 1.13 的 animateScrollToItem 不暴露
+ * animationSpec，因此先量出到列表末端的真实距离，再用 Animatable 逐帧提交原始滚动增量；新事件到来会
+ * 取消上一段并从当前位置继续，不重头跳。
+ */
+internal suspend fun LazyListState.animateToLast(index: Int) {
+    if (index <= 0) return
+    val distance = scrollBy(1_000_000_000f)
+    if (distance <= 0f) return
+    scrollBy(-distance)
+    val progress = Animatable(0f)
+    var previous = 0f
+    progress.animateTo(distance, animationSpec = standardTween()) {
+        val delta = value - previous
+        previous = value
+        dispatchRawDelta(delta)
     }
 }
 

@@ -57,13 +57,6 @@ import java.io.File
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -456,12 +449,8 @@ private fun CoverageDisclosure(r: ConfidenceReport) {
             )
             IconBox(if (expanded) FluentIcon.ChevronDown else FluentIcon.ChevronRight, size = 12.dp, tint = Palette.TextSecondary)
         }
-        // 展开有过渡（高度 + 淡入），收起 75ms
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(enterTween()) + fadeIn(enterTween()),
-            exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
-        ) {
+        // macOS 基准的 disclosure 直接展开/收起，不做高度动画。
+        if (expanded) {
             // 引擎说什么就展示什么，一个字不改（全文可能很长：交给竖向滚动，不撑开页面）
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -592,12 +581,8 @@ private fun FindingDisclosureRow(f: ConfFinding, projectPath: String, kindLabel:
             )
             IconBox(if (expanded) FluentIcon.ChevronDown else FluentIcon.ChevronRight, size = 12.dp, tint = Palette.TextTertiary)
         }
-        // 展开有过渡（高度 + 淡入），收起 75ms
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(enterTween()) + fadeIn(enterTween()),
-            exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
-        ) {
+        // macOS 基准的 disclosure 直接展开/收起，不做高度动画。
+        if (expanded) {
             Spacer(Modifier.height(Space.xs))
             // 证据为空就不出这一行（原来会留一行光秃秃的「证据：」）
             if (f.evidence.isNotBlank()) Text(L10n.t("cmp.conf.evidence", f.evidence), style = Type.body.copy(color = Palette.TextSecondary))
@@ -935,12 +920,8 @@ private fun PatchEntityRow(e: PatchEntity, diffText: String) {
             )
             IconBox(if (expanded) FluentIcon.ChevronDown else FluentIcon.ChevronRight, size = 12.dp, tint = Palette.TextTertiary)
         }
-        // 展开有过渡（高度 + 淡入），收起 75ms
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(enterTween()) + fadeIn(enterTween()),
-            exit = shrinkVertically(exitTween()) + fadeOut(exitTween()),
-        ) {
+        // macOS 基准的 disclosure 直接展开/收起，不做高度动画。
+        if (expanded) {
             Spacer(Modifier.height(Space.xs))
             val hunk = extractDiffHunk(diffText, e.file, e.line)
             if (hunk != null) {

@@ -441,29 +441,26 @@ private fun ProjectCard(
     onOpenProject: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // hover / 焦点共用一个 interaction 源：clickable 往里写事件，hoverLift 读 hover、
-    // focusRing 读键盘焦点——整卡可点就该有 hover 提亮上浮，Tab 落上出 accent 环。
+    // hover / 焦点共用一个 interaction 源：clickable 往里写事件，focusRing 读键盘焦点——
+    // 整卡可点保留 hover 提亮与 Tab 焦点环，不做上浮。
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    // 悬停换底色走 Card → CardHover，与 GlassCard 同一套（表面模型里的抬升面）；按下走皮肤的按下面（75ms 到位）。
-    // 原先由 hoverLift 在内容之后叠一层加法混合来「提亮」：浅色皮肤里整张卡的字被一起冲淡
-    //（Aqua 悬停实拍 2.1–2.4，体检的状态遍抓到）。动画值在绘制期读：逐帧只重绘这张卡。
+    // 悬停换底色走 Card → CardHover，与 GlassCard 同一套；按下走皮肤的按下面，统一 120ms easeOut。
+    // 动画值在绘制期读：逐帧只重绘这张卡。
     val bg = animateTone(
         when {
             pressed -> Palette.CardPressed
             hovered -> Palette.CardHover
             else -> Palette.Card
         },
-        fast = pressed,
         label = "projectCardBg",
     )
     Column(
         modifier
             .fillMaxWidth()
-            // 链序与 ButtonChrome 同构：skinShadow 下游 → hoverLift / focusRing → clip / background 上游
+            // 链序与 ButtonChrome 同构：skinShadow 下游 → focusRing → clip / background 上游
             .skinShadow(Radius.card)
-            .hoverLift(interaction)
             .focusRing(radius = Radius.card)
             .toneFill(bg, Radius.card)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.card))

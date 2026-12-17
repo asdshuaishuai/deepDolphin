@@ -4,11 +4,11 @@
 //   描边一律白 alpha hairline；不再使用多色大渐变（Fluent 不用张扬渐变）。
 // 【圆角三档】chip 4 / control 4 / card 8（Fluent overlay 8）。
 // 【文字】白三级：primary 100% / secondary 66% / tertiary 45%。
-// 【动效】按下 75ms / 常规 150ms / 浮层 300ms（Motion 令牌）；进入减速、退出加速、退出时长 = 进入的一半
-//   ——过渡的共享件在 Interactions.kt（层反馈 / 页面进入 / 弹层宿主），调用点不裸写时长与曲线。
-// 【姿态原语】骨架占位 / 焦点环 / 悬停抬升 / 截断文本 / 徽章胶囊是三个区域共用的「姿态」层：
-//   只定形状与动效，颜色一律读令牌（骨架微光 CardHover/StrokeHover、焦点环 accent、悬停提亮 CardHover），
-//   不出现硬编码深底色——换肤（Skins.apply 写令牌）即全量换姿态外观；无限动画有总开关（Motion.animate）。
+// 【动效】对齐 macOS SwiftUI：quick 120ms easeOut / standard 200ms easeInOut。
+//   页面、列表、Tab、disclosure 与骨架不做自定义动画；层反馈走 quick，sheet 与 agent 自动滚动走 standard。
+// 【姿态原语】骨架占位 / 焦点环 / 截断文本 / 徽章胶囊是三个区域共用的「姿态」层：
+//   只定形状与动效，颜色一律读令牌（骨架 CardHover、焦点环 accent、悬停提亮 CardHover），
+//   不出现硬编码深底色——换肤（Skins.apply 写令牌）即全量换姿态外观。
 
 package canopy.ui
 
@@ -17,17 +17,11 @@ import androidx.compose.material3.Text
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,7 +60,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -206,33 +199,22 @@ object Radius {
 }
 
 /**
- * 动效时长与曲线（Fluent：常规 150ms / 浮层 300ms）。
+ * 动效令牌（对齐 macOS SwiftUI 的 DSMotion）：quick = 120ms easeOut，standard = 200ms easeInOut。
  *
- * 【档位怎么用】hover / 选中这类状态变化走 [normal]；浮层（弹窗、确认框）的出现走 [slow]；
- * 按下走 [fast]——按下是指针底下**已经发生**的事，150ms 的渐变让它像慢半拍才响应，
- * 松开恢复再回到 [normal]。曲线：进入与退出都用减速（[decelerate]，变化集中在前段、收尾轻），
- * 退出时长取进入的一半（Interactions.kt 的 exitDurationOf）。所有过渡只从这里取数。
+ * 只保留两档：hover / press / 焦点环等即时反馈走 quick；sheet 与 agent transcript 自动滚动走 standard。
+ * 页面、列表、Tab、disclosure、骨架不做自定义动画。所有一次性动效都经 [duration] 尊重减少动态效果。
  */
 object Motion {
-    const val normal = 150
-    const val slow = 300
-    /** 按下反馈：常规档的一半。 */
-    const val fast = normal / 2
+    const val quick = 120
+    const val standard = 200
 
-    /** Fluent decelerate 曲线（全程减速）：页面 / 浮层 / 展开这类「出现」。 */
-    val decelerate: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+    /** 标准 easeOut：立即响应、收尾轻。 */
+    val easeOut: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
-    /** Fluent accelerate 曲线（全程加速）：「消失」。 */
-    val accelerate: Easing = CubicBezierEasing(1f, 0f, 1f, 1f)
+    /** 标准 easeInOut：连续运动 / 模态出现。 */
+    val easeInOut: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
-    /**
-     * 无障碍总开关：**无限循环**动画（骨架微光这类「永远在动」的东西）必须能被关——
-     * 持续运动对前庭敏感的用户不友好。false 时骨架退化为静态色块。一次性的 150ms
-     * 过渡（hover / 焦点环 / 页面切换）不受它管：状态变化的即时反馈不属于持续运动。
-     */
-    var animate by mutableStateOf(true)
-
-    /** 减少动态效果：保留颜色/透明度反馈，移除位移、展开与过渡时长。 */
+    /** 减少动态效果：颜色反馈仍即时发生，位移与过渡时长归零。 */
     var reducedMotion by mutableStateOf(false)
 
     /** 所有一次性动画的统一时长出口；设置页开关与启动配置共同驱动。 */
@@ -392,68 +374,16 @@ fun HelpTooltip(text: String, content: @androidx.compose.runtime.Composable () -
 // 加载占位、键盘焦点环、可点容器悬停抬升、截断文本、徽章形状。姿态是皮肤的「形」而非「色」：
 // 这里只定形状与动效，配色全从 Palette / Material 令牌读，任何调用点重造一遍都会在某张浅色皮肤上破。
 
-/** 骨架微光一轮的时长：派生自 Motion 令牌（一轮 = 4 × 浮层档 300ms），不在调用点裸写毫秒数。 */
-private const val SkeletonSweepMillis = Motion.slow * 4
-
-/** 悬停整体提亮的强度上限（Plus 混合里 CardHover 的透明度）；不做到 1，给容器自己的底色动画留层次。 */
+/**
+ * 骨架底（loading 姿态的公共画法）：macOS 基准没有骨架微光，这里只保留静态占位色，
+ * 避免无限循环动画持续占用主线程，也让加载状态在减少动态效果下保持一致。
+ */
+@Composable
+private fun Modifier.skeletonSurface(shape: Shape): Modifier =
+    clip(shape).background(Palette.CardHover)
 
 /** 指针按下之后多久内落上的焦点算「鼠标取焦」（focus-visible 语义：按下与取焦同窗即指针会话）。 */
 private const val PointerFocusWindowMillis = 500L
-
-/**
- * 骨架底 + 微光扫过（loading 姿态的公共画法）。
- * 底 = Palette.CardHover（比所在表面亮一档的令牌），高光带 = Palette.StrokeHover
- * （描边家族的 hover 档：暗色皮肤里是半透明白，浅色皮肤里是实灰——两侧都读得出「这里在扫」，
- * 没有任何硬编码白）。无障碍：无限动画永远可关，[Motion.animate] 为 false 时退化为静态色块。
- */
-@Composable
-private fun Modifier.skeletonSurface(shape: Shape): Modifier {
-    if (!Motion.animate || Motion.reducedMotion) {
-        return clip(shape).background(Palette.CardHover)
-    }
-    val sweep = rememberInfiniteTransition(label = "skeletonSweep")
-    val x by sweep.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(SkeletonSweepMillis, easing = LinearEasing)),
-        label = "skeletonBand",
-    )
-    // 高光带的画刷按条带尺寸记一次（换肤换了 StrokeHover 也重记）。原先在 drawBehind 里每帧
-    // new 一个线性渐变：看板加载态 12 个骨架 × 60 帧 = 每秒七百多个渐变对象，而它们的形状
-    // 只取决于条带宽高。尺寸在绘制期才知道：首帧只画底色，把量到的尺寸记下来，下一帧换上新画刷。
-    var bandSize by remember { mutableStateOf(Size.Zero) }
-    val bandBrush = remember(bandSize, Palette.StrokeHover) {
-        if (bandSize == Size.Zero) {
-            null
-        } else {
-            Brush.linearGradient(
-                0f to Color.Transparent,
-                0.5f to Palette.StrokeHover,
-                1f to Color.Transparent,
-                start = Offset.Zero,
-                end = Offset(bandSize.width, 0f),
-            )
-        }
-    }
-    return clip(shape).drawBehind {
-        drawRect(Palette.CardHover)
-        // 高光带从左扫到右：带宽与位移按最长边归一，长条与方块两种占位节奏一致
-        val band = maxOf(size.width, size.height) * 0.6f
-        val strip = Size(band, size.height)
-        val brush = bandBrush
-        if (brush != null && bandSize == strip) {
-            drawRect(brush, topLeft = Offset(sweepLeft(size.width, band, x), 0f), size = strip)
-        } else {
-            bandSize = strip
-        }
-    }
-}
-
-/**
- * 骨架高光带左缘的位置（纯函数，判据见 MotionTest）：[x] 0 → 整条带在左侧外，1 → 整条带在右侧外——
- * 两端都不露半截，扫过一轮的头尾不跳。
- */
-internal fun sweepLeft(width: Float, band: Float, x: Float): Float = (width + band) * x - band
 
 /**
  * 单行文字占位（loading 姿态）。圆角走 Radius.chip 令牌——粗野皮肤 radius=0 时骨架自然变方块，
@@ -502,7 +432,7 @@ fun Modifier.focusRing(
     var lastPointerDownAt by remember { mutableStateOf(0L) }
     val ringAlpha by animateFloatAsState(
         if (enabled && focused && !pointerSession) 1f else 0f,
-        tween(Motion.duration(Motion.normal)),
+        tween(Motion.duration(Motion.quick), easing = Motion.easeOut),
         label = "focusRingAlpha",
     )
     onFocusEvent { state ->
@@ -536,48 +466,6 @@ fun Modifier.focusRing(
                     cornerRadius = CornerRadius(radius.toPx() + gap, radius.toPx() + gap),
                     style = Stroke(width = strokeW),
                 )
-            }
-        }
-}
-
-/**
- * 可点容器悬停抬升（hover 姿态）：hover 时——
- *  ① 阴影增强按 Material.shadow 档位：NONE 不加（Fluent 纪律：分层靠提亮，不加阴影）；
- *     软阴影档（SOFT_DUAL / PUFFY / GLOW）用海拔阴影 150ms 淡入（graphicsLayer 的
- *     shadowElevation 档，与容器自己的 skinShadow 叠加即增强）；
- *     硬偏移档（HARD_OFFSET）hover 时再叠一遍 skinShadow——偏移块同形加深，正是粗野主义的 hover 语言。
- *  ② 上浮 [lift]（默认 2dp，graphicsLayer translationY 动画驱动，不动布局，与 skinShadow 各画各的）。
- *  这里**不提亮底色**：提亮要作用在表面上，只能由容器在自己的 background 里做（Card → CardHover，GlassCard
- *  与看板的项目卡都是）。原先本修饰符还有第 ③ 步「整体提亮」——内容画完后叠一层加法混合，说是「只对表面
- *  做加法」，其实连文字一起加：浅色皮肤里深色字被加上 35% 的近白色，整张卡的字被冲淡（Aqua 看板页悬停实拍：
- *  标题、状态词、动作全部掉到 2.1–2.4，体检的状态遍抓到）。暗色皮肤里白字被钳在纯白，所以一直没暴露。
- *
- * 链上挂在 skinShadow 的下游、clip / background 的上游（海拔阴影要画在底色之下才不出暗边）：
- *   `.skinShadow(r).hoverLift(interaction).clip(...).background(...)`（与 ButtonChrome 现有顺序同构）。
- * 不可点容器不挂它——hover 反应只属于能按的东西（目录纪律：GlassCard 那种「全都响应 hover」是反例）。
- */
-fun Modifier.hoverLift(
-    interaction: InteractionSource,
-    enabled: Boolean = true,
-    lift: Dp = 2.dp,
-    radius: Dp = Radius.card,
-): Modifier = composed {
-    val hovered by interaction.collectIsHoveredAsState()
-    val active = hovered && enabled
-    val k by animateFloatAsState(if (active) 1f else 0f, tween(Motion.duration(Motion.normal)), label = "hoverLiftK")
-    // 档位在换肤时整段换：软阴影档走海拔增强，其余档位本修饰符不加阴影
-    val softShadowProfile = Material.shadow != ShadowProfile.NONE && Material.shadow != ShadowProfile.HARD_OFFSET
-    this
-        // ① 硬偏移档：hover 时同形叠一层皮肤阴影（位置在 clip/background 上游，底色会盖住重叠区）
-        .then(if (Material.shadow == ShadowProfile.HARD_OFFSET && active) Modifier.skinShadow(radius) else Modifier)
-        // ② 上浮 +（软阴影档）海拔增强：一个 graphicsLayer，动画帧只重设层属性，不重建层
-        .graphicsLayer {
-            translationY = if (Motion.reducedMotion) 0f else -(lift * k).toPx()
-            if (softShadowProfile) {
-                shape = RoundedCornerShape(radius)
-                shadowElevation = if (Motion.reducedMotion) 0f else (lift * 2f * k).toPx() // 海拔给 2×lift：软阴影 2dp 几乎看不见，4dp 才读得出「浮起来了」（GraphicsLayerScope 里这是 Float 像素值，不是 Dp）
-                ambientShadowColor = Material.shadowDark
-                spotShadowColor = Material.shadowDark
             }
         }
 }
@@ -643,7 +531,7 @@ private fun scrollbarLook() = ScrollbarStyle(
     minimalHeight = 24.dp,
     thickness = 6.dp,
     shape = RoundedCornerShape(3.dp),
-    hoverDurationMillis = Motion.normal,
+    hoverDurationMillis = Motion.duration(Motion.quick),
     unhoverColor = Palette.Stroke,
     hoverColor = Palette.StrokeHover,
 )

@@ -85,6 +85,7 @@ enum class FluentIcon(val code: Int) {
     Info(0xF4A2),
     ErrorCircle(0xF3F0),
     Delete(0xF34C),
+    MoreVertical(0xE556),
     Edit(0xF3DD),
     Copy(0xF32B),
     Open(0xF582),

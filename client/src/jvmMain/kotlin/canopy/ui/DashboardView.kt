@@ -49,8 +49,8 @@ private val Mono = FontFamily.Monospace
  * 玻璃磁贴（Fluent reveal：hover 分层渐变 + 描边提亮；底 + hairline 描边）。
  * [interactive] = 卡片能不能按：分区卡 / 筛选行 / 空态这类摆着看的卡不给 hover 反应
  * （hover 只属于能按的东西，全卡无差别提亮是最坏的一种噪音）；可点卡（项目进度卡、
- * 里程碑行）interactive=true——提亮仍走自己的 Card→CardHover 底色动画（hoverLift 传
- * brighten=false 免得叠亮），另挂 hoverLift 上浮 2dp、描边同步提亮。
+ * 里程碑行）interactive=true——提亮走自己的 Card→CardHover 底色动画，描边同步提亮；
+ * 不做上浮或阴影增强，对齐 macOS 的克制反馈。
  * [onClick] = 整卡可点的卡从这里接点击：与悬停共用同一个 interaction 源，按下才有反馈
  * （原来调用点自己挂 clickable，按下事件落在它自己的源上，卡片的按下面永远收不到）。
  * 底色 / 描边的动画值在绘制期读（toneFill / toneStroke）：逐帧只重绘这张卡，不重组卡里的内容。
@@ -62,7 +62,7 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Fluent reveal：hover 分层 4%→6% 白渐变（150ms），描边同步提亮；按下走皮肤的按下面（75ms 到位）
+    // Fluent reveal：hover 分层 4%→6% 白，描边同步提亮；按下走皮肤的按下面。统一 120ms easeOut。
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -73,19 +73,15 @@ fun GlassCard(
             interactive && hovered -> Palette.CardHover
             else -> Palette.Card
         },
-        fast = pressNow,
         label = "cardBg",
     )
     val stroke = animateTone(
         if (interactive && (hovered || pressed)) Palette.StrokeHover else Palette.Stroke,
-        fast = pressNow,
         label = "cardStroke",
     )
     Column(
         modifier
             .skinShadow(Radius.card)
-            // 链序与 ButtonChrome 同构：skinShadow 下游、clip/background 上游（hoverLift 契约）
-            .hoverLift(interaction, enabled = interactive, radius = Radius.card)
             .hoverable(interaction, enabled = interactive)
             .toneFill(bg, Radius.card)
             .skinGloss(Radius.card)

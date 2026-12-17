@@ -5,16 +5,8 @@
 
 package canopy
 
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,16 +61,11 @@ import canopy.ui.GraphPage
 import canopy.ui.HelpTooltip
 import canopy.ui.NavTrace
 import canopy.ui.NoRippleIndication
-import canopy.ui.animateLayerColor
 import canopy.ui.askRemoveProjectConfirm
-import canopy.ui.pageTransitionIsAnimated
 import canopy.ui.ScanSheet
-import canopy.ui.PageRise
 import canopy.ui.SheetScrim
 import canopy.ui.SkinBackdrop
 import canopy.ui.Skins
-import canopy.ui.enterTween
-import canopy.ui.exitTween
 import canopy.ui.retainLast
 import canopy.ui.subtleLayer
 import canopy.ui.tintPressed
@@ -91,6 +78,8 @@ import canopy.ui.BoardPage
 import canopy.ui.BulkUpdateConfirmDialog
 import canopy.ui.ConfidencePage
 import canopy.ui.DashboardPage
+import canopy.ui.DropdownMenu
+import canopy.ui.DropdownMenuItem
 import canopy.ui.fluentColorScheme
 import canopy.ui.FluentShapes
 import canopy.ui.FluentTypography
@@ -190,7 +179,6 @@ fun App(
             ConfStore.readKey("app.reducedMotion")?.toBooleanStrictOrNull() ?: false
         }
         Motion.reducedMotion = reducedMotion
-        Motion.animate = !reducedMotion
         // 旧版本只有一把全局 key：启动时迁移到当时配置的渠道，之后各渠道严格独立。
         val resolved = withContext(Dispatchers.IO) {
             val saved = ConfStore.readAi()
@@ -525,12 +513,8 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
                 // ⚠️ 只在**有项目**时出现——没项目时范围选择器没有第二个选项，
                 // 它就是一根装饰条（mac 原话）。范围选择器 + 双轨链都在这条上。
                 // 设置页不挂工作条（mac 设置是独立窗口，上面没有范围选择器与更新按钮）。
-                // 进出有过渡（高度 + 淡入淡出）：原来进设置页时工作条「啪」地消失、页面整体上跳 45dp
-                AnimatedVisibility(
-                    visible = projects.isNotEmpty() && route != Route.SETTINGS,
-                    enter = expandVertically(enterTween(), expandFrom = Alignment.Top) + fadeIn(enterTween()),
-                    exit = shrinkVertically(exitTween(), shrinkTowards = Alignment.Top) + fadeOut(exitTween()),
-                ) { WorkBar(model) }
+                // macOS 基准里工作条随页面直接显隐，不做高度展开动画。
+                if (projects.isNotEmpty() && route != Route.SETTINGS) WorkBar(model)
                 // 全局反馈条（mac PanelView 的 lastError / 写操作结果）：在看板、里程碑、置信度、
                 // 体检、设置页点「停止更新」或里程碑增删，原来没有任何可见反馈。
                 // 项目详情页有自己的结果行（带就地「AI 解读」），不重复显示；
@@ -567,31 +551,23 @@ internal fun AppModel.Route.graphKind(): GraphKind? = when (this) {
 }
 
 /**
- * 主区页面舞台（两层）：
+ * 主区页面舞台：页面选择直接切换，对齐 macOS `switch model.selection` 的瞬时行为。
  *
- * ① **图谱两页**——跟着仓库走的独立页面（用户定稿：不弹窗、专门一页）。进出都是**瞬时**的，不参与过渡。
- *
- * ② **其余页面**——AnimatedContent：新页淡入上浮（150ms 减速）、旧页同时快退（75ms 加速），
- *   任何一帧内容区都不是空的。原来是 when(route) 硬切。
- *
- * 【图谱页为什么是硬切、也不能「常驻」在别的页面底下】2026-12-05 真窗口录帧量到的（数据见 PLAN.md）：
- * 这一版 WebView 库 + Skiko 在 Linux 上是**重型**互操作——WebView 是一个真实的 X 子窗口
- * （sun-awt-X11-XCanvasPeer），画布上给它留的是一个深色的「洞」：
- *   · Compose 里的任何内容（别的页面、遮罩、淡入淡出）都盖不住它：回到别的页面后它照样压在最上面；
- *   · 给它那一层挂透明度、或改它的几何（裁剪 / 报 0×0 / 重新显示）：进出各闪 1–2 帧垃圾画面或深色空白。
- * 所以藏不住、留不得：进页即建浏览器，离页即销（与改造前相同）。「常驻槽 + 淡出泊车」「常驻槽 + 幕布」
- * 两种做法都实测过、都不成立，已撤销；重进的耗时靠 NavTrace 打点（CANOPY_NAV_TRACE=1）如实量。
+ * 图谱两页仍是独立仓库页面，且继续瞬时进出：Linux JCEF 是真实 X 子窗口，Compose 的淡入淡出
+ * 会画出垃圾帧，不能用普通页面过渡包住。引擎生成 HTML 内部的动画不属于客户端 motion。
  */
 @Composable
 private fun PageStage(model: AppModel, route: AppModel.Route, selected: String?) {
-    val density = LocalDensity.current
     val graphKind = route.graphKind()
     val status by model.status.collectAsState()
     val graphProject = selected ?: status?.projects?.firstOrNull { it.isReadable }?.name
 
-    LaunchedEffect(route, selected) { NavTrace.start("route=$route project=$selected") }
+    LaunchedEffect(route, selected) {
+        NavTrace.start("route=$route project=$selected")
+        withFrameNanos { }
+        NavTrace.mark("page-first-frame key=$route")
+    }
 
-    // ① 图谱两页：瞬时进出
     if (graphKind != null) {
         // 路由守卫没给出仓库（一个项目都没有）：如实说，不画没有主体的图
         if (graphProject.isNullOrBlank()) GraphNoProject() else GraphPage(
@@ -600,41 +576,18 @@ private fun PageStage(model: AppModel, route: AppModel.Route, selected: String?)
             graphProject,
             initialConfidenceEvaluation = route == AppModel.Route.CONFIDENCE || route == AppModel.Route.PATCHCHECK,
         )
+        return
     }
 
-    // ② 其余页面
-    AnimatedContent(
-        targetState = if (graphKind != null) null else route,
-        transitionSpec = {
-            val rise = with(density) { PageRise.roundToPx() }
-            if (!pageTransitionIsAnimated(initialState, targetState)) {
-                // 进图谱页：这一页直接让位（图谱页是瞬时进来的，旧页不淡出——淡出的那几帧会压在 WebView 上）
-                fadeIn(snap()) togetherWith fadeOut(snap())
-            } else if (initialState == null) {
-                // 出图谱页：WebView 已经销毁，新页照常淡入上浮
-                (fadeIn(enterTween()) + slideInVertically(enterTween()) { rise }) togetherWith fadeOut(snap())
-            } else {
-                (fadeIn(enterTween()) + slideInVertically(enterTween()) { rise }) togetherWith fadeOut(exitTween())
-            }
-        },
-        modifier = Modifier.fillMaxSize(),
-        label = "page",
-    ) { key ->
-        LaunchedEffect(key) {
-            withFrameNanos { }
-            NavTrace.mark("page-first-frame key=$key")
-        }
-        when (key) {
-            Route.DASHBOARD -> DashboardPage(model)
-            Route.BOARD -> BoardPage(model)
-            Route.MILESTONES -> MilestonesPage(model)
-            // 旧深链已由 graphKind() 收敛到代码图谱；这里不再渲染独立置信度/补丁页。
-            Route.CONFIDENCE, Route.PATCHCHECK -> Unit
-            Route.PROJECT -> ProjectDetailView(model)
-            Route.SETTINGS -> SettingsPage(model)
-            // 图谱两页在舞台的第一层（瞬时进出；用户定稿：不弹窗、专门一页、入口在仓库里）
-            else -> {}
-        }
+    when (route) {
+        Route.DASHBOARD -> DashboardPage(model)
+        Route.BOARD -> BoardPage(model)
+        Route.MILESTONES -> MilestonesPage(model)
+        // 旧深链已由 graphKind() 收敛到代码图谱；这里不再渲染独立置信度/补丁页。
+        Route.CONFIDENCE, Route.PATCHCHECK -> Unit
+        Route.PROJECT -> ProjectDetailView(model)
+        Route.SETTINGS -> SettingsPage(model)
+        Route.GRAPH, Route.ARCH -> Unit // graphKind 已在上方处理
     }
 }
 
@@ -655,9 +608,8 @@ fun NavGroupLabel(label: String) {
 
 @Composable
 fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentIcon? = null, onClick: () -> Unit) {
-    // Fluent NavigationView 形态：选中 = 左 accent pill 指示条 + accent 10% 分层底（150ms 渐变），
-    // 文字保持 primary（Fluent 选中不改文字色为白）。悬停提亮、按下走按下面（层反馈见 Interactions.kt）——
-    // 原来只有「选中」有动画，鼠标扫过整列导航没有任何反应，按下是一圈 Material 波纹。
+    // Fluent NavigationView 形态：选中 = 左 accent pill 指示条 + accent 10% 分层底，
+    // 选择状态瞬时落位；hover / 按下只保留 120ms 层反馈。
     val interaction = remember { MutableInteractionSource() }
     val idle = if (selected) Palette.Accent.copy(alpha = 0.10f) else Color.Transparent
     val layer = Modifier.subtleLayer(
@@ -677,13 +629,8 @@ fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentI
             .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = Space.md, vertical = Space.sm),
     ) {
-        // Fluent 选中 pill 指示条（3dp 宽 16dp 高圆条，accent）：选中时 75ms 到位、取消时 150ms 退
-        // 与透明之间的颜色动画走预乘插值（Interactions.kt 的 animateLayerColor）：非预乘的话它会先闪一下黑
-        val pill by animateLayerColor(
-            if (selected) Palette.AccentText else Color.Transparent,
-            if (selected) Motion.fast else Motion.normal,
-            label = "navPill",
-        )
+        // Fluent 选中 pill 指示条（3dp 宽 16dp 高圆条，accent）：选择时立即到位，不做滑动/淡入。
+        val pill = if (selected) Palette.AccentText else Color.Transparent
         Box(
             Modifier.width(3.dp).height(16.dp)
                 .drawBehind { drawRoundRect(pill, cornerRadius = CornerRadius(2.dp.toPx())) }
@@ -710,22 +657,15 @@ fun NavItem(label: String, selected: Boolean, count: Long? = null, icon: FluentI
 
 /**
  * 页面顶部的反馈条：写操作结果一行 / 最近的读取错误；可关。
- * 出现 / 消失有过渡（高度展开 + 淡入；收起 75ms）：原来一出现整页内容被顶下去、一关又弹回来。
- * 退场的那几帧业务值已清空而条还在收——留住最后一条给退场用，不在收的半途变成一条空白。
+ * macOS 基准里结果条随状态直接显隐，不做高度展开动画。
  */
 @Composable
 private fun FeedbackStrip(model: AppModel) {
     val result by model.lastResult.collectAsState()
     val error by model.lastError.collectAsState()
-    var lastMsg by remember { mutableStateOf<Pair<String?, String?>?>(null) }
-    if (result != null || error != null) lastMsg = result to error
-    AnimatedVisibility(
-        visible = result != null || error != null,
-        enter = expandVertically(enterTween(), expandFrom = Alignment.Top) + fadeIn(enterTween()),
-        exit = shrinkVertically(exitTween(), shrinkTowards = Alignment.Top) + fadeOut(exitTween()),
-    ) {
-        val shown = lastMsg?.first
-        val shownError = lastMsg?.second
+    if (result != null || error != null) {
+        val shown = result
+        val shownError = error
         Row(
             Modifier.fillMaxWidth().background(Palette.Inlay)
                 .drawBehind {
@@ -765,8 +705,13 @@ fun RepoItem(
     onDelete: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    // Fluent：选中 = accent 8% 分层底（150ms 渐变），pill 指示条交给 NavItem 一级导航。
-    // 悬停提亮、按下走按下面——原来仓库行完全没有悬停反应，按下是 Material 波纹。
+    // 删除是破坏动作，不能把垃圾桶直接摆在行尾：三个点菜单与右键菜单共享同一个回调，
+    // 菜单项再进窗口级确认框。两个入口都只消费自己的点击，不触发行打开。
+    var menuOpen by remember { mutableStateOf(false) }
+    val contextItems = remember(onDelete) {
+        listOf(ContextMenuItem(L10n.t("cmp.repo.remove")) { onDelete?.invoke() })
+    }
+    // Fluent：选中 = accent 8% 分层底；悬停提亮、按下走按下面。
     val interaction = remember { MutableInteractionSource() }
     val idle = if (selected) Palette.Accent.copy(alpha = 0.08f) else Color.Transparent
     val layer = Modifier.subtleLayer(
@@ -777,42 +722,60 @@ fun RepoItem(
         pressed = if (selected) tintPressed(idle) else Palette.CardPressed,
         backdrop = Palette.Sidebar,
     )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(layer)
-            // 读不出的行也能点进去看原因（enabled = !unreadable 等于把失败藏起来）
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
-            .padding(horizontal = Space.md, vertical = Space.xs),
-    ) {
-        // 状态点读引擎的分支档位（mac StatusDot(status:) 对位）；读不出来 = 红点
-        Box(
-            Modifier.size(8.dp).background(repoRowTint(status, unreadable), androidx.compose.foundation.shape.CircleShape)
-        )
-        Spacer(Modifier.width(Space.sm))
-        Text(
-            label,
-            style = Type.micro.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-            color = if (unreadable) Palette.TextSecondary else Palette.TextPrimary,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        dirtyCount?.let {
-            Spacer(Modifier.width(Space.xs))
-            Box(Modifier.size(6.dp).background(Palette.Amber, androidx.compose.foundation.shape.CircleShape))
-            Spacer(Modifier.width(Space.xs))
-            Text(it.toString(), style = Type.micro, color = Palette.AmberText)
-        }
-        onDelete?.let { remove ->
-            Spacer(Modifier.width(Space.xs))
-            HelpTooltip(L10n.t("cmp.repo.remove")) {
-                IconButton(
-                    FluentIcon.Delete,
-                    onClick = remove,
-                    tint = Palette.RedText,
-                    modifier = Modifier.semantics { contentDescription = L10n.t("cmp.repo.remove") },
-                )
+    ContextMenuArea(items = { contextItems }, enabled = onDelete != null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(layer)
+                // 读不出的行也能点进去看原因（enabled = !unreadable 等于把失败藏起来）
+                .clickable(interactionSource = interaction, indication = null) { onClick() }
+                .padding(horizontal = Space.md, vertical = Space.xs),
+        ) {
+            // 状态点读引擎的分支档位（mac StatusDot(status:) 对位）；读不出来 = 红点
+            Box(
+                Modifier.size(8.dp).background(repoRowTint(status, unreadable), androidx.compose.foundation.shape.CircleShape)
+            )
+            Spacer(Modifier.width(Space.sm))
+            Text(
+                label,
+                style = Type.micro.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                color = if (unreadable) Palette.TextSecondary else Palette.TextPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            dirtyCount?.let {
+                Spacer(Modifier.width(Space.xs))
+                Box(Modifier.size(6.dp).background(Palette.Amber, androidx.compose.foundation.shape.CircleShape))
+                Spacer(Modifier.width(Space.xs))
+                Text(it.toString(), style = Type.micro, color = Palette.AmberText)
+            }
+            onDelete?.let { remove ->
+                Spacer(Modifier.width(Space.xs))
+                Box {
+                    HelpTooltip(L10n.t("cmp.repo.actions")) {
+                        IconButton(
+                            FluentIcon.MoreVertical,
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.semantics { contentDescription = L10n.t("cmp.repo.actions") },
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconBox(FluentIcon.Delete, size = 14.dp, tint = Palette.RedText)
+                                    Spacer(Modifier.width(Space.sm))
+                                    Text(L10n.t("cmp.repo.remove"), style = Type.body, color = Palette.RedText)
+                                }
+                            },
+                            onClick = {
+                                menuOpen = false
+                                remove()
+                            },
+                        )
+                    }
+                }
             }
         }
     }

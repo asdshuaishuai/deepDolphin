@@ -10,12 +10,12 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **413 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **417 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 最新发行包：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
-  `622607ba12cc5667bd1032125840ac6e53ebbb24df2141ff9a593ccc7c9968c6`）已在临时 HOME 完成安装、
-  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=1060`），确认刷新与更新入口不再重复。
+  `f75e3dea7804305ad412bb8ecd8e9c7e52fcc456ce16b7e5226ff70231338458`）已在临时 HOME 完成安装、
+  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=1045`），确认三个点菜单与 macOS 动效批已进入包内。
   用户真实安装目录未热替换——当前有正在运行的 Canopy，最新包待该实例退出后同路径覆盖安装。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
   系统 agent 通过可执行探测、headless/JSON/MCP/plan 能力识别后接入，默认只读。
@@ -50,6 +50,10 @@
 - **动作去重批（2026-12-17）**：全局刷新只保留菜单条右侧常驻按钮，浅/深更新只保留 WorkBar；
   操作菜单仅保留停止更新。仪表盘、看板、详情不再重复摆放刷新/更新；图谱页刷新只管重载已有产物。
   新增源码归属判据与真红负控，禁缓存全量 **414 项，413 passed / 1 skipped / 0 failed**。
+- **macOS 动效对齐批（2026-12-17）**：按 SwiftUI `DSMotion` 收敛为 quick 120ms easeOut / standard 200ms easeInOut；
+  页面、列表、Tab、disclosure、骨架不再做自定义动画，卡片不再上浮；sheet 只淡入淡出，agent transcript
+  新增 200ms 自动滚动。仓库删除收进行尾三个点与右键共享菜单，必须再走确认框。禁缓存全量
+  **418 项，417 passed / 1 skipped / 0 failed**。
 - 图谱两页的**嵌入尺寸融合**（2026-11-26）：产物按拿到的视口排布（引擎侧：架构图泳道折行、热力图按区域选列），
   外壳这边把回执挪进页头、底部不再压条、把控件高 / 圆角令牌递给产物、窗口最小 960×640。详见 PLAN.md。
   客户端退回没有尺寸令牌的写法也不坏——产物那边每个变量都有回退值。
@@ -125,8 +129,9 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 - C2 周期轮询 5 分钟 + 手动刷新（AppModel.startPolling；refreshAll 逐源失败不短路）。
 - 定时更新（自动化 tab）：AppModel 协程定时器，首轮延迟 10 分钟防启动即全量更新；与 mac
   差异如实：无守护进程，随应用存活、退出即停；系统通知/AI 简报未接。
-- 仓库列表每行提供删除按钮：无效/不可读仓库也可移除；点击后走窗口级确认，只删除引擎注册项，
-  不删除磁盘仓库文件。删除当前正在查看的仓库时先回仪表盘，再刷新列表。
+- 仓库列表每行提供“三个点”操作菜单，也支持右键打开同一菜单；无效/不可读仓库也可移除。
+  删除项不在行尾直接露出，点击后仍走窗口级确认，只删除引擎注册项，不删除磁盘仓库文件。
+  删除当前正在查看的仓库时先回仪表盘，再刷新列表。
 - 侧栏搜索：项目名 + 分支名大小写不敏感子串过滤，空结果两态分开说（本来就没有 ≠ 没匹配上），
   匹配时给「匹配 N / M 个仓库」行；Ctrl+F 聚焦搜索框。
 - 窗口级快捷键（ShortcutMap 单点声明，与 mac 全表一一对应、⌘→Ctrl）：视图 Ctrl+1/2/3/7/8、
@@ -241,12 +246,13 @@ src/jvmTest/kotlin/
   engine/ContractTest.kt        fixtures 契约回归（真实引擎输出，缺必知键=契约过旧）
   ui/ConfidencePagesTest.kt     置信度/补丁体检判据（17 条：含覆盖面摘要、按类别筛）
   ui/TypeScaleTest.kt           字号档判据（2 条：最小字号 ≥ 12sp、display 档等宽数字）
-  ui/MotionTest.kt              动效令牌与层反馈判据（17 条：时长曲线、预乘插值不经过半透明黑、按下色逐皮肤保 4.5、
-                                页签区间、骨架带、解析缓存、确认框只执行一次、图谱页不参与过渡、水波纹两道守卫、
+  ui/MotionTest.kt              动效令牌与层反馈判据（19 条：macOS 两档时长曲线、预乘插值不经过半透明黑、按下色逐皮肤保 4.5、
+                                页签区间、骨架静态、解析缓存、确认框只执行一次、页面舞台无过渡、水波纹两道守卫、
                                 动画层上不许再叠静态底色）
-  ui/InteractionUiTest.kt       交互反馈离屏像素判据（12 条：层反馈逐态量、退场播完才撤、中途反悔接着淡回、
+  ui/InteractionUiTest.kt       交互反馈离屏像素判据（13 条：层反馈逐态量、退场播完才撤、中途反悔接着淡回、
                                 预乘淡入逐帧不发暗、侧栏层悬停/按下色、动画值只在绘制期读、选中胶囊反馈、
-                                下划线滑动、进入过渡首帧）
+                                下划线立即到位、骨架静态、进入过渡首帧）
+  ui/AgentScrollTest.kt          agent transcript 自动滚动判据（不先跳末尾、半程在两端之间、200ms 后末项可见）
   ui/GraphParseTest.kt          render 回执/路径提取/页头紧凑阈值/泳道标签对比度（按皮肤逐条量）判据（26 条）
   ui/IconAssetTest.kt           窗口图标判据：资源与 assets/icon/out 同一份字节、「森林谱系」几何配色、无第二份拷贝（3 条）
   ui/GraphHeaderLayoutTest.kt   图谱页头离屏布局判据（3 条：窄内容区标题单行、副标题让位、无回执时按钮仍在）

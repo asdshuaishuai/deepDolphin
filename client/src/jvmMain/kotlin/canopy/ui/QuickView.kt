@@ -21,11 +21,6 @@
 
 package canopy.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -148,12 +143,8 @@ fun QuickViewDialog(
                     Text(it, style = Type.label, color = Palette.TextSecondary, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                // 刷新中的转圈横向展开 / 收起，不把标题挤一下
-                AnimatedVisibility(
-                    visible = refreshing,
-                    enter = fadeIn(enterTween()) + expandHorizontally(enterTween(), expandFrom = Alignment.Start),
-                    exit = fadeOut(exitTween()) + shrinkHorizontally(exitTween(), shrinkTowards = Alignment.Start),
-                ) {
+                // 刷新中的转圈直接显隐，不做横向展开动画。
+                if (refreshing) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(12.dp), color = Palette.AccentText, strokeWidth = 2.dp)
                         Spacer(Modifier.width(Space.xs))

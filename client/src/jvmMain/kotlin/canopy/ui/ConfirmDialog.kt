@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import canopy.ui.standardTween
+import canopy.ui.quickTween
 
 /** 一次确认请求：标题 / 正文 / 确认键文案 + 确认后的动作。 */
 data class ConfirmRequest(
@@ -100,7 +102,7 @@ fun ConfirmHost(model: AppModel) {
 
 /**
  * 模态遮罩（Fluent ContentDialog 的 smoke layer）：任一弹层 / 确认框在时盖住整窗，随开关淡入淡出——
- * 时间与弹层自身一致（进 300ms、退 150ms）。弹窗本身是独立窗口，坐在遮罩之上；
+ * 时间与弹层自身一致（进 200ms、退 120ms）。弹窗本身是独立窗口，坐在遮罩之上；
  * 主窗口的输入由弹窗的模态性挡住，遮罩只负责把「底下这层现在不可点」画出来。
  */
 @Composable
@@ -113,8 +115,8 @@ fun SheetScrim(model: AppModel) {
     val confirm by model.confirm.collectAsState()
     AnimatedVisibility(
         visible = scan != null || agent || bulk != null || report != null || commit != null || confirm != null,
-        enter = fadeIn(enterTween(Motion.slow)),
-        exit = fadeOut(exitTween(Motion.slow)),
+        enter = fadeIn(standardTween()),
+        exit = fadeOut(quickTween()),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize().background(Palette.Scrim))
