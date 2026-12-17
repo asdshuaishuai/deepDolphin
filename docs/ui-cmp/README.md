@@ -196,6 +196,7 @@ CMP 客户端的窗口 / 打包器 / 桌面项此前从没接过这套资产（�
 | 文件 | 内容 |
 |---|---|
 | `2026-12-17-ui-perf/dashboard-1280.png` | 仪表盘 1270×830：lazy 项目行、 remembered 里程碑分组、单一工作条更新入口 |
+| `2026-12-17-ui-perf/packaged-dashboard-1280.png` | 最终 with-engine deb 在临时 HOME 安装后的仪表盘冒烟：引擎、三个隔离仓库与 lazy 项目行均正常 |
 | `2026-12-17-ui-perf/settings-general-1280.png` | 设置 · 通用 1270×830：新增「减少动态效果」，配置读取不再阻塞 composition |
 | `2026-12-17-ui-perf/settings-general-960.png` | 设置 · 通用 960×640：滚动区只消费剩余高度，底部自启动卡仍可滚动到达 |
 | `2026-12-17-ui-perf/milestones-1280.png` | 里程碑 1270×830：仓库分组与稳定 key 的 lazy 行 |

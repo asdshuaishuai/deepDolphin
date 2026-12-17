@@ -1556,3 +1556,21 @@ sidecar），不提供裸 deb 作为发行路径。
   AI 设置页与里程碑 sheet 的真窗口交互图未补拍，离屏判据覆盖其布局与交互。
 - 边界：未做逐帧性能 profiling；模态 Dialog 的 150ms 退场仍保持模态，减少动态效果开启时退场立即释放；
   真窗口 200% 字体缩放未补拍（锁屏窗口存在，遵循「锁屏不发键鼠」纪律）。
+
+## 最终发行包验证（2026-12-17）
+
+- 唯一发行物：`client/build/compose/binaries/main/deb/canopy_0.1.0_amd64-with-engine.deb`，109 MB，
+  SHA-256 `393efc06674fbaa72b8871e1ab3c71dc83ad3e86c574419cf1af67dd81be5890`。
+- 临时 HOME 安装链通过：`install-user.sh` 只接受 with-engine 包，客户端启动器、引擎启动器、
+  `cambium.bin`、`opencodereview` 与 LICENSE 四件套齐全；捆绑引擎自检
+  `Cambium Engine 0.3.0 (Cangjie 1.0.5 LTS)`。引擎与 sidecar 的 SHA-256 和本机来源逐字节一致。
+- 安装 jar 与 `build/compose/tmp/main-release/proguard/canopy-client-jvm-0.1.0.jar` SHA-256 一致
+  （`f0302cb48f5407c4b5b007623bf5604d8ff46599aa5d17d793e23303988f361f`），685 个 entry 完全相同，
+  `models/models-dev.json` 已打入 jar。
+- 打包态真窗口冒烟：临时 HOME + 隔离 `DEEPGIT_HOME` 副本 + 三个隔离 git 仓库，`STARTUP_MS=934`，
+  仪表盘首帧 327ms，3 个项目全部可读；截图归档
+  `docs/ui-cmp/2026-12-17-ui-perf/packaged-dashboard-1280.png`。首次冒烟因临时 HOME 使本机
+  `~/.local/bin/git` 包装器找不到它自己的 `git-deb` 而正确显示引擎错误；改用系统 `/usr/bin/git`
+  后复跑通过，未改动用户 git 包装器或真实安装。
+- 用户真实安装目录未覆盖：当前有用户正在运行的 `~/.local/opt/canopy/bin/canopy`，安装脚本按设计拒绝
+  热替换。最新包已完成临时 HOME 安装与冒烟，待该实例退出后可同路径覆盖安装。

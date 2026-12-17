@@ -13,6 +13,10 @@
 - 判据门禁绿：`scripts/build.sh --test` → **408 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
+- 最新发行包：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
+  `393efc06674fbaa72b8871e1ab3c71dc83ad3e86c574419cf1af67dd81be5890`）已在临时 HOME 完成安装、
+  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=934`）。用户真实安装目录未热替换——
+  当前有正在运行的 Canopy，最新包待该实例退出后同路径覆盖安装。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
   系统 agent 通过可执行探测、headless/JSON/MCP/plan 能力识别后接入，默认只读。
 - 本机安装的是用户级完整包 `~/.local/opt/canopy`（Canopy + Cambium 0.3.0 + OpenCodeReview 委托 sidecar），
