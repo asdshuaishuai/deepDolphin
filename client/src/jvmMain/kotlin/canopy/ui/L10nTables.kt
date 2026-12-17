@@ -2225,21 +2225,22 @@ Canopy 基于以下开源项目构建——感谢这些项目及其社区的每�
 
 - **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
 - **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Koog** 1.4.0 — Apache License 2.0 — [github.com/JetBrains/koog](https://github.com/JetBrains/koog)（客户端内置 agent 执行框架）
 - **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（随附 Skia 及其第三方组件，完整声明见其仓库 THIRD_PARTY_NOTICES）
 
 ### 语言与异步
 
-- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
-- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+- **kotlinx.coroutines** 1.10.2 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.10.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
 
 ### 网络
 
-- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **Ktor** 3.3.3 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
 - **OkHttp**（Ktor 客户端引擎）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
 
 ### 网页渲染（热力图 / 架构图）
 
-- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **Compose WebView Multiplatform** 2.0.3 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
 - **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 运行时按需获取；JCEF 为 LGPL-2.1 与 Apache-2.0 双许可，CEF 为 BSD-3-Clause，Chromium 内部组件各自许可——详见 [datlag/KCEF](https://github.com/datlag/KCEF) 与 [JetBrains/jcef](https://github.com/JetBrains/jcef) 的仓库声明
 
 ### 引擎与外部工具
@@ -2265,21 +2266,22 @@ grouped by purpose and sorted by name within each group.
 
 - **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
 - **Compose Multiplatform** (Desktop / Foundation / Material3 / UI) — Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Koog** 1.4.0 — Apache License 2.0 — [github.com/JetBrains/koog](https://github.com/JetBrains/koog)(in-client agent execution framework)
 - **Skiko (Skia for Kotlin)** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko) (bundles Skia and its third-party components; see THIRD_PARTY_NOTICES in the Skiko repository for the full statements)
 
 ### Language & Concurrency
 
-- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
-- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+- **kotlinx.coroutines** 1.10.2 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.10.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
 
 ### Networking
 
-- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **Ktor** 3.3.3 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
 - **OkHttp** (Ktor client engine) — Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
 
 ### Web Rendering (heat map / architecture)
 
-- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **Compose WebView Multiplatform** 2.0.3 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
 - **KCEF / JCEF / CEF (Chromium Embedded Framework)** — fetched on demand; JCEF is dual-licensed LGPL-2.1 / Apache-2.0, CEF is BSD-3-Clause, and Chromium's internal components carry their own licenses — see the repository statements at [datlag/KCEF](https://github.com/datlag/KCEF) and [JetBrains/jcef](https://github.com/JetBrains/jcef)
 
 ### Engine & External Tools
@@ -2304,21 +2306,22 @@ Canopy 基於以下開源專案構建——感謝這些專案及其社區的每�
 
 - **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
 - **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Koog** 1.4.0 — Apache License 2.0 — [github.com/JetBrains/koog](https://github.com/JetBrains/koog)（用戶端內建 agent 執行框架）
 - **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（随附 Skia 及其第三方组件，完整声明见其仓库 THIRD_PARTY_NOTICES）
 
 ### 語言與非同步
 
-- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
-- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+- **kotlinx.coroutines** 1.10.2 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.10.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
 
 ### 网络
 
-- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **Ktor** 3.3.3 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
 - **OkHttp**（Ktor 客户端引擎）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
 
 ### 網頁渲染（熱力圖 / 架構圖）
 
-- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **Compose WebView Multiplatform** 2.0.3 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
 - **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 运行时按需获取；JCEF 为 LGPL-2.1 与 Apache-2.0 双许可，CEF 为 BSD-3-Clause，Chromium 内部组件各自许可——详见 [datlag/KCEF](https://github.com/datlag/KCEF) 与 [JetBrains/jcef](https://github.com/JetBrains/jcef) 的仓库声明
 
 ### 引擎與外部工具
@@ -2344,21 +2347,22 @@ Canopy は以下のオープンソースプロジェクトの上に成り立っ�
 
 - **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
 - **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Koog** 1.4.0 — Apache License 2.0 — [github.com/JetBrains/koog](https://github.com/JetBrains/koog)（クライアント内蔵の agent 実行フレームワーク）
 - **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（同梱の Skia とサードパーティコンポーネントの完全な表記は、Skiko リポジトリの THIRD_PARTY_NOTICES を参照）
 
 ### 言語と非同期
 
-- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
-- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+- **kotlinx.coroutines** 1.10.2 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.10.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
 
 ### ネットワーク
 
-- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **Ktor** 3.3.3 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
 - **OkHttp**（Ktor クライアントエンジン）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
 
 ### WebView 描画（ヒートマップ / アーキテクチャ図）
 
-- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **Compose WebView Multiplatform** 2.0.3 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
 - **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 必要に応じて実行時に取得；JCEF は LGPL-2.1 と Apache-2.0 のデュアルライセンス、CEF は BSD-3-Clause、Chromium 内部コンポーネントは各々のライセンス——詳細は [datlag/KCEF](https://github.com/datlag/KCEF) と [JetBrains/jcef](https://github.com/JetBrains/jcef) のリポジトリ声明を参照
 
 ### エンジンと外部ツール

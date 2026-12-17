@@ -28,6 +28,8 @@ kotlin {
                 implementation("org.jetbrains.compose.material3:material3-desktop:1.13.0")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
+                // 内置 agent 执行框架：工具循环、事件、取消与 MCP 接入由 Koog 承担。
+                implementation("ai.koog:koog-agents-jvm:1.4.0")
                 // WebView（JCEF/CEF）：只用于代码图谱 / 架构图两页的引擎 HTML 产物。
                 implementation("io.github.kevinnzou:compose-webview-multiplatform:2.0.3")
                 // WebView 的离屏渲染靠 JOGL；KCEF 只带主 jar，**各平台本地库必须显式声明**。

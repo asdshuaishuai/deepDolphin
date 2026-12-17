@@ -8,21 +8,22 @@ Canopy は以下のオープンソースプロジェクトの上に成り立っ�
 
 - **Kotlin Standard Library** — Apache License 2.0 — [github.com/JetBrains/kotlin](https://github.com/JetBrains/kotlin)
 - **Compose Multiplatform**（Desktop / Foundation / Material3 / UI）— Apache License 2.0 — [github.com/JetBrains/compose-multiplatform](https://github.com/JetBrains/compose-multiplatform)
+- **Koog** 1.4.0 — Apache License 2.0 — [github.com/JetBrains/koog](https://github.com/JetBrains/koog)（クライアント内蔵の agent 実行フレームワーク）
 - **Skiko（Skia for Kotlin）** — Apache License 2.0 — [github.com/JetBrains/skiko](https://github.com/JetBrains/skiko)（同梱の Skia とサードパーティコンポーネントの完全な表記は、Skiko リポジトリの THIRD_PARTY_NOTICES を参照）
 
 ### 言語と非同期
 
-- **kotlinx.coroutines** 1.9.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
-- **kotlinx.serialization** 1.7.3 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
+- **kotlinx.coroutines** 1.10.2 — Apache License 2.0 — [github.com/Kotlin/kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)
+- **kotlinx.serialization** 1.10.0 — Apache License 2.0 — [github.com/Kotlin/kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
 
 ### ネットワーク
 
-- **Ktor** 3.0.0 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
+- **Ktor** 3.3.3 — Apache License 2.0 — [github.com/ktorio/ktor](https://github.com/ktorio/ktor)
 - **OkHttp**（Ktor クライアントエンジン）— Apache License 2.0 — [github.com/square/okhttp](https://github.com/square/okhttp)
 
 ### WebView 描画（ヒートマップ / アーキテクチャ図）
 
-- **Compose WebView Multiplatform** 1.9.40 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
+- **Compose WebView Multiplatform** 2.0.3 — Apache License 2.0 — [github.com/KevinnZou/compose-webview-multiplatform](https://github.com/KevinnZou/compose-webview-multiplatform)
 - **KCEF / JCEF / CEF（Chromium Embedded Framework）** — 必要に応じて実行時に取得；JCEF は LGPL-2.1 と Apache-2.0 のデュアルライセンス、CEF は BSD-3-Clause、Chromium 内部コンポーネントは各々のライセンス——詳細は [datlag/KCEF](https://github.com/datlag/KCEF) と [JetBrains/jcef](https://github.com/JetBrains/jcef) のリポジトリ声明を参照
 
 ### エンジンと外部ツール

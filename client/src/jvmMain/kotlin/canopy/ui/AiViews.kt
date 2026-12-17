@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import canopy.ai.*
+import canopy.agent.SystemAgent
+import canopy.agent.SystemAgentDiscovery
+import canopy.agent.discoverSystemAgents
 import canopy.engine.EngineLocator
 import canopy.sysint.LEGACY_AUTOSTART_FILE
 import canopy.sysint.SysInt
@@ -676,6 +679,88 @@ fun AiSettingsPane(model: AppModel) {
             // 逻辑与 IO 在 canopy/agent/AgentIntegration.kt（纯函数判据见 AgentIntegrationTest）。
             AgentIntegrationCard(model)
         }
+        SystemAgentCard()
+    }
+}
+
+/** 系统 agent 探测与后端选择：配置目录存在不等于可执行，写能力必须显式开放。 */
+@Composable
+private fun SystemAgentCard() {
+    var discovery by remember { mutableStateOf<SystemAgentDiscovery?>(null) }
+    var mode by remember { mutableStateOf(ConfStore.readKey("ai.agentBackend") ?: "auto") }
+    var selectedId by remember { mutableStateOf(ConfStore.readKey("ai.systemAgentId") ?: "") }
+    var allowWrites by remember { mutableStateOf(ConfStore.readKey("ai.systemAgentAllowWrites") == "true") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        discovery = withContext(Dispatchers.IO) { discoverSystemAgents() }
+    }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text(L10n.t("cmp.agent.systemTitle"), style = Type.section)
+        Spacer(Modifier.height(Space.xs))
+        MarkdownText(L10n.t("cmp.agent.note"), style = Type.micro)
+        Spacer(Modifier.height(Space.sm))
+        val current = discovery
+        if (current == null) {
+            Text(L10n.t("cmp.agent.probing"), style = Type.body.copy(color = Palette.TextSecondary))
+        } else if (current.agents.isEmpty()) {
+            Text(L10n.t("cmp.agent.systemNone"), style = Type.body.copy(color = Palette.TextSecondary))
+        } else {
+            current.agents.forEach { agent ->
+                Text("${agent.displayName} · ${agent.version.ifBlank { "?" }}", style = Type.card)
+                Text(
+                    "${L10n.t("cmp.agent.capabilities")}: ${agent.capabilities.joinToString(", ") { it.name.lowercase() }}",
+                    style = Type.micro.copy(color = Palette.TextSecondary),
+                )
+                Spacer(Modifier.height(Space.xs))
+            }
+            Spacer(Modifier.height(Space.sm))
+            Text(L10n.t("cmp.agent.backend"), style = Type.micro)
+            FluentDropdown(
+                options = listOf(
+                    "auto" to L10n.t("cmp.agent.backendAuto"),
+                    "koog" to L10n.t("cmp.agent.backendKoog"),
+                    "system" to L10n.t("cmp.agent.backendSystem"),
+                ),
+                selectedKey = mode,
+                placeholder = "",
+                onSelect = {
+                    mode = it
+                    scope.launch(Dispatchers.IO) { ConfStore.writeKey("ai.agentBackend", it) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Space.sm))
+            Text(L10n.t("cmp.agent.selectAgent"), style = Type.micro)
+            FluentDropdown(
+                options = current.agents.map { it.id to it.displayName },
+                selectedKey = selectedId.ifBlank { current.agents.first().id },
+                placeholder = "",
+                onSelect = {
+                    selectedId = it
+                    scope.launch(Dispatchers.IO) { ConfStore.writeKey("ai.systemAgentId", it) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = allowWrites,
+                    onCheckedChange = {
+                        allowWrites = it
+                        scope.launch(Dispatchers.IO) { ConfStore.writeKey("ai.systemAgentAllowWrites", it.toString()) }
+                    },
+                )
+                Spacer(Modifier.width(Space.sm))
+                Text(L10n.t("cmp.agent.allowWrites"), style = Type.body)
+            }
+        }
+        current?.configuredButMissing?.takeIf { it.isNotEmpty() }?.let { missing ->
+            Spacer(Modifier.height(Space.sm))
+            Text(
+                "${L10n.t("cmp.agent.configuredMissing")}: ${missing.joinToString(", ")}",
+                style = Type.micro.copy(color = Palette.AmberText),
+            )
+        }
     }
 }
 
@@ -766,6 +851,13 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
     var events by remember { mutableStateOf(listOf<String>()) }
     val scope = rememberCoroutineScope()
     val cancelFlag = remember { java.util.concurrent.atomic.AtomicInteger(0) }
+    var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var activeCore by remember { mutableStateOf<canopy.ai.AgentCore?>(null) }
+    var systemAgents by remember { mutableStateOf<List<SystemAgent>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        systemAgents = withContext(Dispatchers.IO) { discoverSystemAgents().agents }
+    }
 
     // 预填任务自动发送（AIResultSheet 的「打开即跑」对位）；只发一次（messages 空时）
     fun send(q: String) {
@@ -777,26 +869,43 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
         events = emptyList()
         val history = messages
         messages = history + ChatMessage.makeUser(q)
-        scope.launch(Dispatchers.Default) {
+        val job = scope.launch(Dispatchers.Default) {
             val engine = model.engine
             val saved = ConfStore.readAi()
             val key = withContext(Dispatchers.IO) { SecretStore.loadKey() } ?: ""
             val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key)
-            val core = AgentCore(model.engine.bin.ifBlank { engineBinPath() })
-            val (convo, err) = core.run(
-                engine, q, history, scopeLabel, cfg, cancelFlag,
-            ) { ev ->
-                events = events + ev
+            val engineBin = model.engine.bin.ifBlank { engineBinPath() }
+            val mode = when (ConfStore.readKey("ai.agentBackend")) {
+                "koog" -> AgentBackendMode.KOOG
+                "system" -> AgentBackendMode.SYSTEM
+                else -> AgentBackendMode.AUTO
             }
-            kotlinx.coroutines.withContext(Dispatchers.Main) {
-                busy = false
-                if (err.isNotEmpty()) {
-                    errorBanner = err
-                } else {
-                    messages = convo
+            val systemAgent = systemAgents.firstOrNull { it.id == ConfStore.readKey("ai.systemAgentId") }
+            val allowWrites = ConfStore.readKey("ai.systemAgentAllowWrites") == "true"
+            val core = AgentCore(engineBin) { cfg ->
+                AgentRouter(engineBin, cfg, mode, systemAgent, allowWrites).select()
+            }
+            activeCore = core
+            try {
+                val (convo, err) = core.run(
+                    engine, q, history, scopeLabel, cfg, cancelFlag,
+                ) { ev ->
+                    events = events + ev
                 }
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    busy = false
+                    if (err.isNotEmpty()) {
+                        errorBanner = err
+                    } else {
+                        messages = convo
+                    }
+                }
+            } finally {
+                activeCore = null
+                activeJob = null
             }
         }
+        activeJob = job
     }
 
     LaunchedEffect(initialTask) {
@@ -813,6 +922,8 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
             }
             ActionText(L10n.t("agent.stop"), Palette.Amber, enabled = busy) {
                 cancelFlag.set(1)
+                activeCore?.cancel()
+                activeJob?.cancel()
                 busy = false
             }
             Spacer(Modifier.width(Space.sm))

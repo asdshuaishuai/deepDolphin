@@ -25,7 +25,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.atomic.AtomicInteger
 
-class AgentCore(private val engineBin: String) {
+class AgentCore(
+    private val engineBin: String,
+    private val backendFactory: (AIConfig) -> AgentBackend = { KoogAgentBackend(engineBin, it) },
+) {
 
     companion object {
         const val CONTEXT_BUDGET = 9000
@@ -136,7 +139,14 @@ class AgentCore(private val engineBin: String) {
         }
     }
 
-    /** 完整 agent 循环（IO 协程内调用）。失败：返回 error 非空；调用方把已发提问留回 history。 */
+    @Volatile private var activeBackend: AgentBackend? = null
+
+    /** 停止当前 agent：关闭 MCP 子进程；Koog 的 LLM 请求由调用方协程取消。 */
+    fun cancel() {
+        activeBackend?.close()
+    }
+
+    /** 完整 agent 循环由 Koog 承担；这里只做 UI 历史与取消 flag 的适配。 */
     suspend fun run(
         engine: Engine,
         question: String,
@@ -146,62 +156,27 @@ class AgentCore(private val engineBin: String) {
         cancelled: AtomicInteger? = null,
         onEvent: ((String) -> Unit)? = null,
     ): Pair<List<ChatMessage>, String> {
-        val aiEngine = AIEngineFactory.create(cfg)
-        var why = ""
-        if (!aiEngine.isConfigured { why = it }) {
-            return history to "AI 未配置：$why"
-        }
         if (cancelled?.get() == 1) return history to "AI 请求已取消。"
-
-        // ① 上下文包 + 工具清单
-        val contextRaw = try {
-            val (rc, out) = EngineLocator.run(engineBin, listOf("context", "--budget", "$CONTEXT_BUDGET", "--json"), 60)
-            if (rc == 0) out else "（上下文读取失败：引擎退出码 $rc）"
-        } catch (e: Exception) {
-            "（上下文读取失败：${e.message}）"
-        }
-        val (toolDefs, paramsByTool) = loadToolManifest(engine)
-
-        val system = buildString {
-            append("你是 Canopy 项目群进度面板的 AI 助手。范围：$targetLabel。")
-            append("只依据工具返回的引擎事实回答——工具没给的数据，如实说「不知道」。")
-            append("\n\n## 可用工具清单（引擎 tools --json 原文）\n")
-            append(toolDefs.joinToString("\n") { "- ${it.name}: ${it.description}（必填：${it.requiredParams.joinToString(",")}）" })
-            append("\n\n## 当前范围事实（引擎生成）\n")
-            append(contextRaw)
-        }
-
-        var convo = history + ChatMessage.makeUser(question)
-        var round = 0
-        while (round < MAX_ROUNDS) {
-            round += 1
-            if (cancelled?.get() == 1) return convo to "AI 请求已取消。"
-            val result = aiEngine.generate(GenerateRequest(system = system, messages = convo, tools = toolDefs))
-            if (!result.ok) return convo to result.error
-            if (result.toolCalls.isEmpty()) {
-                return (convo + ChatMessage.makeAssistant(result.text)) to ""
+        val backend = backendFactory(cfg)
+        activeBackend = backend
+        return try {
+            val result = backend.run(
+                AgentTask(
+                    prompt = question,
+                    system = "范围：$targetLabel。只依据引擎事实回答，不编造项目状态。",
+                    target = targetLabel,
+                ),
+                onEvent = onEvent ?: {},
+            )
+            val convo = history + ChatMessage.makeUser(question)
+            if (result.ok) {
+                (convo + ChatMessage.makeAssistant(result.text)) to ""
+            } else {
+                convo to (result.error ?: "Agent 执行失败")
             }
-            convo = convo + ChatMessage(Role.assistant, text = result.text, toolCalls = result.toolCalls)
-            var executedAny = false
-            for (call in result.toolCalls) {
-                if (cancelled?.get() == 1) return convo to "AI 请求已取消。"
-                onEvent?.invoke("🔧 ${call.name}")
-                val (ok, out) = executeTool(engine, call.name, call.argsJson, paramsByTool)
-                executedAny = executedAny || ok
-                onEvent?.invoke("   ${if (ok) "✓" else "✗"} ${call.name}")
-                convo = convo + ChatMessage.makeTool("工具 ${call.name} 执行${if (ok) "成功" else "失败"}：\n$out", call.id, !ok)
-            }
-            if (round == MAX_ROUNDS) {
-                return if (executedAny) {
-                    // 工具已执行 ≠ 失败：回喂最后一轮结果请模型收尾一次（不再允许工具调用）
-                    val last = aiEngine.generate(GenerateRequest(system = system, messages = convo, tools = emptyList()))
-                    if (last.ok) (convo + ChatMessage.makeAssistant(last.text)) to ""
-                    else convo to "已达工具调用轮次上限（$MAX_ROUNDS），且收尾生成失败：${last.error}"
-                } else {
-                    convo to "已达工具调用轮次上限（$MAX_ROUNDS），且模型未产出任何文本"
-                }
-            }
+        } finally {
+            activeBackend = null
+            backend.close()
         }
-        return convo to "agent 循环异常退出"
     }
 }

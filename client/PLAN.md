@@ -1428,3 +1428,22 @@ sidecar），不提供裸 deb 作为发行路径。
 - CLI 冒烟：`skill graph` 三个目标输出正确；`agent capabilities` 返回
   `targets=[codegraph, architecture]`、`codegraphModes=[basic, confidence-evaluation]`、
   `confidenceEvaluationBundle=[confidence, ocr, patch]`、32 个现行工具与 10 个废弃别名。
+
+## 内置 agent 批：Koog in-process + MCP 工具桥 + 系统 agent 探查（2026-12-17）
+
+- Koog 1.4.0 直接进入客户端进程，使用 `AIAgent` + `singleRunStrategy` + `ToolRegistry`；旧
+  `AgentCore` 的四轮手写循环退出主路径，只保留 UI 历史与取消适配。
+- 新增 `McpClient`：stdio JSON-RPC 的 initialize / tools/list / tools/call、超时、stderr 诊断、
+  进程树取消；工具定义与执行全部来自引擎 MCP，不再按工具名写第二套 dispatch。
+- 新增 `AgentBackend` / `AgentRouter`：内置 Koog、系统 agent、自动三模式；系统 agent 用 argv +
+  stdin + NDJSON，默认 plan/read-only，不支持只读保证时拒绝静默执行，API key 不传给外部 agent。
+- 新增 `SystemAgentDiscovery`：PATH、用户 bin、npm global bin 与常见位置探测；version/help 能力识别；
+  “已配置”和“可执行”分开。设置页新增系统 agent 卡片与后端选择，配置写 `ai.agentBackend` /
+  `ai.systemAgentId` / `ai.systemAgentAllowWrites`。
+- 取消：停止按钮同时取消协程并关闭 MCP 子进程，不再只清 `busy` 让后台继续跑。
+- 开源感谢四语言已加入 Koog 1.4.0 并同步依赖版本；`L10nTables.kt` 由生成器重出，`--check` 通过。
+- 验证：客户端禁缓存 359 项，358 passed / 1 skipped / 0 failed；新增 9 条判据，覆盖 MCP 帧、
+  Koog 真工具循环（假 OpenAI 服务 + 假 MCP 服务）、系统 agent 能力映射与只读拒绝。
+  真实引擎 MCP 冒烟通过：`index_query` / `arch_gen` / `dendro_gen` 在册，`list_projects` 调用成功。
+- 负控证据：Koog 工具循环判据首轮因自定义模型缺少 `Completion` / `Tools` / `Completions`
+  capability 真红；补能力后同一判据转绿。MCP 早期退出、系统 agent 无只读保证两条负路径也真红。
