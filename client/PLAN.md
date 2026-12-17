@@ -1587,3 +1587,28 @@ sidecar），不提供裸 deb 作为发行路径。
 - 负控真红后还原：隐藏删除按钮 → UI 判据红；断开仓库行到确认框的接线 → 源码守卫红。
 - 隔离数据冒烟：对 `DEEPGIT_HOME` 副本执行 `cambium remove vtest`，注册列表不再包含 vtest，
   `/tmp/vtest/.git` 仍存在；引擎明确提示遗留里程碑仍在数据文件里、重新注册可恢复。
+
+## 动作去重批：刷新与更新各只有一个所有者（2026-12-17）
+
+- 用户口径：「过度重复」。移除仪表盘 hero、看板页头与详情页头的全局刷新副本；刷新只保留菜单条
+  右侧常驻入口，所有页面共用。浅/深更新继续只由范围感知的 WorkBar 持有，操作菜单移除更新副本，
+  仅保留全局可达的停止更新；菜单不再跟随当前范围另跑一套更新。
+- 图谱页的 `toolbar.refresh` 是已有产物重新探测/装载，不是全局数据刷新，保留。菜单刷新提示从
+  「重新索引」改为刷新帮助文案，不再暗示刷新会重建索引。
+- 判据：`DesignRefinementTest.refreshAndUpdateActionsHaveSingleOwners` 钉住三个页面不得调用
+  `refreshAll`、菜单只有一个刷新且不得调用 `runUpdate`、WorkBar 同时持有浅/深更新；与既有
+  `workBarIsTheSoleUpdateActionOwner` 共同守住动作归属。禁缓存全量 **414 项，413 passed /
+  1 skipped / 0 failed**。
+- 负控真红后还原：在仪表盘重新接入一个刷新按钮，源码守卫按预期失败；还原后全量转绿。
+- 边界：快捷键仍是既有入口，不在本次重复控件清理中移除；全局刷新不接收范围，WorkBar 才负责
+  项目/全部范围更新。
+- 发行复验：重打唯一 with-engine 包 **114,194,444 bytes（109 MB）**，SHA-256
+  `622607ba12cc5667bd1032125840ac6e53ebbb24df2141ff9a593ccc7c9968c6`。新临时 HOME 安装通过，
+  客户端 / 引擎启动器 / 真实二进制 / sidecar / LICENSE 齐全；引擎自检
+  `Cambium Engine 0.3.0 (Cangjie 1.0.5 LTS)`。安装 jar 与 ProGuard 产物逐字节一致
+  （SHA-256 `4b70e8cf6177c14a211ef533d0f85ee9ff17a7e0cf5bb3922189ec93eaa3618f`，687 entries）；
+  models.dev 快照与源资产逐字节一致。引擎与 sidecar 分别匹配本轮构建来源。
+- 打包态冒烟：临时 HOME + 隔离 `DEEPGIT_HOME` 副本，`STARTUP_MS=1060`，三个隔离仓库全部可读；
+  按窗口截图确认菜单条仅一个刷新、工作条仅一组深浅更新，归档
+  `docs/ui-cmp/2026-12-17-ui-perf/packaged-dashboard-dedup-1280.png`。检测到锁屏窗口，全程未发键鼠；
+  只停止本次启动的隔离验证进程，用户真实实例未操作。

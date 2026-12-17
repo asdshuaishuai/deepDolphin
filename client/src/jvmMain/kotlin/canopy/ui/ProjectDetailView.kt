@@ -81,7 +81,6 @@ fun ProjectDetailView(model: AppModel) {
     val lastUpdate by model.lastUpdate.collectAsState()
     val busyAction by model.busyAction.collectAsState()
     val milestones by model.milestones.collectAsState()
-    val refreshing by model.refreshing.collectAsState()
 
     val p = detail?.projects?.firstOrNull()
 
@@ -119,9 +118,6 @@ fun ProjectDetailView(model: AppModel) {
                         tint = Palette.DeepText,
                         enabled = name != null,
                     ) { name?.let { model.renderGraphArtifact(it, GraphKind.ARCH) } }
-                    ActionText(L10n.t("toolbar.refresh"), Palette.TextSecondary, enabled = !refreshing) {
-                        name?.let { model.loadDetail(it) }
-                    }
                 }
             }
         }

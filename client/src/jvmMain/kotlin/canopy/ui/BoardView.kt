@@ -290,7 +290,6 @@ private fun stateTone(l: Liveness): Color = when (l) {
 fun BoardPage(model: AppModel) {
     val status by model.status.collectAsState()
     val statusState by model.statusState.collectAsState()
-    val refreshing by model.refreshing.collectAsState()
     val busy by model.busyAction.collectAsState()
 
     // 判定/列映射纯函数在组合外跑不了（Compose 里用 remember 按信封缓存）。
@@ -320,12 +319,6 @@ fun BoardPage(model: AppModel) {
                     style = Type.label,
                 )
             }
-            Button(
-                onClick = { model.refreshAll() },
-                enabled = !refreshing,
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
-            ) { Text(if (refreshing) L10n.t("cmp.common.refreshing") else L10n.t("toolbar.refresh")) }
         }
 
         // ── 读取三态分开说（「还没读到」「读不出来」「读到 0 个」是三句话）──

@@ -1,12 +1,9 @@
 // MenuBar.kt —— 窗口内菜单条（mac 原生菜单栏 CommandMenu/CommandGroup 的 Linux 等价物）。
 //
 // Compose Desktop 无原生菜单栏；mac 的应用菜单（关于 / 设置 / 退出）、「操作」菜单
-// （浅/深更新跟随当前范围、刷新、停止更新）与「帮助」菜单（帮助文档 + 两个仓库入口）
-// 在这里以窗口顶部的 Fluent 菜单条对位。菜单项与工作条/快捷键走同一入口
-//（runUpdate / refreshAll / stopUpdate），不另开第二条真相。
-//
-// 二次验证抓到：原来「操作」菜单恒为全部范围且没有禁用态；帮助菜单落到「设置·通用」
-// 而不是关于 tab；没有应用菜单；刷新只在仪表盘 hero 里有（mac 的工具栏刷新常驻）。
+// 与「帮助」菜单（帮助文档 + 两个仓库入口）在这里以窗口顶部的 Fluent 菜单条对位。
+// 刷新常驻菜单条右侧，更新只由工作条持有；操作菜单仅保留全局停止更新，避免同一动作
+// 在不同位置重复出现。快捷键仍与菜单共用 AppModel 的同一入口。
 
 package canopy.ui
 
@@ -44,7 +41,6 @@ object DocsNav {
 /** 窗口内菜单条（mac 菜单栏命令的等价物；只在引擎就绪的主面板态出现）。 */
 @Composable
 fun AppMenuBar(model: AppModel, onQuit: () -> Unit = {}) {
-    val busy by model.busyAction.collectAsState()
     Row(
         Modifier.fillMaxWidth().height(44.dp).background(Palette.Sidebar)
             .padding(horizontal = Space.lg),
@@ -66,23 +62,7 @@ fun AppMenuBar(model: AppModel, onQuit: () -> Unit = {}) {
             )
         }
         MenuAnchor(L10n.t("cmp.menu.operations")) { close ->
-            // 菜单项跟随当前范围（mac 同款）：选中项目 = 单项目直跑；全局 = 先弹告知式确认
-            val scoped = WorkBarScope.updateScope(model.route.value, model.selectedProject.value)
-            DropdownMenuItem(
-                text = { Text(shallowUpdateLabel(scoped), style = Type.body) },
-                enabled = !busy,
-                onClick = { model.runUpdate(deep = false); close() },
-            )
-            DropdownMenuItem(
-                text = { Text(deepUpdateLabel(scoped), style = Type.body) },
-                enabled = !busy,
-                onClick = { model.runUpdate(deep = true); close() },
-            )
-            HorizontalDivider(color = Palette.Stroke)
-            DropdownMenuItem(
-                text = { Text(L10n.t("toolbar.refresh"), style = Type.body) },
-                onClick = { model.refreshAll(); close() },
-            )
+            // 更新动作只由工作条持有；菜单不再复制一套。这里只保留需要全局触达的停止入口。
             // 没有更新在跑时禁用（mac .disabled(!model.canStopUpdate)）
             DropdownMenuItem(
                 text = { Text(L10n.t("cmp.menu.stopUpdate"), style = Type.body) },
@@ -107,7 +87,7 @@ fun AppMenuBar(model: AppModel, onQuit: () -> Unit = {}) {
         }
         Spacer(Modifier.weight(1f))
         // 常驻刷新：mac 在原生工具栏，每一页都在；CMP 原来只有仪表盘 hero 里有
-        HelpTooltip(L10n.t("dash.reindex.help")) {
+        HelpTooltip(L10n.t("toolbar.refresh.help")) {
             FluentButton(L10n.t("toolbar.refresh"), onClick = { model.refreshAll() }, icon = FluentIcon.ArrowSync)
         }
     }

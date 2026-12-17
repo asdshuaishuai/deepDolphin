@@ -227,7 +227,6 @@ fun DashboardPage(model: AppModel) {
     val status by model.status.collectAsState()
     val dash by model.dashboard.collectAsState()
     val dashState by model.dashState.collectAsState()
-    val refreshing by model.refreshing.collectAsState()
     val busyAction by model.busyAction.collectAsState()
     val projects = status?.projects.orEmpty()
     // 筛选态挂在 model 上（mac model.dashFilter 对位）：切到别的页再回来，筛选不丢
@@ -280,14 +279,6 @@ fun DashboardPage(model: AppModel) {
                         shape = RoundedCornerShape(Radius.control),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Inlay, contentColor = Palette.TextPrimary),
                     ) { Text(L10n.t("brief.button")) }
-                    Spacer(Modifier.width(Space.sm))
-                    // 刷新：mac 在原生工具栏；CMP 无原生工具栏，这里与菜单条「操作 → 刷新」是同一动作
-                    Button(
-                        onClick = { model.refreshAll() },
-                        enabled = !refreshing,
-                        shape = RoundedCornerShape(Radius.control),
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Inlay, contentColor = Palette.TextPrimary),
-                    ) { Text(if (refreshing) L10n.t("cmp.common.refreshing") else L10n.t("toolbar.refresh")) }
                 }
             }
 

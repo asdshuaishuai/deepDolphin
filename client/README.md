@@ -10,13 +10,13 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **412 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **413 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 最新发行包：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
-  `d7662a879d832657cd83b0288b011fd7c89e4aa7490c183978ee9853827a0047`）已在临时 HOME 完成安装、
-  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=923`）。用户真实安装目录未热替换——
-  当前有正在运行的 Canopy，最新包待该实例退出后同路径覆盖安装。
+  `622607ba12cc5667bd1032125840ac6e53ebbb24df2141ff9a593ccc7c9968c6`）已在临时 HOME 完成安装、
+  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=1060`），确认刷新与更新入口不再重复。
+  用户真实安装目录未热替换——当前有正在运行的 Canopy，最新包待该实例退出后同路径覆盖安装。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
   系统 agent 通过可执行探测、headless/JSON/MCP/plan 能力识别后接入，默认只读。
 - 本机安装的是用户级完整包 `~/.local/opt/canopy`（Canopy + Cambium 0.3.0 + OpenCodeReview 委托 sidecar），
@@ -47,6 +47,9 @@
   看板 / 里程碑 / 详情 / agent 历史拆成稳定 key 的可见行；图谱 probe/render 串行，WebView 按加载代际
   丢弃旧完成事件；设置 IO 移出 composition；里程碑新建改响应式 sheet；工作条成为唯一更新入口；
   新增「减少动态效果」（`app.reducedMotion`）。真窗口截图与验证边界见 PLAN.md。
+- **动作去重批（2026-12-17）**：全局刷新只保留菜单条右侧常驻按钮，浅/深更新只保留 WorkBar；
+  操作菜单仅保留停止更新。仪表盘、看板、详情不再重复摆放刷新/更新；图谱页刷新只管重载已有产物。
+  新增源码归属判据与真红负控，禁缓存全量 **414 项，413 passed / 1 skipped / 0 failed**。
 - 图谱两页的**嵌入尺寸融合**（2026-11-26）：产物按拿到的视口排布（引擎侧：架构图泳道折行、热力图按区域选列），
   外壳这边把回执挪进页头、底部不再压条、把控件高 / 圆角令牌递给产物、窗口最小 960×640。详见 PLAN.md。
   客户端退回没有尺寸令牌的写法也不坏——产物那边每个变量都有回退值。
@@ -105,10 +108,10 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 
 | 页 | 内容 |
 |---|---|
-| **仪表盘** | hero 双轨更新按钮（浅更新 = 拉取代码 + 记进度；深更新 = 拉取 + AI/规则同步 README 与既有 agent 文档；范围「· 全部 / · 项目名」，待记录徽章 >0 才现）+「添加/扫描」开扫描单（路径三态判定 + 逐项目新增/已在册推导 + 三种「没扫完」分开说）；KPI 磁贴 / 语言分布 / 里程碑 / 活跃项目 + 筛选；Fluent 分层底 + hover reveal |
+| **仪表盘** | 汇总概览 +「添加/扫描」开扫描单（路径三态判定 + 逐项目新增/已在册推导 + 三种「没扫完」分开说）；KPI 磁贴 / 语言分布 / 里程碑 / 活跃项目 + 筛选；Fluent 分层底 + hover reveal。全局刷新在菜单条右侧，更新在工作条 |
 | **看板** | 按引擎 `branch.status` 原值分列（active/stale/idle/merged），不重算引擎已给的结论；采集失败单独「读不出」列；分支返回不全在页头披露「引擎返回 M/N」；列头计数与行数同源 |
 | **里程碑** | 列表 + 新建（tag 自动达成/date/desc）+ 行内动作达成/重开/放弃/删除；删除/放弃必过确认框 |
-| **项目详情** | 单项目三源（`status <名>` / docs / journal，失败不短路、逐源披露）+ git 白名单六操作（commit 带类型前缀选择 + ok/output 结果反馈，失败信息留住）+ 浅/深更新；入口按钮「代码图谱/架构图」打开仓库对应页面，页内显式 AI 生成 |
+| **项目详情** | 单项目三源（`status <名>` / docs / journal，失败不短路、逐源披露）+ git 白名单六操作（commit 带类型前缀选择 + ok/output 结果反馈，失败信息留住）；浅/深更新由 WorkBar 持有；入口按钮「代码图谱/架构图」打开仓库对应页面，页内显式 AI 生成 |
 | **设置** | 四 tab：**通用（语言选择器 + 减少动态效果 + 自启动）**/ AI（models.dev 可搜索渠道与模型目录、API 兼容格式、每渠道 key、系统 agent）/ **自动化**（定时更新：间隔档 0/1/3/6/12/24 小时 + 浅/深轨道，写 settings.conf `update.*` 独立节、改完立即生效）/ **关于（四文档子 tab：关于/帮助/开源感谢/更新日志，四语言内容对位 mac DocsPages）** |
 
 **代码图谱（热力图）/ 架构图**是跟着仓库走的独立页面（`Route.GRAPH` / `Route.ARCH`，

@@ -185,6 +185,23 @@ class DesignRefinementTest {
     }
 
     @Test
+    fun refreshAndUpdateActionsHaveSingleOwners() {
+        val dashboard = java.io.File("src/jvmMain/kotlin/canopy/ui/DashboardView.kt").readText()
+        val board = java.io.File("src/jvmMain/kotlin/canopy/ui/BoardView.kt").readText()
+        val detail = java.io.File("src/jvmMain/kotlin/canopy/ui/ProjectDetailView.kt").readText()
+        val menu = java.io.File("src/jvmMain/kotlin/canopy/ui/MenuBar.kt").readText()
+        val workbar = java.io.File("src/jvmMain/kotlin/canopy/ui/WorkBar.kt").readText()
+        val graph = java.io.File("src/jvmMain/kotlin/canopy/ui/GraphPages.kt").readText()
+        assertFalse(dashboard.contains("model.refreshAll("), "仪表盘不再复制全局刷新")
+        assertFalse(board.contains("model.refreshAll("), "看板不再复制全局刷新")
+        assertFalse(detail.contains("model.refreshAll("), "详情页不再复制全局刷新")
+        assertEquals(1, Regex("model\\.refreshAll\\(").findAll(menu).count(), "全局刷新只保留菜单条右上角一个")
+        assertFalse(menu.contains("model.runUpdate("), "操作菜单不再复制工作条更新")
+        assertTrue(workbar.contains("model.runUpdate(deep = false)") && workbar.contains("model.runUpdate(deep = true)"), "工作条是更新动作唯一所有者")
+        assertTrue(graph.contains("toolbar.refresh"), "图谱页刷新是渲染动作，不属于全局数据刷新，保留")
+    }
+
+    @Test
     fun repositoryRowsExposeRemovalAction() {
         val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
         val model = java.io.File("src/jvmMain/kotlin/canopy/ui/AppModel.kt").readText()
