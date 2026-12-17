@@ -10,9 +10,10 @@
 
 ```sh
 export JAVA_HOME="$(ls -d ~/.local/jdk/jdk-21* | sort -V | tail -1)"
-export PATH="$JAVA_HOME/bin:$HOME/.local/gradle/gradle-8.10.2/bin:$PATH"
+export PATH="$JAVA_HOME/bin:$PATH"
 cd client
-scripts/build.sh            # 编译；--test 跑全量判据
+./gradlew build           # 仓库 Wrapper 固定 Gradle 9.8.1（Kotlin 2.5.0 完整支持区间 8.14–9.8.1）
+scripts/build.sh          # 编译；--test 跑全量判据（脚本默认走 ./gradlew）
 scripts/run.sh              # 真窗口（DISPLAY=:0）
 ```
 
@@ -1386,3 +1387,23 @@ sidecar），不提供裸 deb 作为发行路径。
 - Canopy 本轮不新增委托 UI，能力只在引擎命令层可用；
 - sidecar 是独立进程、不链接进引擎，仓颉核心仍零第三方库依赖；文档（引擎 README/AGENTS、
   Canopy 四语言开源感谢与 L10nTables 生成物）已同步，Review/scan 模式明确不启用。
+
+## 工具链升级批：Kotlin 2.5.0 / Gradle 9.8.1 / Compose 1.13.0（2026-12-17）
+
+- 目标：Koog 1.4.0 需要 Kotlin 2.3.10；用户明确要求主客户端基线升到最新稳定版，因此本轮先升级
+  Kotlin 2.5.0、Gradle 9.8.1、Compose Multiplatform 1.13.0、Coroutines 1.10.2、serialization 1.10.0、
+  Ktor 3.3.3、compose-webview-multiplatform 2.0.3。Gradle 选 9.8.1 而非 9.9.4，因为 Kotlin 2.5.0
+  的完整支持区间是 8.14–9.8.1。
+- 仓库新增 Gradle Wrapper；`build.sh` / `run.sh` / `package-device.sh` 默认走 `./gradlew`，不再写死
+  本机 Gradle 8.10.2。Compose 1.13 移除了 `compose.uiTestJUnit4` DSL，测试依赖改为显式
+  `org.jetbrains.compose.ui:ui-test-junit4:1.13.0`；source set 与 Compose 依赖一并改新 API。
+- 兼容性 spike：
+  - 禁缓存全量 350 项：349 passed / 1 skipped / 0 failed；
+  - 真窗口 `--section graph --project vtest`：`STARTUP_MS=868`，JCEF 初始化成功并进入 INDEX 页；
+  - `SkinContrastAudit`：14 套皮肤 × 7 页，每套 343 段文字，静态冲突 0；
+  - KCEF 2024.04.20.4 与 Ktor 3.3.3 在本机 ClassPath 上可运行，未出现重复类错误；KCEF 上游已归档，
+    后续若 WebView 升级受阻，保持 `HtmlWebView` / `WebRuntime` 接口不变换直接 JCEF 适配器。
+- 负控证据：升级首跑真实出现 2 条红——Compose 1.13 的语义树发布时序让
+  `presentRetainerKeepsContentUntilTheExitFinishes` 当帧断言失败；最新引擎把 `staleBranches` 改为
+  仅在非空时发送，反向契约测试误判为“从不发送”。前者补一帧发布等待，后者按条件字段加入豁免；
+  复跑全绿。两条都不是放宽功能判据，而是把判据对齐到新版本的真实契约。

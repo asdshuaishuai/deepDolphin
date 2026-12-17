@@ -13,7 +13,9 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # client/
 export JAVA_HOME="$(ls -d "$HOME"/.local/jdk/jdk-21* 2>/dev/null | sort -V | tail -1)"
-export PATH="$JAVA_HOME/bin:${GRADLE_HOME:-$HOME/.local/gradle/gradle-8.10.2}/bin:$PATH"
+: "${JAVA_HOME:?未找到 JDK 21（~/.local/jdk/jdk-21*）}"
+export PATH="$JAVA_HOME/bin:$PATH"
+GRADLE="${GRADLE_BIN:-$HERE/gradlew}"
 
 ENG_BIN="${ENGINE_BIN:-$HOME/.local/libexec/cambium/cambium.bin}"
 RUNTIME="${ENGINE_RUNTIME:-$HOME/.local/runtime}"
@@ -38,7 +40,7 @@ OCR_LICENSE="$OCR_DIR/opencodereview-LICENSE.txt"
 [ -f "$OCR_LICENSE" ] || { echo "✗ 缺少 OpenCodeReview LICENSE：$OCR_LICENSE"; exit 1; }
 
 echo "› gradle packageDeb"
-( cd "$HERE" && gradle packageDeb -q )
+( cd "$HERE" && "$GRADLE" packageDeb -q )
 DEB=$(ls -t "$HERE"/build/compose/binaries/main/deb/canopy_*.deb | grep -v -- "-with-engine" | head -1)
 [ -n "$DEB" ] || { echo "✗ packageDeb 没产出 deb"; exit 1; }
 echo "  $DEB  $(du -h "$DEB" | cut -f1)"

@@ -6,8 +6,10 @@
 > 引擎访问唯一通路：`cambium <命令> --json` CLI 子进程，**没有 HTTP、没有 FFI**。
 > 分批执行手册（计划/红线/判据纪律）见 [PLAN.md](PLAN.md)。
 
-## 状态（2026-12-15）
+## 状态（2026-12-17）
 
+- 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
+  仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
 - 判据门禁绿：`scripts/build.sh --test` → **349 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
@@ -74,7 +76,7 @@ scripts/package-device.sh   # 打发行 deb：客户端 + 捆绑引擎 + OCR 委
 scripts/install-user.sh     # 免 root 装到用户目录（只接受 *-with-engine.deb）；--uninstall 卸掉
 ```
 
-依赖：JDK 21 + Gradle（本机装在 `~/.local/jdk`、`~/.local/gradle`，build.sh 自动定位）。
+依赖：JDK 21 + 仓库 Gradle Wrapper（9.8.1）；本机 JDK 由脚本自动定位，Gradle 首次运行自动下载 distributions。
 KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 jpackage `--java-options`
 与本地 `run` 任务（build.gradle.kts）。**门禁证据必须禁用缓存**（见上）。
 

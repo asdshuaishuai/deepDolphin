@@ -191,6 +191,9 @@ class InteractionUiTest {
         sheet().assertDoesNotExist()
 
         runOnIdle { present.value = true }
+        // Compose 1.13 在 autoAdvance=false 时先推进一帧才发布新组合的语义树。
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
         sheet().assertExists()                        // 「该在」的当帧就在场，不等 effect
         assertEquals(Color.Black, center(), "进入的第一帧：整层透明")
         settle()
@@ -204,6 +207,8 @@ class InteractionUiTest {
         assertEquals(Palette.Accent, end, "进入播完：不透明")
 
         runOnIdle { present.value = false }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
         sheet().assertExists()                        // 业务上已经关了，内容还在
         settle()
         val exit = exitDurationOf(Motion.slow)

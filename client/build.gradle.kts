@@ -7,10 +7,10 @@ import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 // 与 macos/（SwiftUI 基准）。引擎访问唯一通路：`cambium <命令> --json` 子进程。
 
 plugins {
-    kotlin("multiplatform") version "2.0.21"
-    id("org.jetbrains.compose") version "1.7.3"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
+    kotlin("multiplatform") version "2.5.0"
+    id("org.jetbrains.compose") version "1.13.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0"
 }
 
 group = "com.canopy"
@@ -21,33 +21,31 @@ kotlin {
     jvm()
 
     sourceSets {
-        val jvmMain by getting {
+        val jvmMain = getByName("jvmMain") {
             dependencies {
-                implementation(compose.desktop.currentOs)
-                implementation(compose.foundation)
-                implementation(compose.material3)
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+                implementation("org.jetbrains.compose.ui:ui-desktop:1.13.0")
+                implementation("org.jetbrains.compose.foundation:foundation-desktop:1.13.0")
+                implementation("org.jetbrains.compose.material3:material3-desktop:1.13.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
                 // WebView（JCEF/CEF）：只用于代码图谱 / 架构图两页的引擎 HTML 产物。
-                implementation("io.github.kevinnzou:compose-webview-multiplatform:1.9.40")
+                implementation("io.github.kevinnzou:compose-webview-multiplatform:2.0.3")
                 // WebView 的离屏渲染靠 JOGL；KCEF 只带主 jar，**各平台本地库必须显式声明**。
                 // 二次验证抓到：缺本地库时 WebView 一组合就抛 UnsatisfiedLinkError(gluegen_rt)——
                 // 此前被 WebRuntime 状态永不就绪的 bug 挡着，页面只显示空白，错误从未露出。
                 // 目前只声明并验证了 linux-amd64（本客户端的打包目标平台）；其它平台未验证、不声明。
                 runtimeOnly("org.jogamp.gluegen:gluegen-rt:2.5.0:natives-linux-amd64")
                 runtimeOnly("org.jogamp.jogl:jogl-all:2.5.0:natives-linux-amd64")
-                // 原生包钉版（见 JcefBundle.kt）：KCEF 的下载地址解析器要直接实现，它的两个参数类型来自 Ktor。
-                // 版本必须跟 KCEF 自带的保持一致（2024.04.20.3 → Ktor 3.0.0），否则同一类两个版本上类路径。
-                implementation("io.ktor:ktor-http:3.0.0")
-                implementation("io.ktor:ktor-client-core:3.0.0")
+                // KCEF 的下载地址解析器依赖 Ktor；与 Koog 1.4.0 对齐到同一版本，避免同类两个版本上类路径。
+                implementation("io.ktor:ktor-http:3.3.3")
+                implementation("io.ktor:ktor-client-core:3.3.3")
             }
         }
-        @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
         jvmTest.dependencies {
             implementation(kotlin("test"))
-            // Compose 自带的界面测试构件（离屏渲染 + 语义树，插件标了实验性）：只给「逐皮肤对比度体检」
-            // （SkinContrastAudit）用——不建窗口就能把每套皮肤画成位图、逐段文字量对比度。不进发行包。
-            implementation(compose.uiTestJUnit4)
+            // Compose 自带的界面测试构件（离屏渲染 + 语义树）：只给「逐皮肤对比度体检」
+            // （SkinContrastAudit）用——不建窗口就能把每套皮肤画成位图，逐段文字量对比度。不进发行包。
+            implementation("org.jetbrains.compose.ui:ui-test-junit4:1.13.0")
         }
     }
 }

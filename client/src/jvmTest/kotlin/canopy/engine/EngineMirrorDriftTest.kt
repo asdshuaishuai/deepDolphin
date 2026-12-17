@@ -55,6 +55,8 @@ class EngineMirrorDriftTest {
         "canopy.engine.Project.error" to "contract-conditional",
         // CONTRACT 脏度结构（deepin StatusTypes.h DirtyState）：err 仅 ok=false 时有。
         "canopy.engine.Dirty.err" to "contract-conditional",
+        // status.cj 只在进度库里存在已删除分支时发 staleBranches；空列表时省略，避免把「没有」写成空事实。
+        "canopy.engine.Project.staleBranches" to "contract-conditional",
     )
 
     // ── 正向：逐键比对 ──

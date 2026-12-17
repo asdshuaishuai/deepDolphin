@@ -9,22 +9,23 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export JAVA_HOME="$(ls -d "$HOME"/.local/jdk/jdk-21* 2>/dev/null | sort -V | tail -1)"
-export PATH="$JAVA_HOME/bin:$HOME/.local/gradle/gradle-8.10.2/bin:$PATH"
 : "${JAVA_HOME:?未找到 JDK 21（~/.local/jdk/jdk-21*）}"
+export PATH="$JAVA_HOME/bin:$PATH"
 
 cd "$HERE"
-echo "› 编译中（gradle build）…"
-gradle build
+GRADLE="${GRADLE_BIN:-$HERE/gradlew}"
+echo '› 编译中（gradle build）…'
+"$GRADLE" build
 echo "✓ 编译通过"
 
 if [ "${1:-}" = "--run" ]; then
   echo "› 启动（DISPLAY=${DISPLAY:-:0}）…"
-  exec gradle run
+  exec "$GRADLE" run
 fi
 
 if [ "${1:-}" = "--test" ]; then
   echo "› 全量判据（jvmTest）…"
-  gradle jvmTest
+  "$GRADLE" jvmTest
   TOTAL="$(grep -hoE 'tests="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
   FAILED="$(grep -hoE 'failures="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
   ERRORED="$(grep -hoE 'errors="[0-9]+"' build/test-results/jvmTest/TEST-*.xml | grep -oE '[0-9]+' | paste -sd+ | bc 2>/dev/null || echo 0)"
