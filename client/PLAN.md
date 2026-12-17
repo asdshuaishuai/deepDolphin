@@ -1407,3 +1407,24 @@ sidecar），不提供裸 deb 作为发行路径。
   `presentRetainerKeepsContentUntilTheExitFinishes` 当帧断言失败；最新引擎把 `staleBranches` 改为
   仅在非空时发送，反向契约测试误判为“从不发送”。前者补一帧发布等待，后者按条件字段加入豁免；
   复跑全绿。两条都不是放宽功能判据，而是把判据对齐到新版本的真实契约。
+
+## 引擎生成框架批：两个图独立 + 代码图谱可选置信度评估包（2026-12-17）
+
+- 产品模型按用户最终口径落定：
+  - 代码图谱 = 基础 index-only 模式 + 可选「置信度评估」模式；
+  - 置信度评估 = 置信度 + OCR + 补丁，三者是一个能力包；
+  - 架构图是独立功能，不与代码图谱合并；
+  - 两个图都由 agent 调用引擎生成框架工具产生，GUI 不静默直出。
+- 引擎新增 `skill graph --target codegraph|architecture --confidence-evaluation on|off`：
+  - 基础代码图谱 playbook 只有 index/query/render；
+  - 增强代码图谱 playbook 才包含 Dendro、OCR delegate、patch/merge；
+  - 架构图 playbook 只有 arch/render arch，并与代码图谱判据互斥。
+- 工具注册表收敛到 `src/flow/agent_registry.cj`：MCP 42 项（32 现行 + 10 废弃别名）是唯一来源；
+  CLI manifest 投影为 46 项（另加 4 个历史 CLI 兼容名）；新增 `cambium agent capabilities --json`，
+  默认只暴露 32 个现行工具，废弃别名单独列出。`index_*` 继续公开供其他 agent 定位代码。
+- 验证：引擎全量 790 项，787 passed / 3 failed；3 条红仍是既有 Linux 环境用例
+  （`testExecCapture*` ×2、`testDocWriteFailure*`）。新增判据真红过：忽略 target 参数的旧全量
+  playbook 让基础版/架构版边界断言失败；实现后基础/增强/架构三项目标全部通过。
+- CLI 冒烟：`skill graph` 三个目标输出正确；`agent capabilities` 返回
+  `targets=[codegraph, architecture]`、`codegraphModes=[basic, confidence-evaluation]`、
+  `confidenceEvaluationBundle=[confidence, ocr, patch]`、32 个现行工具与 10 个废弃别名。
