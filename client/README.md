@@ -10,7 +10,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **358 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **361 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，

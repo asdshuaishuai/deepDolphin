@@ -431,14 +431,8 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
             NavItem(L10n.t("ms.page.title"), Route.MILESTONES == route, count = milestoneCount, icon = FluentIcon.Target) {
                 model.goRoute(Route.MILESTONES)
             }
-            // mac PanelView.swift:143-145 对位：两入口排在里程碑后（同属「视图」组）；
-            // 文案对位 mac L10n zh：nav.confidence=代码置信度 / nav.patchcheck=补丁体检
-            NavItem(L10n.t("nav.confidence"), Route.CONFIDENCE == route, icon = FluentIcon.ShieldCheckmark) {
-                model.goRoute(Route.CONFIDENCE)
-            }
-            NavItem(L10n.t("nav.patchcheck"), Route.PATCHCHECK == route, icon = FluentIcon.Stethoscope) {
-                model.goRoute(Route.PATCHCHECK)
-            }
+            // 置信度 / OCR / 补丁不是独立导航：它们作为代码图谱的可选置信度评估包，
+            // 由 GraphPage 内的模式选择与 agent 工作流承担；这里不再放两个全局入口。
             // 仓库组计数 = 过滤后口径（readable/总数 既有披露不变，只是数的是 shown 集）；
             // 搜出来一部分时给 resultSummary 一行（mac resultSummary 对位）
             NavGroupLabel(L10n.t("nav.repos.count", shownProjects.count { it.isReadable }, shownProjects.size))
@@ -538,8 +532,8 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
 
 // ── 主区页面舞台 ──
 
-private fun AppModel.Route.graphKind(): GraphKind? = when (this) {
-    AppModel.Route.GRAPH -> GraphKind.INDEX
+internal fun AppModel.Route.graphKind(): GraphKind? = when (this) {
+    AppModel.Route.GRAPH, AppModel.Route.CONFIDENCE, AppModel.Route.PATCHCHECK -> GraphKind.INDEX
     AppModel.Route.ARCH -> GraphKind.ARCH
     else -> null
 }
@@ -564,13 +558,20 @@ private fun AppModel.Route.graphKind(): GraphKind? = when (this) {
 private fun PageStage(model: AppModel, route: AppModel.Route, selected: String?) {
     val density = LocalDensity.current
     val graphKind = route.graphKind()
+    val status by model.status.collectAsState()
+    val graphProject = selected ?: status?.projects?.firstOrNull { it.isReadable }?.name
 
     LaunchedEffect(route, selected) { NavTrace.start("route=$route project=$selected") }
 
     // ① 图谱两页：瞬时进出
     if (graphKind != null) {
         // 路由守卫没给出仓库（一个项目都没有）：如实说，不画没有主体的图
-        if (selected.isNullOrBlank()) GraphNoProject() else GraphPage(model, graphKind, selected)
+        if (graphProject.isNullOrBlank()) GraphNoProject() else GraphPage(
+            model,
+            graphKind,
+            graphProject,
+            initialConfidenceEvaluation = route == AppModel.Route.CONFIDENCE || route == AppModel.Route.PATCHCHECK,
+        )
     }
 
     // ② 其余页面
@@ -599,8 +600,8 @@ private fun PageStage(model: AppModel, route: AppModel.Route, selected: String?)
             Route.DASHBOARD -> DashboardPage(model)
             Route.BOARD -> BoardPage(model)
             Route.MILESTONES -> MilestonesPage(model)
-            Route.CONFIDENCE -> ConfidencePage(model)
-            Route.PATCHCHECK -> PatchCheckPage(model)
+            // 旧深链已由 graphKind() 收敛到代码图谱；这里不再渲染独立置信度/补丁页。
+            Route.CONFIDENCE, Route.PATCHCHECK -> Unit
             Route.PROJECT -> ProjectDetailView(model)
             Route.SETTINGS -> SettingsPage(model)
             // 图谱两页在舞台的第一层（瞬时进出；用户定稿：不弹窗、专门一页、入口在仓库里）

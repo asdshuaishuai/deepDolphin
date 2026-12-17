@@ -1447,3 +1447,20 @@ sidecar），不提供裸 deb 作为发行路径。
   真实引擎 MCP 冒烟通过：`index_query` / `arch_gen` / `dendro_gen` 在册，`list_projects` 调用成功。
 - 负控证据：Koog 工具循环判据首轮因自定义模型缺少 `Completion` / `Tools` / `Completions`
   capability 真红；补能力后同一判据转绿。MCP 早期退出、系统 agent 无只读保证两条负路径也真红。
+
+## 图谱工作台批：基础/可选置信度评估 + 独立架构图 agent（2026-12-17）
+
+- 侧栏移除「代码置信度」「补丁体检」两个全局入口；旧深链 `confidence` / `patchcheck` 收敛到
+  代码图谱页并默认开启置信度评估，不再渲染独立页面。
+- 代码图谱页新增模式选择：基础代码图谱（index-only，默认）与代码图谱 + 置信度评估；
+  增强模式把置信度 + OCR + 补丁作为同一个 agent 能力包执行。置信度报告继续使用引擎 HTML
+  已有的内嵌报告，不另造一套原生置信度 UI；OCR 与补丁结果由 agent 在上下文面板里回报。
+- 架构图保持独立页面与独立入口，没有置信度开关；`GraphAgentController` 按 `GraphKind` 选择
+  `skill graph --target codegraph|architecture`，把引擎 playbook 原样播种给 Koog/系统 agent。
+- 详情页入口不再直接跑 render：进页先 `render check` 只读探测已有产物；没有产物时等用户显式点
+  「AI 生成」。agent 完成后再探测/装载产物，GUI 不静默直出生成管线。
+- 刷新仍保留为显式用户动作；基础模式刷新不生成/不叠加置信度，增强模式才走 Dendro。
+- 验证：客户端禁缓存 362 项，361 passed / 1 skipped / 0 failed；真窗口代码图谱页启动
+  `STARTUP_MS=1392`，JCEF 初始化成功，日志无 `skill graph`/agent 自动生成调用。
+  新增 3 条判据覆盖旧深链收敛、基础/增强/架构 prompt 边界与 render check 的显式 exists 语义。
+- 架构图真窗口冒烟：`STARTUP_MS=952`，JCEF 初始化成功，日志无自动生成调用。

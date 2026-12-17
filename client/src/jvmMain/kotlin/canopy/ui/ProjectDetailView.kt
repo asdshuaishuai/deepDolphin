@@ -65,27 +65,20 @@ fun ProjectDetailView(model: AppModel) {
                 ActionText(L10n.t("detail.brief"), Palette.Ai, enabled = name != null) {
                     name?.let { model.openAgent(briefTask(it), title = L10n.t("detail.brief")) }
                 }
-                // 图谱两页入口（mac DetailViews.swift:229-307 按钮形态对位；用户定稿：两图只能从
-                // 具体仓库面板触发）。⚠️ 与 mac 探测逻辑的差异（如实标注）：mac 先探产物
-                // （render check：已生成→「打开」按钮 / 未生成→「生成」按钮走 agent 播种）；
-                // 本机引擎没有 render check 子命令——按 mac 降级先例（探测失败=未生成，
-                // GraphChrome.swift:185-187）不做两态按钮：点按统一 busy 态跑 render，
-                // 产物已在时引擎复用判定毫秒级返回（回执说「复用」）即秒开，
-                // 不在时这一发就是首次生成（分钟级）。详见 AppModel.renderGraphArtifact。
-                // 两页跟着仓库走（用户定稿 2026-11-25：不弹窗、专门一页）——入口就在这里，
-                // 做成带字形的小按钮，和旁边的文字动作区分开
-                val graphRendering by model.graphRendering.collectAsState()
+                // 图谱两页入口：只开仓库对应的页面；页内先探测已有产物，没有产物时由用户显式点
+                // 「AI 生成」。生成走引擎 skill graph + agent，不在详情页/ GUI 里静默直出。
+                // 两页跟着仓库走（用户定稿 2026-11-25：不弹窗、专门一页），入口就在这里。
                 GraphEntryChip(
-                    label = if (name != null && graphRendering == "INDEX:$name") L10n.t("cmp.detail.graphRendering") else L10n.t("nav.graph"),
+                    label = L10n.t("nav.graph"),
                     icon = GraphKind.INDEX.tileIcon,
                     tint = Palette.AccentText,
-                    enabled = name != null && graphRendering == null,
+                    enabled = name != null,
                 ) { name?.let { model.renderGraphArtifact(it, GraphKind.INDEX) } }
                 GraphEntryChip(
-                    label = if (name != null && graphRendering == "ARCH:$name") L10n.t("cmp.detail.archRendering") else L10n.t("nav.arch"),
+                    label = L10n.t("nav.arch"),
                     icon = GraphKind.ARCH.tileIcon,
                     tint = Palette.DeepText,
-                    enabled = name != null && graphRendering == null,
+                    enabled = name != null,
                 ) { name?.let { model.renderGraphArtifact(it, GraphKind.ARCH) } }
                 ActionText(L10n.t("toolbar.refresh"), Palette.TextSecondary, enabled = !refreshing) {
                     name?.let { model.loadDetail(it) }

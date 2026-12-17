@@ -458,7 +458,7 @@ private fun SchedulePane(model: AppModel) {
  * 同一笔令牌动画），不上浮——lift 是给可点卡片的。
  */
 @Composable
-private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val layer = Modifier.subtleLayer(
         interaction,
@@ -875,15 +875,8 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
             val key = withContext(Dispatchers.IO) { SecretStore.loadKey() } ?: ""
             val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key)
             val engineBin = model.engine.bin.ifBlank { engineBinPath() }
-            val mode = when (ConfStore.readKey("ai.agentBackend")) {
-                "koog" -> AgentBackendMode.KOOG
-                "system" -> AgentBackendMode.SYSTEM
-                else -> AgentBackendMode.AUTO
-            }
-            val systemAgent = systemAgents.firstOrNull { it.id == ConfStore.readKey("ai.systemAgentId") }
-            val allowWrites = ConfStore.readKey("ai.systemAgentAllowWrites") == "true"
             val core = AgentCore(engineBin) { cfg ->
-                AgentRouter(engineBin, cfg, mode, systemAgent, allowWrites).select()
+                UiAgentBackend.create(engineBin, cfg, systemAgents)
             }
             activeCore = core
             try {

@@ -95,43 +95,24 @@ class AppModel(private val engineBin: String) {
     }
 
     /**
-     * 图谱两页的生成入口（详情页动作条接线，本批）。
-     *
-     * 【与 mac 探测逻辑的差异，如实标注】mac（DetailViews.swift:229-307）先探产物
-     * （render check，GraphChrome.swift:182-194：exists=true → 按钮直接是「打开」；
-     * exists=false → 「生成」形态，且生成走 GraphAgentTask 播种 agent 的 LLM 工作流）。
-     * 本机引擎没有 render check 子命令（实测：`render check index <项目>` 报用法错）——
-     * 按 mac 自己的降级先例（GraphChrome.swift:185-187 注释：探测失败按「未生成」处理）：
-     * 不探测、不做「打开/生成」两态按钮，点按统一 busy 态跑 render——
-     *   · 产物已在：引擎侧复用判定毫秒级返回（回执说「复用」），render 完即开页 = 秒开；
-     *   · 产物不在：这一发就是首次生成（分钟级，busy 态如实等待）。
-     * 成功后先把产物路径记进进程内缓存再进页：页 init 即命中缓存先出图，
-     * 页内后台核验跑 render 得「复用」不重载（画面不闪）。
-     * 另一差异：CMP 生成直接跑确定性 render 命令（无 agent 播种回调，不造假按钮）。
+     * 图谱两页的入口：详情页只把用户带到仓库对应的图谱页。
+     * 生成不在 GUI 里静默直出——GraphPage 显式调用 agent，agent 按引擎 skill graph playbook 执行。
+     * 已有产物由 GraphPageModel.probeExisting 只读探测；没有产物就显示 AI 生成入口。
      */
     private val _graphRendering = MutableStateFlow<String?>(null) // "<kind>:<project>"；null = 空闲
     val graphRendering: StateFlow<String?> = _graphRendering.asStateFlow()
 
+    fun beginGraphGeneration(kind: GraphKind, project: String) {
+        _graphRendering.value = "${kind.name}:$project"
+    }
+
+    fun endGraphGeneration() {
+        _graphRendering.value = null
+    }
+
+    /** 详情页入口只负责开页；生成由图谱页内的 agent 控制器显式触发。 */
     fun renderGraphArtifact(project: String, kind: GraphKind) {
-        if (_graphRendering.value != null) return
-        scope.launch {
-            _graphRendering.value = "${kind.name}:$project"
-            try {
-                val text = renderGraph(kind, project, allowForce = true)
-                val path = extractHtmlPath(text)
-                if (path == null) {
-                    _lastResult.value =
-                        L10n.t("cmp.update.renderFailNoPath", kind.titleWord(), project, receiptLine(text) ?: L10n.t("cmp.err.noOutput"))
-                } else {
-                    rememberGraphArtifact(kind, project, path)
-                    goRoute(kind.route, project)
-                }
-            } catch (e: Exception) {
-                _lastResult.value = L10n.t("cmp.update.renderFail", kind.titleWord(), project, e.message ?: e.javaClass.simpleName)
-            } finally {
-                _graphRendering.value = null
-            }
-        }
+        goRoute(kind.route, project)
     }
 
     /**
@@ -146,15 +127,22 @@ class AppModel(private val engineBin: String) {
      * 否则这一页没有热力图，而本会话已经强制重绘过、刷新按钮也不会再生成快照。
      * 返回引擎原始输出。
      */
-    suspend fun renderGraph(kind: GraphKind, project: String, allowForce: Boolean, userRefresh: Boolean = false): String {
+    suspend fun renderGraph(
+        kind: GraphKind,
+        project: String,
+        allowForce: Boolean,
+        userRefresh: Boolean = false,
+        confidenceEvaluation: Boolean = true,
+    ): String {
         var confNote: String? = null
+        val useConfidence = kind == GraphKind.INDEX && confidenceEvaluation
         val force = graphShouldForce(kind, project, allowForce, userRefresh, graphForcedThisSession)
-        if (force) {
+        if (force && useConfidence) {
             confNote = confidenceGenNote(project)
         }
-        var text = engine.renderGraph(kind.cliKind, project, withConfidence = kind == GraphKind.INDEX, force = force)
+        var text = engine.renderGraph(kind.cliKind, project, withConfidence = useConfidence, force = force)
         // 补生成失败就留着过期回执（结构图照常可看），原因写进结果行——不吞
-        if (needsConfidenceRefresh(kind, text)) {
+        if (useConfidence && needsConfidenceRefresh(kind, text)) {
             confNote = confidenceGenNote(project)
             if (confNote == null) {
                 text = engine.renderGraph(kind.cliKind, project, withConfidence = true, force = true)

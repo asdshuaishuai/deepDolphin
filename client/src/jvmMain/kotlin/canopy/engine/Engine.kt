@@ -11,6 +11,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 open class EngineException(val userMessage: String, cause: Throwable? = null) : Exception(userMessage, cause)
 
@@ -167,8 +169,16 @@ open class Engine(val bin: String) {
     suspend fun renderCheck(artifact: String, project: String): Pair<Boolean, String> =
         withContext(Dispatchers.IO) {
             val (rc, out) = EngineLocator.run(bin, listOf("render", "check", artifact, project) + json, 30)
-            Pair(rc == 0, out)
+            if (rc != 0) return@withContext Pair(false, out)
+            val exists = parseRenderCheckExists(out)
+            Pair(exists, out)
         }
+
+    internal fun parseRenderCheckExists(out: String): Boolean = try {
+        Json.parseToJsonElement(out).jsonObject["exists"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+    } catch (_: Exception) {
+        false
+    }
 
     // ── 图谱渲染（render index/arch：文本回执 + 产物路径；mac EngineCLI.runData 原样 args 的对位）──
     //
@@ -193,6 +203,23 @@ open class Engine(val bin: String) {
             )
             out
         }
+
+    /** 引擎图谱生成 playbook：客户端只播种目标与模式，不自己拼生成步骤。 */
+    suspend fun skillGraph(target: String, confidenceEvaluation: Boolean): String = withContext(Dispatchers.IO) {
+        require(target == "codegraph" || target == "architecture") { "unknown graph target: $target" }
+        val (rc, out) = EngineLocator.runMerged(
+            bin,
+            listOf(
+                "skill", "graph", "--target", target,
+                "--confidence-evaluation", if (confidenceEvaluation) "on" else "off",
+            ),
+            60,
+        )
+        if (rc != 0) throw EngineException(
+            L10n.t("cmp.err.renderFail", target, "", rc, out.trim().lineSequence().firstOrNull() ?: L10n.t("cmp.err.noOutput")),
+        )
+        out
+    }
 
     /**
      * confidence gen <项目>：生成置信度快照（confidence.json）——代码图谱热力图的**数据源**。

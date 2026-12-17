@@ -6,11 +6,13 @@
 // 下钻、返回上级、搜索、明暗主题、置信度报告）就是正身，本页用 WebView 直接装载该文件。
 // 两份绘制实现必然漂移，HTML 的交互面客户端追不上。
 //
-// 页面职责对位 mac 收敛为三件事：
-//   ① 触发引擎渲染（render index --confidence / render arch：复用或重绘，回执带版本）；
-//   ② 从输出提回执末行与产物路径（纯函数，判据见 GraphParseTest；fixture 取自真机引擎）；
-//   ③ 把产物装进 HtmlWebView；进页即渲染（复用判定生效时毫秒级），产物路径有进程内缓存
-//      ——再次进页先秒出旧图，再后台核验刷新（复用就不重载，画面没变就不闪）。
+// 页面职责收敛为三件事：
+//   ① 显式触发 AI agent 按引擎 skill graph playbook 生成（基础 index-only / 可选置信度评估包）；
+//   ② 只读探测已有产物并回读版本/治理信号；
+//   ③ 把引擎 HTML 产物装进 WebView；已有产物直接复用，没有产物时不静默生成。
+//
+// 【代码图谱与架构图】两个独立功能。代码图谱可选「置信度评估」= 置信度 + OCR + 补丁；
+// 架构图没有该开关。置信度/OCR/补丁不再是独立侧栏页，统一由图谱 agent 工作流承担。
 //
 // 【页面框架】页头（标题 + 回执胶囊 + 三个按钮）之下整页都是产物：引擎产物在嵌入模式下自己收拢成
 // 「命令条 + 画布 + 通栏底条」，布局按它拿到的视口算（按可用区域选列、泳道折行、取景），所以外壳这边
@@ -20,9 +22,8 @@
 // 路由 Route.GRAPH / Route.ARCH + selectedProject（仓库），入口在各仓库的详情页里。
 // （mac 是独立最大化窗口 GraphWindows.open；此处以用户定稿为准，不追 mac。）
 // 换仓库即换页；侧栏高亮所属仓库，页头「返回仓库」回详情。
-// 【入口接线】详情页页头「代码图谱/架构图」入口 → AppModel.renderGraphArtifact（busy 生成→成功即进页，
-// 与 mac 探测逻辑的差异见其注释）。mac 头部的「AI 生成」按钮（GraphAgentTask 播种 agent）与
-// 「外部打开」仍缺位——CMP 的 AgentSheet 尚无「关窗后回读产物」回调，不造假按钮。
+// 【入口接线】详情页只开仓库对应的图谱页；页内先只读探测已有产物，没有产物时由用户显式点
+// 「AI 生成」。GraphAgentController 把引擎 playbook 播种给 Koog/系统 agent，完成后回读产物。
 
 package canopy.ui
 
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -52,6 +54,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -205,12 +209,15 @@ class GraphPageModel(
      * `background` = 先秒出缓存产物后的后台核验：产物仍是复用就不重载 WebView
      * （重载会闪一下，画面没变就不闪）。
      */
-    suspend fun render(background: Boolean, userRefresh: Boolean = false) {
+    suspend fun render(background: Boolean, userRefresh: Boolean = false, confidenceEvaluation: Boolean = false) {
         if (!background) {
             rendering = true; error = null
         }
         try {
-            val text = model.renderGraph(kind, projectName, allowForce = !background, userRefresh = userRefresh)
+            val text = model.renderGraph(
+                kind, projectName, allowForce = !background, userRefresh = userRefresh,
+                confidenceEvaluation = confidenceEvaluation,
+            )
             receiptLine(text)?.let { status = GraphReceipt(ok = true, text = it) }
             val p = extractHtmlPath(text)
             if (p != null) {
@@ -233,6 +240,28 @@ class GraphPageModel(
 
     fun clearStatus() {
         status = null
+    }
+
+    /** 只探测已有产物，绝不触发生成；AI agent 完成后用这条把产物装载进 WebView。 */
+    suspend fun probeExisting() {
+        try {
+            val (exists, out) = model.engine.renderCheck(kind.cliKind, projectName)
+            if (exists) {
+                val path = extractHtmlPath(out)
+                if (path != null) {
+                    val changed = htmlPath != path
+                    htmlPath = path
+                    lastGoodPath[cacheKey] = path
+                    if (changed) reloadToken++
+                    status = GraphReceipt(ok = true, text = receiptLine(out) ?: path)
+                }
+            } else {
+                htmlPath = null
+                status = null
+            }
+        } catch (e: Exception) {
+            error = e.message ?: e.javaClass.simpleName
+        }
     }
 }
 
@@ -283,12 +312,26 @@ fun GraphNoProject() {
  * WebView 在 Linux 上是真实的子窗口——藏不住也留不得，见 Main.PageStage 的说明。
  */
 @Composable
-internal fun GraphPage(model: AppModel, kind: GraphKind, name: String) {
+internal fun GraphPage(
+    model: AppModel,
+    kind: GraphKind,
+    name: String,
+    initialConfidenceEvaluation: Boolean = false,
+) {
     val vm = remember(name, kind) { GraphPageModel(name, kind, model) }
+    val controller = remember(name, kind) { GraphAgentController(model, kind, name) }
+    var confidenceEvaluation by remember(name, kind) { mutableStateOf(initialConfidenceEvaluation) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(vm) {
         NavTrace.mark("graph-enter ${kind.name}")
-        vm.render(background = vm.htmlPath != null)
+        // 进页只探测已有产物；没有产物时等用户显式点「AI 生成」，GUI 不静默直出。
+        vm.probeExisting()
+    }
+    fun generate() {
+        scope.launch {
+            controller.generate(confidenceEvaluation)
+            if (controller.error == null) vm.probeExisting()
+        }
     }
     Column(Modifier.fillMaxSize()) {
         GraphPageHeader(
@@ -297,7 +340,7 @@ internal fun GraphPage(model: AppModel, kind: GraphKind, name: String) {
             rendering = vm.rendering,
             status = vm.status,
             onDismissStatus = { vm.clearStatus() },
-            onRefresh = { scope.launch { vm.render(background = false, userRefresh = true) } },
+            onRefresh = { scope.launch { vm.render(background = false, userRefresh = true, confidenceEvaluation = confidenceEvaluation) } },
             onBack = { model.goRoute(AppModel.Route.PROJECT, name) },
             onOpenExternal = vm.htmlPath?.let { path ->
                 {
@@ -307,12 +350,36 @@ internal fun GraphPage(model: AppModel, kind: GraphKind, name: String) {
                 }
             },
         )
-        // 引擎产物铺满页头以下的整页（不套卡片、不留边距、下面不再压回执条）：它自己的外壳已按嵌入模式
-        // 收拢成「命令条 + 画布 + 通栏底条」，配色、控件高、圆角走客户端的设计令牌（见 GraphEmbed.kt）——
-        // 产物就是这一页的主体，不是贴进来的一张网页。
-        // 「卡片里再套卡片」是原样内嵌时最难看的根源：两层描边、两套圆角；
-        // 「页头下面再压一条回执条」是第二难的：画布矮 28dp，底部与产物的底条叠成两条横杠（回执挪进页头了）。
-        // ⚠️ 页头高度不随回执有无而变（状态胶囊定高、单行）——WebView 一落位就不许被状态变化挤动尺寸。
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.sm),
+        ) {
+            if (kind == GraphKind.INDEX) {
+                ChoicePill(L10n.t("cmp.graph.modeBasic"), selected = !confidenceEvaluation) { confidenceEvaluation = false }
+                ChoicePill(L10n.t("cmp.graph.modeConfidence"), selected = confidenceEvaluation) { confidenceEvaluation = true }
+            }
+            Spacer(Modifier.weight(1f))
+            if (controller.busy) {
+                ActionText(L10n.t("agent.stop"), Palette.Amber) { controller.cancel() }
+                CircularProgressIndicator(Modifier.size(14.dp), color = Palette.AccentText, strokeWidth = 2.dp)
+            } else {
+                FluentButton(L10n.t("cmp.graph.aiGenerate"), onClick = { generate() }, container = Palette.Accent)
+            }
+        }
+        if (controller.busy || controller.error != null || controller.events.isNotEmpty() || controller.lastResult != null) {
+            GlassCard(Modifier.fillMaxWidth().padding(horizontal = Space.xl).heightIn(max = 140.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(L10n.t("cmp.graph.agentEvents"), style = Type.micro.copy(color = Palette.TextSecondary))
+                    controller.events.takeLast(20).forEach { line ->
+                        Text(line, style = Type.micro, maxLines = 2)
+                    }
+                    controller.error?.let { Text(L10n.t("cmp.graph.generateFailed", it), style = Type.micro.copy(color = Palette.AmberText)) }
+                    controller.lastResult?.let { Text(it, style = Type.micro) }
+                }
+            }
+            Spacer(Modifier.height(Space.sm))
+        }
         GraphContentArea(Modifier.weight(1f).fillMaxWidth(), vm)
     }
 }
