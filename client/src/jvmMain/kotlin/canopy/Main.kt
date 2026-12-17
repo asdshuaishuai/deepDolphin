@@ -41,9 +41,12 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import java.awt.Dimension
+import java.io.File
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
@@ -52,8 +55,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.window.ApplicationScope
 import canopy.engine.EngineLocator
 import canopy.engine.EngineProbe
+import canopy.ai.AiSettingsMigration
+import canopy.ai.ModelCatalogStore
 import canopy.sysint.TrayQuickView
 import canopy.ui.ConfirmHost
+import canopy.ui.ConfStore
+import canopy.ui.SecretStore
 import canopy.ui.GraphKind
 import canopy.ui.GraphNoProject
 import canopy.ui.GraphPage
@@ -175,6 +182,17 @@ fun App(
     // env == null 是「还没读到」，不是「没有项目」——分开说（侧栏空态同纪律）。
     LaunchedEffect(model) {
         val m = model ?: return@LaunchedEffect
+        // 旧版本只有一把全局 key：启动时迁移到当时配置的渠道，之后各渠道严格独立。
+        val resolved = withContext(Dispatchers.IO) {
+            val saved = ConfStore.readAi()
+            val catalog = ModelCatalogStore.load(File(System.getProperty("user.home"))).catalog
+            val migrated = AiSettingsMigration.resolve(saved, catalog)
+            if (migrated != saved) ConfStore.writeAi(migrated)
+            migrated
+        }
+        if (resolved.providerID.isNotBlank() && resolved.providerID != "mock") {
+            withContext(Dispatchers.IO) { SecretStore.migrateLegacyKey(SecretStore.keyIdentity(resolved)) }
+        }
         m.status.collect { env ->
             onTraySummary?.invoke(
                 if (env == null) L10n.t("cmp.tray.reading")

@@ -62,6 +62,10 @@ tasks.named<org.gradle.api.tasks.Copy>("jvmProcessResources") {
         into("icon")
         rename { "canopy.png" }
     }
+    // models.dev 随包快照：无网络时设置页仍能列出 provider/model；运行时再异步刷新。
+    from(projectDir.parentFile.resolve("assets/models/models-dev.json")) {
+        into("models")
+    }
 }
 
 // 桌面应用入口：gradle run 直接启动真窗口；nativeDistributions（jpackage 打包）在分发批次补。

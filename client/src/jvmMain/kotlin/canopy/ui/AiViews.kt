@@ -49,10 +49,26 @@ import androidx.compose.foundation.layout.PaddingValues
 
 /** key 的安全存储读写（libsecret secret-tool；失败如实告知）。 */
 object SecretStore {
-    /** 兜底文件：$XDG_CONFIG_HOME/canopy/ai.key（仅本人可读）。 */
-    internal fun keyFile(): File = File(ConfStore.dir(), "ai.key")
+    /** 目录渠道按 provider 隔离；自定义端点再按规范化 URL 哈希隔离，避免同渠道不同服务共用 key。 */
+    fun keyIdentity(providerID: String, baseURL: String, customEndpoint: Boolean): String {
+        val provider = providerID.ifBlank { "custom" }
+        if (!customEndpoint || baseURL.isBlank()) return provider
+        val normalized = baseURL.trim().trimEnd('/')
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(normalized.toByteArray(Charsets.UTF_8))
+            .take(8)
+            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        return "$provider@$hash"
+    }
 
-    /** 没装 secret-tool（IOException）返回 null；装了就返回 (退出码, 输出)。 */
+    fun keyIdentity(settings: AiSettings): String =
+        keyIdentity(settings.providerID, settings.baseURL, settings.customEndpoint)
+
+    private fun keyFile(providerID: String): File {
+        val suffix = providerID.map { if (it.isLetterOrDigit() || it in "-_.") it else '_' }.joinToString("")
+        return File(ConfStore.dir(), if (suffix.isBlank()) "ai.key" else "ai-$suffix.key")
+    }
+
     private fun secretLookup(attrs: List<String>): Pair<Int, String>? = try {
         val proc = ProcessBuilder(listOf("secret-tool", "lookup") + attrs).start()
         val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
@@ -62,20 +78,23 @@ object SecretStore {
         null
     }
 
-    /** 钥匙串条目的属性：新品牌的在前；改名前存的那条按旧属性找（找不到才退到旧属性——升级后 key 不用重录）。 */
-    private val keyAttrs = listOf("application", "canopy", "service", "canopy-ai", "username", "api-key")
-    private val legacyKeyAttrs = listOf("application", "deepdolphin", "service", "deepdolphin-ai", "username", "api-key")
+    private fun attrs(providerID: String): List<String> = listOf(
+        "application", "canopy", "service", "canopy-ai", "username", "api-key:$providerID",
+    )
+    private val legacyAttrs = listOf("application", "canopy", "service", "canopy-ai", "username", "api-key")
+    private val oldBrandAttrs = listOf("application", "deepdolphin", "service", "deepdolphin-ai", "username", "api-key")
 
-    private fun secretLookupWithLegacy(): Pair<Int, String>? {
-        val hit = secretLookup(keyAttrs) ?: return null
-        if (hit.first == 0 && hit.second.isNotEmpty()) return hit
-        return secretLookup(legacyKeyAttrs) ?: hit
-    }
+    private fun secretLookupForProvider(providerID: String): Pair<Int, String>? =
+        secretLookup(attrs(providerID))?.takeIf { it.first == 0 && it.second.isNotBlank() }
 
-    private fun secretStore(key: String): Boolean = try {
+    private fun legacySecret(): String? =
+        listOf(legacyAttrs, oldBrandAttrs).firstNotNullOfOrNull { attrs ->
+            secretLookup(attrs)?.takeIf { it.first == 0 && it.second.isNotBlank() }?.second
+        }
+
+    private fun secretStore(providerID: String, key: String): Boolean = try {
         val proc = ProcessBuilder(
-            listOf("secret-tool", "store", "--label=Canopy AI Key",
-                "application", "canopy", "service", "canopy-ai", "username", "api-key"),
+            listOf("secret-tool", "store", "--label=Canopy AI Key") + attrs(providerID),
         ).start()
         proc.outputStream.use { it.write(key.toByteArray(Charsets.UTF_8)) }
         proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
@@ -85,20 +104,28 @@ object SecretStore {
         false
     }
 
-    private fun secretClear() {
+    private fun secretClear(providerID: String) {
         try {
-            // 新旧两条都清：改名前存的旧条目不清掉，就会在钥匙串里留一把「取不出来也删不掉」的 key
-            for (attrs in listOf(keyAttrs, legacyKeyAttrs)) {
-                val proc = ProcessBuilder(listOf("secret-tool", "clear") + attrs).start()
-                proc.waitFor()
-            }
+            val proc = ProcessBuilder(listOf("secret-tool", "clear") + attrs(providerID)).start()
+            proc.waitFor()
         } catch (_: Exception) {
-            /* 没有 secret-tool：兜底文件删掉即可 */
+            // 没有 secret-tool：兜底文件删掉即可。
         }
     }
 
-    private fun writeKeyFile(key: String): String? = try {
-        val f = keyFile()
+    private fun clearLegacyKey() {
+        for (legacy in listOf(legacyAttrs, oldBrandAttrs)) {
+            try {
+                ProcessBuilder(listOf("secret-tool", "clear") + legacy).start().waitFor()
+            } catch (_: Exception) {
+                // 旧品牌条目可能不存在；文件兜底在下面统一删除。
+            }
+        }
+        keyFile("").delete()
+    }
+
+    private fun writeKeyFile(providerID: String, key: String): String? = try {
+        val f = keyFile(providerID)
         f.parentFile?.mkdirs()
         val path = f.toPath()
         java.nio.file.Files.writeString(path, key, Charsets.UTF_8)
@@ -111,38 +138,54 @@ object SecretStore {
         e.message ?: e.javaClass.simpleName
     }
 
-    /** 保存 key。null = 成功；否则是失败原因。 */
-    fun saveKey(key: String): String? {
+    fun saveKey(providerID: String, key: String): String? {
         if (key.contains('\n')) return "key 不能包含换行"
-        if (secretStore(key)) {
-            // 钥匙串成功：别再留一份兜底文件
-            keyFile().delete()
+        if (secretStore(providerID, key)) {
+            keyFile(providerID).delete()
             return null
         }
-        return writeKeyFile(key)
+        return writeKeyFile(providerID, key)
     }
 
-    /** key 存在哪（给保存后的提示用）。 */
-    fun whereStored(): String =
-        if (keyFile().isFile) L10n.t("cmp.ai.storedFile") else L10n.t("cmp.ai.storedSecret")
+    fun whereStored(providerID: String): String =
+        if (keyFile(providerID).isFile) L10n.t("cmp.ai.storedFile") else L10n.t("cmp.ai.storedSecret")
 
-    fun loadKey(): String? {
-        // 1) libsecret；读不出来（没装 / 钥匙串锁着）不等于「没填」——继续看兜底文件
-        val hit = secretLookupWithLegacy()
-        if (hit != null && hit.first == 0 && hit.second.isNotBlank()) return hit.second
-        // 2) 兜底文件
-        return try {
-            keyFile().takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            null
-        }
+    fun loadKey(providerID: String): String? {
+        if (providerID.isBlank()) return legacySecret() ?: readKeyFile("")
+        secretLookupForProvider(providerID)?.let { return it.second }
+        return readKeyFile(providerID)
     }
 
-    /** 清除已存 key（钥匙串 + 兜底文件）。 */
-    fun clearKey() {
-        secretClear()
-        keyFile().delete()
+    /**
+     * 旧全局 key 只在启动时迁移到当时配置的 provider/endpoint 身份；之后不再让其他渠道回退读取，
+     * 否则切换到 Anthropic 等端点时可能把旧 DeepSeek key 发去错误服务。
+     */
+    fun migrateLegacyKey(providerID: String): Boolean {
+        if (providerID.isBlank()) return false
+        if (secretLookupForProvider(providerID) != null || keyFile(providerID).isFile) return false
+        val legacy = legacySecret() ?: readKeyFile("") ?: return false
+        if (saveKey(providerID, legacy) != null) return false
+        // 已复制进 provider 身份后才清理旧全局条目，避免下次启动把用户已删除的 key 又迁回来。
+        clearLegacyKey()
+        return true
     }
+
+    private fun readKeyFile(providerID: String): String? = try {
+        keyFile(providerID).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) {
+        null
+    }
+
+    fun clearKey(providerID: String) {
+        secretClear(providerID)
+        keyFile(providerID).delete()
+    }
+
+    // 旧调用点兼容：迁移期仍可读写全局 key。
+    fun saveKey(key: String): String? = saveKey("", key)
+    fun whereStored(): String = whereStored("")
+    fun loadKey(): String? = loadKey("")
+    fun clearKey() = clearKey("")
 }
 
 /** settings.conf 的单键合并（只替换/追加 [key]，其余行原样保留；与 mergeLanguageInto 同纪律）。 */
@@ -476,7 +519,7 @@ internal fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** AI tab（原「AI 设置」页收编；key 纪律与连通性测试不变）。 */
+/** AI tab：models.dev 渠道/模型/协议目录 + 每渠道 key + 系统 agent；key 纪律与诚实降级不变。 */
 /**
  * AI Agent 集成卡（2026-11-28，用户：安装客户端后，在设置里就能启用 agent 的能力——
  * cli、skill 和 mcp 直接安装到、或被 agent 识别到启用）。引擎有三个现成出口
@@ -579,42 +622,290 @@ private fun AgentIntegrationCard(model: AppModel) {
 @Composable
 fun AiSettingsPane(model: AppModel) {
     val saved = remember { ConfStore.readAi() }
+    val home = remember { File(System.getProperty("user.home")) }
+    var snapshot by remember { mutableStateOf<CatalogSnapshot?>(null) }
     var provider by remember { mutableStateOf(saved.providerID) }
     var model_ by remember { mutableStateOf(saved.model) }
     var baseURL by remember { mutableStateOf(saved.baseURL) }
-    var apiKey by remember { mutableStateOf("") } // 不回填明文（只在保存时写入）
+    var customBaseURL by remember { mutableStateOf(saved.baseURL) }
+    var apiFormat by remember { mutableStateOf(saved.apiFormat) }
+    var customEndpoint by remember { mutableStateOf(saved.customEndpoint) }
+    var apiKey by remember { mutableStateOf("") } // 不回填明文；切换渠道时也清空，避免把 key 存错渠道
     var message by remember { mutableStateOf<String?>(null) }
     var busyTest by remember { mutableStateOf(false) }
     var busySave by remember { mutableStateOf(false) }
+    var busyCatalog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val editorEnabled = !busySave && !busyTest
+
+    val catalog = snapshot?.catalog
+    val selection = catalog?.selection(provider, model_, apiFormat)
+    val currentProvider = selection?.provider
+    val selectedModel = selection?.model
+    val resolvedFormat = if (customEndpoint) apiFormat else selection?.format ?: apiFormat
+    val catalogEndpoint = selection?.endpoint
+    val effectiveBaseURL = if (customEndpoint) customBaseURL.trim() else catalogEndpoint ?: baseURL.trim()
+    val keyId = SecretStore.keyIdentity(provider, effectiveBaseURL, customEndpoint)
+    val providerLabel = currentProvider?.name ?: if (provider == "mock") L10n.t("cmp.ai.providerMock") else provider
+    val keyScope = if (customEndpoint && effectiveBaseURL.isNotBlank()) "$providerLabel · $effectiveBaseURL" else providerLabel
+    val providerOptions = remember(catalog, provider, L10n.language) {
+        buildList {
+            catalog?.providers?.forEach { p ->
+                val hasEndpoint = !p.api.isNullOrBlank() || p.models.any { it.endpoints.isNotEmpty() }
+                add(p.id to p.name + if (hasEndpoint) "" else " · ${L10n.t("cmp.ai.needsCustom")}")
+            }
+            // 目录升级/删除后仍让旧配置可见；不静默换渠道或换 key 身份。
+            if (provider !in (catalog?.providers?.map { it.id } ?: emptyList()) && provider != "custom") {
+                add(provider to if (provider == "mock") L10n.t("cmp.ai.providerMock") else provider)
+            }
+            add("custom" to L10n.t("cmp.ai.customProvider"))
+        }
+    }
+    val modelOptions = remember(currentProvider, model_) {
+        buildList {
+            currentProvider?.models?.forEach { m -> add(m.id to "${m.name} · ${m.id}") }
+            if (model_.isNotBlank() && currentProvider?.model(model_) == null) add(model_ to model_)
+        }
+    }
+    val formatOptions = remember(customEndpoint, currentProvider, selectedModel, apiFormat, L10n.language) {
+        buildList {
+            val supported = if (customEndpoint || currentProvider == null) {
+                ApiFormat.entries
+            } else {
+                currentProvider.formatsFor(selectedModel)
+            }
+            supported.forEach { add(it.id to L10n.t("cmp.ai.format.${it.id}")) }
+            // v1 旧配置可能显式选了目录未建议的格式；v2 模型级声明是硬边界，交给 effect 纠正。
+            if (selectedModel?.endpoints.isNullOrEmpty() && apiFormat !in supported) {
+                add(apiFormat.id to L10n.t("cmp.ai.format.${apiFormat.id}"))
+            }
+        }
+    }
+
+    fun syncCatalogEndpoint() {
+        val endpoint = catalog?.selection(provider, model_, apiFormat)?.endpoint
+        if (!endpoint.isNullOrBlank()) customBaseURL = endpoint
+    }
+
+    fun selectProvider(id: String) {
+        val p = catalog?.provider(id)
+        val previousEndpoint = effectiveBaseURL
+        provider = id
+        apiKey = ""
+        message = null
+        if (id == "custom") {
+            customEndpoint = true
+            customBaseURL = previousEndpoint
+            model_ = ""
+            apiFormat = ApiFormat.OPENAI_CHAT
+        } else {
+            val nextModel = p?.modelWithToolCall?.firstOrNull()?.id ?: p?.models?.firstOrNull()?.id ?: ""
+            val suggested = p?.suggestedFor(p.model(nextModel)) ?: ApiFormat.suggest(id, null, null)
+            val resolved = catalog?.selection(id, nextModel, suggested)
+            model_ = nextModel
+            apiFormat = resolved?.format ?: suggested
+            baseURL = ""
+            if (!customEndpoint) customBaseURL = resolved?.endpoint.orEmpty()
+        }
+    }
+
+    fun selectModel(id: String) {
+        val resolved = catalog?.selection(provider, id, apiFormat)
+        model_ = id
+        apiFormat = resolved?.format ?: apiFormat
+        if (!customEndpoint) syncCatalogEndpoint()
+    }
+
+    fun selectFormat(format: ApiFormat) {
+        apiFormat = format
+        if (!customEndpoint) syncCatalogEndpoint()
+    }
+
+    suspend fun refreshCatalog() {
+        if (busyCatalog) return
+        busyCatalog = true
+        try {
+            val result = withContext(Dispatchers.IO) { ModelCatalogStore.refresh(home) }
+            result.onSuccess { fresh ->
+                snapshot = CatalogSnapshot(fresh, "cache", java.time.Instant.now().toString())
+                message = L10n.t("cmp.ai.catalogRefreshed")
+            }.onFailure {
+                message = L10n.t("cmp.ai.catalogRefreshFailed", it.message ?: it.javaClass.simpleName)
+            }
+        } finally {
+            busyCatalog = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) { ModelCatalogStore.load(home) }
+        snapshot = loaded
+        val loadedProvider = loaded.catalog.provider(provider)
+        val loadedModel = loadedProvider?.model(model_)
+            ?: loadedProvider?.modelWithToolCall?.firstOrNull()
+            ?: loadedProvider?.models?.firstOrNull()
+        if (model_.isBlank()) model_ = loadedModel?.id.orEmpty()
+        apiFormat = loaded.catalog.selection(provider, model_, apiFormat).format
+        val updated = loaded.updatedAt?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+        if (loaded.source == "bundled" || updated == null || updated.isBefore(java.time.Instant.now().minusSeconds(7 * 24 * 3600))) {
+            refreshCatalog()
+        }
+    }
+
+    LaunchedEffect(snapshot, provider, model_, apiFormat, customEndpoint) {
+        if (!customEndpoint) syncCatalogEndpoint()
+    }
+
+    LaunchedEffect(resolvedFormat, customEndpoint) {
+        if (!customEndpoint && apiFormat != resolvedFormat) apiFormat = resolvedFormat
+    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        // 原生 Markdown（说明里带 **粗体**；纯 Text 会把星号显示出来）
         MarkdownText(L10n.t("cmp.ai.keyNote"), style = Type.micro)
 
         GlassCard(Modifier.fillMaxWidth()) {
             Text(L10n.t("cmp.ai.provider"), style = Type.section)
             Spacer(Modifier.height(Space.sm))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                listOf(
-                    "deepseek" to L10n.t("cmp.ai.providerDeepseek"),
-                    "anthropic" to "Anthropic",
-                    "ollama" to L10n.t("cmp.ai.providerOllama"),
-                    "mock" to L10n.t("cmp.ai.providerMock"),
-                ).forEach { (id, label) ->
-                    // 与语言/轨道/文档页签同一颗 ChoicePill：chip 形 + OnAccent 字——
-                    // 原来的 999dp 全圆 + 硬编码白字自成一派，还压不住亮 accent
-                    ChoicePill(label, selected = provider == id) { provider = id }
+            if (snapshot == null) {
+                Text(L10n.t("cmp.ai.catalogLoading"), style = Type.body.copy(color = Palette.TextSecondary))
+            } else {
+                FluentDropdown(
+                    options = providerOptions,
+                    selectedKey = provider,
+                    placeholder = L10n.t("cmp.ai.provider"),
+                    onSelect = ::selectProvider,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = editorEnabled,
+                )
+                Spacer(Modifier.height(Space.xs))
+                val currentSnapshot = snapshot
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            currentSnapshot?.source == "cache" && currentSnapshot.updatedAt != null ->
+                                L10n.t("cmp.ai.catalogUpdated", currentSnapshot.updatedAt)
+                            currentSnapshot?.source == "bundled" -> L10n.t("cmp.ai.catalogBundled")
+                            else -> L10n.t("cmp.ai.catalogMissing")
+                        },
+                        style = Type.micro,
+                        color = Palette.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ActionText(
+                        L10n.t("cmp.ai.refreshCatalog"),
+                        Palette.AccentText,
+                        enabled = !busyCatalog,
+                    ) {
+                        scope.launch { refreshCatalog() }
+                    }
                 }
             }
+
             Spacer(Modifier.height(Space.md))
-            FieldRow(L10n.t("cmp.ai.model"), model_) { model_ = it }
-            FieldRow(L10n.t("cmp.ai.baseUrl"), baseURL) { baseURL = it }
-            FieldRow(L10n.t("cmp.ai.apiKey"), apiKey, password = true) { apiKey = it }
-            // 输入框不回填明文，留空有歧义：给一个明确的「清除已存 key」
-            ActionText(L10n.t("cmp.ai.clearKey"), Palette.TextSecondary, enabled = !busySave) {
+            Text(L10n.t("cmp.ai.model"), style = Type.micro)
+            Spacer(Modifier.height(Space.xs))
+            if (modelOptions.isEmpty()) {
+                Text(L10n.t("cmp.ai.noModels"), style = Type.body.copy(color = Palette.TextSecondary))
+            } else {
+                FluentDropdown(
+                    options = modelOptions,
+                    selectedKey = model_,
+                    placeholder = L10n.t("cmp.ai.manualModel"),
+                    onSelect = ::selectModel,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = editorEnabled,
+                )
+            }
+            selectedModel?.let { m ->
+                Spacer(Modifier.height(Space.sm))
+                AiModelFacts(m)
+            }
+
+            Spacer(Modifier.height(Space.md))
+            Text(L10n.t("cmp.ai.baseUrl"), style = Type.micro)
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                effectiveBaseURL.ifBlank { L10n.t("cmp.ai.noEndpoint") },
+                style = Type.body,
+                color = if (effectiveBaseURL.isBlank()) Palette.AmberText else Palette.TextPrimary,
+            )
+            if (!customEndpoint && currentProvider != null) {
+                val suggested = currentProvider.suggestedFor(selectedModel)
+                Text(
+                    L10n.t("cmp.ai.suggestedFormat", L10n.t("cmp.ai.format.${suggested.id}")),
+                    style = Type.micro,
+                    color = Palette.TextSecondary,
+                )
+            }
+            Spacer(Modifier.height(Space.md))
+            Text(L10n.t("cmp.ai.format"), style = Type.micro)
+            Spacer(Modifier.height(Space.xs))
+            FluentDropdown(
+                options = formatOptions,
+                selectedKey = resolvedFormat.id,
+                placeholder = L10n.t("cmp.ai.format"),
+                onSelect = { id -> ApiFormat.fromId(id)?.let(::selectFormat) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = editorEnabled,
+            )
+        }
+
+        // 自定义区固定放在渠道/模型区之后：高级用户仍可覆盖端点、手填 model id、选任意兼容格式。
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.ai.customEndpoint"), style = Type.section, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = customEndpoint,
+                    onCheckedChange = {
+                        customEndpoint = it
+                        if (it && customBaseURL.isBlank()) customBaseURL = effectiveBaseURL
+                    },
+                    colors = fluentSwitchColors(),
+                    enabled = editorEnabled,
+                )
+            }
+            Spacer(Modifier.height(Space.xs))
+            Text(L10n.t("cmp.ai.customHint"), style = Type.micro, color = Palette.TextSecondary)
+            Spacer(Modifier.height(Space.md))
+            FieldRow(L10n.t("cmp.ai.baseUrl"), customBaseURL, enabled = customEndpoint && editorEnabled) { customBaseURL = it }
+            Spacer(Modifier.height(Space.sm))
+            FieldRow(L10n.t("cmp.ai.manualModel"), model_, enabled = editorEnabled) {
+                model_ = it
+                // v2 端点是模型级声明；手填目录外模型时不能沿用上一个模型的地址。
+                if (!customEndpoint && currentProvider?.model(it) == null && currentProvider?.models?.any { m -> m.endpoints.isNotEmpty() } == true) {
+                    baseURL = ""
+                    customBaseURL = ""
+                }
+            }
+            if (customEndpoint) {
+                Spacer(Modifier.height(Space.sm))
+                Text(L10n.t("cmp.ai.format"), style = Type.micro)
+                Spacer(Modifier.height(Space.xs))
+                FluentDropdown(
+                    options = ApiFormat.entries.map { it.id to L10n.t("cmp.ai.format.${it.id}") },
+                    selectedKey = resolvedFormat.id,
+                    placeholder = L10n.t("cmp.ai.format"),
+                    onSelect = { id -> ApiFormat.fromId(id)?.let(::selectFormat) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text(L10n.t("cmp.ai.apiKey"), style = Type.section)
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                L10n.t("cmp.ai.keyFor", keyScope),
+                style = Type.micro,
+                color = Palette.TextSecondary,
+            )
+            Spacer(Modifier.height(Space.sm))
+            FieldRow(L10n.t("cmp.ai.apiKey"), apiKey, password = true, enabled = editorEnabled) { apiKey = it }
+            ActionText(L10n.t("cmp.ai.clearKey"), Palette.TextSecondary, enabled = !busySave && !busyTest) {
+                val clearingId = keyId
                 scope.launch {
-                    withContext(Dispatchers.IO) { SecretStore.clearKey() }
+                    withContext(Dispatchers.IO) { SecretStore.clearKey(clearingId) }
+                    apiKey = ""
                     message = L10n.t("cmp.ai.keyCleared")
                 }
             }
@@ -622,64 +913,106 @@ fun AiSettingsPane(model: AppModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Button(
                     onClick = {
+                        val saveProvider = provider
+                        val saveModel = model_
+                        val saveBaseURL = effectiveBaseURL
+                        val saveFormat = resolvedFormat
+                        val saveCustom = customEndpoint
+                        val saveKeyId = SecretStore.keyIdentity(saveProvider, saveBaseURL, saveCustom)
+                        val enteredKey = apiKey.trim()
                         busySave = true
                         scope.launch {
-                            // secret-tool 是子进程：放 IO 线程，别卡界面
-                            val (err, keyErr, where) = withContext(Dispatchers.IO) {
-                                Triple(
-                                    ConfStore.writeAi(AiSettings(provider, model_, baseURL)),
-                                    apiKey.takeIf { it.isNotBlank() }?.let { SecretStore.saveKey(it) },
-                                    if (apiKey.isNotBlank()) SecretStore.whereStored() else null,
-                                )
+                            try {
+                                val (err, keyErr, where) = withContext(Dispatchers.IO) {
+                                    Triple(
+                                        ConfStore.writeAi(AiSettings(saveProvider, saveModel, saveBaseURL, saveFormat, saveCustom)),
+                                        enteredKey.takeIf { it.isNotEmpty() }?.let { SecretStore.saveKey(saveKeyId, it) },
+                                        enteredKey.takeIf { it.isNotEmpty() }?.let { SecretStore.whereStored(saveKeyId) },
+                                    )
+                                }
+                                message = when {
+                                    err != null -> L10n.t("cmp.ai.saveFailed", err)
+                                    keyErr != null -> L10n.t("cmp.ai.saveKeyFailed", keyErr)
+                                    else -> L10n.t("cmp.ai.savedOk") + (where?.let { " " + it } ?: "")
+                                }
+                                if (keyErr == null && enteredKey.isNotEmpty()) apiKey = ""
+                            } finally {
+                                busySave = false
                             }
-                            message = when {
-                                err != null -> L10n.t("cmp.ai.saveFailed", err)
-                                keyErr != null -> L10n.t("cmp.ai.saveKeyFailed", keyErr)
-                                else -> L10n.t("cmp.ai.savedOk") + (where?.let { " " + it } ?: "")
-                            }
-                            busySave = false
                         }
                     },
-                    enabled = !busySave,
-                    shape = RoundedCornerShape(8.dp),
+                    enabled = !busySave && !busyTest,
+                    shape = RoundedCornerShape(Radius.control),
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent),
                 ) { Text(L10n.t("common.save")) }
                 Button(
                     onClick = {
+                        val testProvider = provider
+                        val testModel = model_
+                        val testBaseURL = effectiveBaseURL
+                        val testFormat = resolvedFormat
+                        val testCustom = customEndpoint
+                        val testKeyId = SecretStore.keyIdentity(testProvider, testBaseURL, testCustom)
+                        val enteredKey = apiKey.trim()
                         busyTest = true
                         scope.launch {
-                            // 测的是**输入框里的** key（没填才用已存的）——
-                            // 原来只测已存的：新填的 key 没保存先测会报「API Key 为空」，或拿旧 key 得出错误结论
-                            val key = apiKey.trim().ifBlank { withContext(Dispatchers.IO) { SecretStore.loadKey() } ?: "" }
-                            val cfg = AIConfig(provider, model_, baseURL, key)
-                            val engine = AIEngineFactory.create(cfg)
-                            var why = ""
-                            val ok = engine.isConfigured { why = it }
-                            message = if (!ok) {
+                            try {
+                                val key = enteredKey.ifBlank { withContext(Dispatchers.IO) { SecretStore.loadKey(testKeyId) } ?: "" }
+                                val cfg = AIConfig(testProvider, testModel, testBaseURL, key, testFormat, testCustom)
+                                val engine = AIEngineFactory.create(cfg)
+                                var why = ""
+                                val ok = engine.isConfigured { why = it }
+                                message = if (!ok) {
+                                    L10n.t("cmp.ai.notConfigured", why)
+                                } else {
+                                    val r = engine.generate(GenerateRequest(system = "你是连通性探测器。", messages = listOf(ChatMessage.makeUser("回复「连通」两个字"))))
+                                    if (r.ok) L10n.t("cmp.ai.testOk", r.text.take(60)) else L10n.t("cmp.ai.testFailed", r.error)
+                                }
+                            } catch (e: Exception) {
+                                message = L10n.t("cmp.ai.testFailed", e.message ?: e.javaClass.simpleName)
+                            } finally {
                                 busyTest = false
-                                L10n.t("cmp.ai.notConfigured", why)
-                            } else {
-                                val r = engine.generate(GenerateRequest(system = "你是连通性探测器。", messages = listOf(ChatMessage.makeUser("回复「连通」两个字"))))
-                                busyTest = false
-                                if (r.ok) L10n.t("cmp.ai.testOk", r.text.take(60)) else L10n.t("cmp.ai.testFailed", r.error)
                             }
                         }
                     },
-                    enabled = !busyTest,
-                    shape = RoundedCornerShape(8.dp),
+                    enabled = !busyTest && !busySave,
+                    shape = RoundedCornerShape(Radius.control),
                 ) { Text(if (busyTest) L10n.t("cmp.ai.testing") else L10n.t("cmp.ai.test")) }
             }
             message?.let {
                 Spacer(Modifier.height(Space.sm))
                 Text(it, style = Type.body.copy(color = if (it.contains("✓") || it.startsWith(L10n.t("cmp.ai.testOk", ""))) Palette.GreenText else Palette.AmberText))
             }
-
-            // AI Agent 集成（2026-11-28）：把引擎的 CLI / MCP / Skill 装进本机的编码 agent——
-            // 装好后 agent 直接调用 cambium 命令、挂上 cambium mcp 服务、读到使用技能。
-            // 逻辑与 IO 在 canopy/agent/AgentIntegration.kt（纯函数判据见 AgentIntegrationTest）。
-            AgentIntegrationCard(model)
         }
+
+        AgentIntegrationCard(model)
         SystemAgentCard()
+    }
+}
+
+@Composable
+private fun AiModelFacts(m: CatalogModel) {
+    val yes = L10n.t("cmp.ai.yes")
+    val no = L10n.t("cmp.ai.no")
+    val unknown = L10n.t("cmp.ai.unknown")
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            "${L10n.t("cmp.ai.toolCall")}: ${if (m.toolCall) yes else no} · " +
+                "${L10n.t("cmp.ai.reasoning")}: ${if (m.reasoning) yes else no}",
+            style = Type.micro,
+            color = Palette.TextSecondary,
+        )
+        Text(
+            "${L10n.t("cmp.ai.context")}: ${m.contextTokens?.toString() ?: unknown} · " +
+                "${L10n.t("cmp.ai.output")}: ${m.outputTokens?.toString() ?: unknown}",
+            style = Type.micro,
+            color = Palette.TextSecondary,
+        )
+        Text(
+            "${L10n.t("cmp.ai.cost")}: ${m.costInputPerMTok?.toString() ?: unknown} / ${m.costOutputPerMTok?.toString() ?: unknown}",
+            style = Type.micro,
+            color = Palette.TextSecondary,
+        )
     }
 }
 
@@ -803,7 +1136,13 @@ private fun AboutPane() {
 }
 
 @Composable
-private fun FieldRow(label: String, value: String, password: Boolean = false, onChange: (String) -> Unit) {
+private fun FieldRow(
+    label: String,
+    value: String,
+    password: Boolean = false,
+    enabled: Boolean = true,
+    onChange: (String) -> Unit,
+) {
     Column {
         Text(label, style = Type.micro)
         OutlinedTextField(
@@ -811,6 +1150,7 @@ private fun FieldRow(label: String, value: String, password: Boolean = false, on
             value = value,
             onValueChange = onChange,
             singleLine = true,
+            enabled = enabled,
             visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             modifier = Modifier.fillMaxWidth(),
             textStyle = Type.body,
@@ -872,8 +1212,8 @@ private fun AgentConversation(model: AppModel, scopeLabel: String, initialTask: 
         val job = scope.launch(Dispatchers.Default) {
             val engine = model.engine
             val saved = ConfStore.readAi()
-            val key = withContext(Dispatchers.IO) { SecretStore.loadKey() } ?: ""
-            val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key)
+            val key = withContext(Dispatchers.IO) { SecretStore.loadKey(SecretStore.keyIdentity(saved)) } ?: ""
+            val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key, saved.apiFormat, saved.customEndpoint)
             val engineBin = model.engine.bin.ifBlank { engineBinPath() }
             val core = AgentCore(engineBin) { cfg ->
                 UiAgentBackend.create(engineBin, cfg, systemAgents)

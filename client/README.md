@@ -10,7 +10,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **362 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **386 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
@@ -99,18 +99,16 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 | **仪表盘** | hero 双轨更新按钮（浅更新 = 拉取代码 + 记进度；深更新 = 拉取 + AI/规则同步 README 与既有 agent 文档；范围「· 全部 / · 项目名」，待记录徽章 >0 才现）+「添加/扫描」开扫描单（路径三态判定 + 逐项目新增/已在册推导 + 三种「没扫完」分开说）；KPI 磁贴 / 语言分布 / 里程碑 / 活跃项目 + 筛选；Fluent 分层底 + hover reveal |
 | **看板** | 按引擎 `branch.status` 原值分列（active/stale/idle/merged），不重算引擎已给的结论；采集失败单独「读不出」列；分支返回不全在页头披露「引擎返回 M/N」；列头计数与行数同源 |
 | **里程碑** | 列表 + 新建（tag 自动达成/date/desc）+ 行内动作达成/重开/放弃/删除；删除/放弃必过确认框 |
-| **代码置信度** | `graph confidence --json`：六维度总分 + 权重降序疑点清单（默认只给位置、≥8 红档、点击展开引擎证据 + 实码读不出如实说）+ 只看高权重（≥8）开关 + 复制 LLM 复核提示词（--llm 纯文本 → 剪贴板，stdout/stderr 分流防引擎杂音混入） |
-| **补丁体检** | diff 多行粘贴 → Layer1 算法层（S1..S10 信号 chip，null=分母 0 降档披露）→ uncertain 三态人工裁决（确认/未解决/不确定）→ Layer3 合并终稿（复核计数 + 警示行） |
 | **项目详情** | 单项目三源（`status <名>` / docs / journal，失败不短路、逐源披露）+ git 白名单六操作（commit 带类型前缀选择 + ok/output 结果反馈，失败信息留住）+ 浅/深更新；入口按钮「代码图谱/架构图」打开仓库对应页面，页内显式 AI 生成 |
-| **设置** | 四 tab：**通用（语言选择器 + 自启动）**/ AI（渠道+key）/ **自动化**（定时更新：间隔档 0/1/3/6/12/24 小时 + 浅/深轨道，写 settings.conf `update.*` 独立节、改完立即生效）/ **关于（四文档子 tab：关于/帮助/开源感谢/更新日志，四语言内容对位 mac DocsPages）** |
+| **设置** | 四 tab：**通用（语言选择器 + 自启动）**/ AI（models.dev 渠道与模型目录、API 兼容格式、每渠道 key、系统 agent）/ **自动化**（定时更新：间隔档 0/1/3/6/12/24 小时 + 浅/深轨道，写 settings.conf `update.*` 独立节、改完立即生效）/ **关于（四文档子 tab：关于/帮助/开源感谢/更新日志，四语言内容对位 mac DocsPages）** |
 
 **代码图谱（热力图）/ 架构图**是跟着仓库走的独立页面（`Route.GRAPH` / `Route.ARCH`，
 入口在各仓库详情页，不弹窗——用户定稿 2026-11-25；mac 是独立最大化窗口，此处不追 mac）：
-引擎 `render index --confidence` / `render arch` 的交互 HTML 产物经 JCEF WebView 直载
-（客户端不原生绘制，这是全应用仅有的两处 WebView）；侧栏高亮所属仓库，页头「返回仓库」，
-底部回执条给版本/复用判定；产物路径进程内缓存，再次进页先秒出旧图再后台核验（复用就不重载）。
-渲染口径统一在 `AppModel.renderGraph`（详情页入口 / 深链 / 页内刷新共用：热力图先出置信度
-快照，每仓库每会话首次强制重绘）。
+两个图都由 Koog/系统 agent 按引擎 `skill graph` 的不同 playbook 调用工具生成，客户端不硬编码生成管线。
+代码图谱默认基础 index-only 模式；可选「置信度评估」模式把置信度 + OCR + 补丁作为一个能力包执行。
+架构图是独立功能，没有置信度开关。引擎产物经 JCEF WebView 直载（全应用仅有的两处 WebView）；
+侧栏高亮所属仓库，页头「返回仓库」，底部回执条给版本/复用判定；产物路径进程内缓存，
+再次进页先秒出旧图再后台核验（复用就不重载）。进页只读探测已有产物，没有产物时等用户显式点「AI 生成」。
 
 - C2 周期轮询 5 分钟 + 手动刷新（AppModel.startPolling；refreshAll 逐源失败不短路）。
 - 定时更新（自动化 tab）：AppModel 协程定时器，首轮延迟 10 分钟防启动即全量更新；与 mac
@@ -134,19 +132,27 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 
 ## AI 层（客户端 AI，引擎 AI 无关）
 
-- **双协议引擎**（ai/Engines.kt）：OpenAI 兼容 + Anthropic 原生 `tool_calls`/`tool_use` 线格式；
-  URL 只放行 `https://` 与 `http://127.0.0.1`/`http://localhost`（防投毒端点骗取 apiKey）；
-  网络失败给中文原因与下一步。
-- **key 纪律**：key 只进 libsecret（secret-tool 子进程，AiViews.kt SecretStore）；
-  `~/.config/canopy/settings.conf` 只存 `ai.providerID/model/baseURL`，保存时只合并
-  `ai.*` 键、不动其他行；key 不回填明文。libsecret 缺席时的 0600 兜底文件未实现。
-- **agent 循环**（ai/AgentCore.kt）：引擎 `tools --json` 是工具清单唯一来源，必填参数只从
-  「已发给模型的那份」定义取；≤4 轮；停止逐轮检查 + 工具执行中切片响应。
-- **Markdown 渲染**：原生渲染（ui/Markdown.kt，mac MarkdownParser.swift 的块级文法对位：
+- **models.dev 目录驱动**：随包 v2 chat 快照（328 provider / 9,813 model，投影后 2.8 MB）+
+  `~/.cache/canopy/models-dev.json` 异步刷新；渠道、模型、端点与工具调用/推理/上下文/费用元数据都来自目录。解析器兼容 v1 与 v2；v2 的模型级 `api.<protocol>.base_url`
+  直接决定兼容格式与端点，只有旧 v1 快照才按 npm/端点线索建议。设置页支持目录下拉与手填 model id，
+  页面最底部保留自定义端点、模型与兼容格式；目录刷新失败继续使用快照并显示原因。
+- **五种显式 API 格式**（`ai/Engines.kt`）：OpenAI Chat Completions、OpenAI Responses、
+  Anthropic Messages、Gemini generateContent、Ollama 原生 `/api/chat`。格式由 metadata 声明/线索建议并
+  显式持久化，不把 provider endpoint allowlist 写死在客户端；`/v1`、`/v1beta` 等版本段不会重复拼接。
+  URL 只放行 `https://` 与精确回环 `http://127.0.0.1`/`http://localhost`/`http://[::1]`，错误体脱敏。
+- **key 纪律**：key 按 provider 存 libsecret（`secret-tool` 子进程），自定义端点再按规范化 URL 哈希隔离；
+  0600 文件兜底会在设置页明确标注。旧全局 key 只在启动时迁移到当时配置的 provider/endpoint，之后各渠道
+  不再回退共享，避免把旧 key 发去错误端点。旧配置的空 `ai.baseURL` 也在启动时从目录迁移。
+  `settings.conf` 只存 `ai.providerID/model/baseURL/apiFormat/customEndpoint`，保存只合并 `ai.*` 键；
+  key 不回填明文。
+- **agent 执行**：Koog 1.4.0 in-process + Cambium MCP 工具桥是内置后端；系统 agent 可探测并替换它。
+  五种 API 格式都经统一 `AIEngine`（URL 策略、禁重定向、错误脱敏、Gemini functionCall/functionResponse），
+  引擎 `agent capabilities` / MCP 注册表是工具能力唯一来源，客户端不写第二套 dispatch。
+- **Markdown 渲染**：原生渲染（`ui/Markdown.kt`，mac MarkdownParser.swift 的块级文法对位：
   标题/段落/列表/引用/围栏代码/分隔线/表格 + 粗体/等宽/链接）。AI 回答、帮助与关于文档、
   托管文档正文都走它——**WebView 只用于代码图谱与架构图两页**（用户定稿）。
-- **未落地**：models.dev 目录选择器（现固定四渠道 + 手填）、更新后 AI 摘要 / 简报通知。
-  ~定时更新小时档~ 已落地（设置「自动化」tab，`update.*` 独立键节）。
+- **AI 位置**：深更新文档同步、代码图谱可选置信度评估、独立架构图、里程碑；没有独立「AI 助手」入口。
+  更新后的 AI 简报通知仍未接。
 
 ## 系统集成（C10，Linux 通用 freedesktop 机制，无 DDE 专属）
 
@@ -187,9 +193,11 @@ src/jvmMain/kotlin/canopy/
   engine/EngineLocator.kt 引擎发现 + 探活（version）+ 子进程执行（超时强杀；runMerged/runSplit）
   engine/Models.kt        --json 契约模型（kotlinx.serialization；缺键=契约过旧的口径）
   engine/EngineStub.kt    判据用引擎桩（必填校验在引擎调用之前）
-  ai/AiModels.kt          协议形状（ChatMessage/ToolDef/GenerateRequest；ai.* conf 合并纪律）
-  ai/Engines.kt           双协议引擎 + 工厂（URL 白名单；失败中文原因）
-  ai/AgentCore.kt         agent 工具循环（≤4 轮；工具清单唯一来源；取消真杀子进程）
+  ai/AiModels.kt          协议形状 + ApiFormat + ai.* conf 合并纪律
+  ai/ModelCatalog.kt      models.dev 快照/缓存解析与刷新（零 UI 依赖）
+  ai/Engines.kt           五种 API 格式 + 工厂（URL 白名单、版本段拼接、失败原因）
+  ai/KoogAgentBackend.kt  Koog single-run agent + 引擎 MCP 工具桥
+  ai/AgentCore.kt         UI 历史/取消到 AgentBackend 的适配层
   sysint/SysInt.kt        notify-send 封装 + XDG autostart + 深链解析（纯函数可测）
   sysint/TrayQuickView.kt SystemTray 托盘速览（X11 简版；isSupported false 静默降级）
   ui/Design.kt            设计系统（Fluent 暗色令牌 Palette/Type/Space/Radius/Motion + 滚动条容器）
@@ -201,7 +209,7 @@ src/jvmMain/kotlin/canopy/
   ui/DashboardView.kt     仪表盘（hero 双轨更新 + KPI/语言/里程碑/活跃 + 扫描单入口 + 时间窗筛选）
   ui/BoardView.kt         看板（引擎状态分列；读不出单列；分支不全如实披露）
   ui/MilestonesView.kt    里程碑（CRUD + 破坏动作确认）
-  ui/ConfidencePages.kt   代码置信度 + 补丁体检两页（披露式行/三态裁决/合并终稿）
+  ui/ConfidencePages.kt   置信度/补丁结果区（作为代码图谱可选评估包复用，无独立侧栏入口）
   ui/GraphPages.kt        代码图谱/架构图两页（跟仓库走的路由页；render 回执解析 + 产物缓存）
   ui/HtmlWebView.kt       JCEF 装载状态机 + WebView 组件（量到真实尺寸再装载；经 navigator）
   ui/JcefBundle.kt        JCEF 原生包钉版（版本/下载源/平台表）

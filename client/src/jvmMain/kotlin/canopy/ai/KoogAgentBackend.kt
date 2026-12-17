@@ -11,10 +11,6 @@ import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.agents.core.tools.ToolParameterDescriptor
 import ai.koog.agents.core.tools.ToolParameterType
 import ai.koog.agents.core.tools.ToolRegistry
-import ai.koog.prompt.executor.clients.anthropic.AnthropicLLMClient
-import ai.koog.prompt.executor.clients.anthropic.AnthropicClientSettings
-import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
-import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLModel
@@ -45,6 +41,9 @@ class KoogAgentBackend(
         }
         var why = ""
         if (!cfg.isConfigured { why = it }) return AgentResult(error = "AI 未配置：$why")
+        if (!urlAllowed(cfg.effectiveBaseURL())) {
+            return AgentResult(error = "Base URL 不被允许（只放行 https 与精确回环）：${cfg.effectiveBaseURL()}")
+        }
         val job = currentCoroutineContext().job
         return try {
             McpClient(mcpCommand).use { mcp ->
@@ -58,12 +57,28 @@ class KoogAgentBackend(
                 }
                 val executor = promptExecutor(cfg)
                 try {
-                    val provider = if (cfg.providerID == "anthropic") LLMProvider.Anthropic else LLMProvider.OpenAI
-                    val modelId = cfg.model.ifBlank { if (provider == LLMProvider.Anthropic) "claude-sonnet-4-5" else "gpt-4o-mini" }
+                    val provider = when (cfg.apiFormat) {
+                        ApiFormat.ANTHROPIC -> LLMProvider.Anthropic
+                        ApiFormat.GEMINI -> LLMProvider.Google
+                        ApiFormat.OLLAMA -> LLMProvider.Ollama
+                        else -> LLMProvider.OpenAI
+                    }
+                    val modelId = cfg.model.ifBlank {
+                        when (cfg.apiFormat) {
+                            ApiFormat.ANTHROPIC -> "claude-sonnet-4-5"
+                            ApiFormat.GEMINI -> "gemini-2.5-flash"
+                            ApiFormat.OLLAMA -> "qwen3"
+                            else -> "gpt-4o-mini"
+                        }
+                    }
                     val capabilities = buildList {
                         add(LLMCapability.Completion)
                         add(LLMCapability.Tools)
-                        if (provider == LLMProvider.OpenAI) add(LLMCapability.OpenAIEndpoint.Completions)
+                        when (cfg.apiFormat) {
+                            ApiFormat.OPENAI_RESPONSES -> add(LLMCapability.OpenAIEndpoint.Responses)
+                            ApiFormat.OPENAI_CHAT -> add(LLMCapability.OpenAIEndpoint.Completions)
+                            else -> Unit
+                        }
                     }
                     val model = LLModel(provider, modelId, capabilities)
                     val system = buildString {
@@ -108,20 +123,15 @@ class KoogAgentBackend(
 }
 
 private fun promptExecutor(cfg: AIConfig): MultiLLMPromptExecutor {
-    val base = cfg.effectiveBaseURL().trimEnd('/')
-    return if (cfg.providerID == "anthropic") {
-        val client = AnthropicLLMClient(
-            cfg.apiKey,
-            AnthropicClientSettings(baseUrl = base),
-        )
-        MultiLLMPromptExecutor(client)
-    } else {
-        val client = OpenAILLMClient(
-            cfg.apiKey,
-            OpenAIClientSettings(baseUrl = base),
-        )
-        MultiLLMPromptExecutor(client)
+    // 所有格式都走 Canopy 的 AIEngine：URL 策略、重定向禁用、错误脱敏只有一个出口。
+    val client = when (cfg.apiFormat) {
+        ApiFormat.OPENAI_CHAT -> EngineKoogClient(OpenAiCompatEngine(cfg), LLMProvider.OpenAI)
+        ApiFormat.OPENAI_RESPONSES -> EngineKoogClient(OpenAiResponsesEngine(cfg), LLMProvider.OpenAI)
+        ApiFormat.ANTHROPIC -> EngineKoogClient(AnthropicEngine(cfg), LLMProvider.Anthropic)
+        ApiFormat.GEMINI -> GeminiKoogClient(cfg)
+        ApiFormat.OLLAMA -> OllamaKoogClient(cfg)
     }
+    return MultiLLMPromptExecutor(client)
 }
 
 private fun McpTool.toKoogTool(mcp: McpClient, onEvent: (String) -> Unit): Tool<JSONObject, String> {

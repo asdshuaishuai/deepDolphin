@@ -1,7 +1,6 @@
-// AiModels.kt —— AI 通道的协议形状（deepin ai/AIEngine.h 的 Kotlin 对位；字段一比一）。
+// AiModels.kt —— AI 通道的协议形状与 models.dev 目录消费的配置模型。
 //
 // 【零依赖纪律】不放网络/UI/引擎依赖：AgentConversation / 判定层直接消费 ChatMessage。
-
 package canopy.ai
 
 import kotlinx.serialization.SerialName
@@ -45,8 +44,6 @@ data class ToolDef(val name: String, val description: String, val requiredParams
     /** OpenAI functions 形状的 parameters JSON Schema（与 deepin AIEngine::parametersJSON 同构）。 */
     fun parametersJson(): JsonObject = buildJsonObject {
         put("type", "object")
-        // properties 必须是「以参数名为键的对象」（JSON Schema / mac 同款）。
-        // 原来发成了数组——模型拿不到参数名和类型，严格校验的渠道会整包拒收。
         putJsonObject("properties") {
             requiredParams.forEach { p ->
                 putJsonObject(p) {
@@ -75,31 +72,64 @@ data class GenerateResult(
     val ok: Boolean get() = error.isEmpty()
 }
 
+/** 端点兼容格式；custom endpoint 只是来源，不是第六种协议。 */
+enum class ApiFormat(val id: String) {
+    OPENAI_CHAT("openai-chat"),
+    OPENAI_RESPONSES("openai-responses"),
+    ANTHROPIC("anthropic"),
+    GEMINI("gemini"),
+    OLLAMA("ollama"),
+    ;
+
+    companion object {
+        fun fromId(id: String?): ApiFormat? = entries.firstOrNull { it.id == id }
+
+        /** models.dev 的 api 是端点、不是协议声明；npm/端点特征只用于给建议，最终选择显式持久化。 */
+        fun suggest(providerId: String, npm: String?, api: String?): ApiFormat =
+            supported(providerId, npm, api).first()
+
+        /**
+         * 目录没有独立的 protocol 字段，这里只把 npm / 端点 / provider id 给出的线索翻译成可选格式。
+         * 未知渠道按 OpenAI 兼容处理；自定义端点始终在设置页提供全部格式，不在这里收紧。
+         */
+        fun supported(providerId: String, npm: String?, api: String?): List<ApiFormat> {
+            val hint = (npm.orEmpty() + " " + api.orEmpty()).lowercase()
+            return when {
+                "anthropic" in hint -> listOf(ANTHROPIC)
+                "generativelanguage" in hint || "google" in hint || "gemini" in hint -> listOf(GEMINI)
+                "ollama" in hint -> listOf(OLLAMA)
+                "responses" in hint -> listOf(OPENAI_RESPONSES, OPENAI_CHAT)
+                "openai-compatible" in hint -> listOf(OPENAI_CHAT)
+                "openai" in hint -> listOf(OPENAI_CHAT, OPENAI_RESPONSES)
+                else -> when (providerId.lowercase()) {
+                    "anthropic" -> listOf(ANTHROPIC)
+                    "google", "google-vertex", "gemini" -> listOf(GEMINI)
+                    "ollama" -> listOf(OLLAMA)
+                    "openai" -> listOf(OPENAI_CHAT, OPENAI_RESPONSES)
+                    else -> listOf(OPENAI_CHAT)
+                }
+            }
+        }
+    }
+}
+
 /** AI 渠道配置（ai.* 键对位；key 只进安全存储，明文回退仅 headless/mock）。 */
 data class AIConfig(
     val providerID: String = "deepseek",
     val model: String = "",
     val baseURL: String = "",
     val apiKey: String = "",
+    val apiFormat: ApiFormat = ApiFormat.OPENAI_CHAT,
+    val customEndpoint: Boolean = false,
 ) {
-    /** 实际使用的端点：填了用填的，没填用渠道默认（选了 DeepSeek 不必再手填 URL）。 */
-    fun effectiveBaseURL(): String = baseURL.trim().ifEmpty { DEFAULT_BASE_URLS[providerID] ?: "" }
+    fun effectiveBaseURL(): String = baseURL.trim()
 
     fun isConfigured(whyNot: (String) -> Unit = {}): Boolean = when {
         providerID == "mock" -> true
         effectiveBaseURL().isBlank() -> { whyNot(canopy.ui.L10n.t("cmp.ai.noBaseUrl", providerID)); false }
-        providerID == "ollama" -> true // 本地服务不需要 key
+        apiFormat == ApiFormat.OLLAMA -> true
         apiKey.isBlank() -> { whyNot(canopy.ui.L10n.t("cmp.ai.noKey")); false }
         else -> true
-    }
-
-    companion object {
-        /** 各渠道默认端点（与仓内 deepin / linux / mac 各端一致）。 */
-        val DEFAULT_BASE_URLS: Map<String, String> = mapOf(
-            "deepseek" to "https://api.deepseek.com",
-            "anthropic" to "https://api.anthropic.com",
-            "ollama" to "http://localhost:11434",
-        )
     }
 }
 
@@ -110,17 +140,22 @@ data class AiSettings(
     @SerialName("ai.providerID") val providerID: String = "deepseek",
     @SerialName("ai.model") val model: String = "",
     @SerialName("ai.baseURL") val baseURL: String = "",
+    @SerialName("ai.apiFormat") val apiFormat: ApiFormat = ApiFormat.OPENAI_CHAT,
+    @SerialName("ai.customEndpoint") val customEndpoint: Boolean = false,
 ) {
-    fun toConf(): String = "ai.providerID=$providerID\nai.model=$model\nai.baseURL=$baseURL\n"
+    fun toConf(): String = "ai.providerID=$providerID\nai.model=$model\nai.baseURL=$baseURL\n" +
+        "ai.apiFormat=${apiFormat.id}\nai.customEndpoint=$customEndpoint\n"
 
     companion object {
-        private val KEYS = setOf("ai.providerID", "ai.model", "ai.baseURL")
+        private val KEYS = setOf("ai.providerID", "ai.model", "ai.baseURL", "ai.apiFormat", "ai.customEndpoint")
         /** 与 confWithKey 同纪律：只合并 ai.* 键，其他行原样保留（防「存外观抹定时档」同族事故）。 */
         fun mergeInto(existing: String, cfg: AiSettings): String {
             val cfgMap = mapOf(
                 "ai.providerID" to cfg.providerID,
                 "ai.model" to cfg.model,
                 "ai.baseURL" to cfg.baseURL,
+                "ai.apiFormat" to cfg.apiFormat.id,
+                "ai.customEndpoint" to cfg.customEndpoint.toString(),
             )
             val out = existing.lines().mapNotNull { line ->
                 val key = line.substringBefore('=').trim()
@@ -134,10 +169,13 @@ data class AiSettings(
                 val i = it.indexOf('=')
                 if (i > 0) it.substringBefore('=').trim() to it.substringAfter('=', "").trim() else null to ""
             }.filterKeys { it != null }
+            val provider = map["ai.providerID"] ?: "deepseek"
             return AiSettings(
-                providerID = map["ai.providerID"] ?: "deepseek",
+                providerID = provider,
                 model = map["ai.model"] ?: "",
                 baseURL = map["ai.baseURL"] ?: "",
+                apiFormat = ApiFormat.fromId(map["ai.apiFormat"]) ?: ApiFormat.suggest(provider, null, map["ai.baseURL"]),
+                customEndpoint = map["ai.customEndpoint"]?.toBooleanStrictOrNull() ?: false,
             )
         }
     }

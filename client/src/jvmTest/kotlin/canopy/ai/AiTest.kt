@@ -28,7 +28,10 @@ class AiTest {
         assertTrue(urlAllowed("https://api.deepseek.com/v1"))
         assertTrue(urlAllowed("http://127.0.0.1:8080/v1"))
         assertTrue(urlAllowed("http://localhost:11434/v1")) // ollama
+        assertTrue(urlAllowed("http://[::1]:8080/v1"), "IPv6 回环也要放行")
         assertFalse(urlAllowed("http://evil.example.com/v1"), "http 非回环必须拒绝")
+        assertFalse(urlAllowed("http://localhost.evil.example/v1"), "回环前缀伪装必须拒绝")
+        assertFalse(urlAllowed("http://127.0.0.1.evil.example/v1"))
         assertFalse(urlAllowed("ftp://x"))
     }
 
@@ -36,16 +39,39 @@ class AiTest {
     fun settingsMergeKeepsForeignKeys() {
         // 「存 AI 设置不抹别的键」——confWithKey 同族事故的判据
         val existing = "update.autoHours=3\nai.providerID=old\nui.theme=dark\nai.model=m1\n"
-        val merged = AiSettings.mergeInto(existing, AiSettings(providerID = "anthropic", model = "claude", baseURL = "https://api.anthropic.com"))
+        val merged = AiSettings.mergeInto(
+            existing,
+            AiSettings(
+                providerID = "anthropic",
+                model = "claude",
+                baseURL = "https://api.anthropic.com/v1",
+                apiFormat = ApiFormat.ANTHROPIC,
+                customEndpoint = true,
+            ),
+        )
         assertTrue(merged.contains("update.autoHours=3"), "非 AI 键必须保留")
         assertTrue(merged.contains("ui.theme=dark"), "非 AI 键必须保留")
         assertTrue(merged.contains("ai.providerID=anthropic"))
         assertTrue(merged.contains("ai.model=claude"))
+        assertTrue(merged.contains("ai.apiFormat=anthropic"))
+        assertTrue(merged.contains("ai.customEndpoint=true"))
         assertFalse(merged.contains("ai.providerID=old"))
         // 从 conf 读回
         val back = AiSettings.fromConf(merged)
         assertEquals("anthropic", back.providerID)
         assertEquals("claude", back.model)
+        assertEquals(ApiFormat.ANTHROPIC, back.apiFormat)
+        assertTrue(back.customEndpoint)
+    }
+
+    @Test
+    fun legacySettingsInferFormatWithoutLosingProvider() {
+        val old = "ai.providerID=anthropic\nai.model=claude\nai.baseURL=https://api.anthropic.com/v1\n"
+        val migrated = AiSettings.fromConf(old)
+        assertEquals("anthropic", migrated.providerID)
+        assertEquals(ApiFormat.ANTHROPIC, migrated.apiFormat)
+        assertFalse(migrated.customEndpoint)
+        assertEquals(migrated, AiSettings.fromConf(AiSettings.mergeInto(old, migrated)))
     }
 
     @Test

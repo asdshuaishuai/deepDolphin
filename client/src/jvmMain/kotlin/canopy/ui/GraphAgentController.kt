@@ -43,8 +43,8 @@ class GraphAgentController(
             val target = if (kind == GraphKind.INDEX) "codegraph" else "architecture"
             val playbook = model.engine.skillGraph(target, confidenceEvaluation)
             val saved = ConfStore.readAi()
-            val key = withContext(Dispatchers.IO) { SecretStore.loadKey() } ?: ""
-            val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key)
+            val key = withContext(Dispatchers.IO) { SecretStore.loadKey(SecretStore.keyIdentity(saved)) } ?: ""
+            val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key, saved.apiFormat, saved.customEndpoint)
             val agents = withContext(Dispatchers.IO) { discoverSystemAgents().agents }
             val backend = UiAgentBackend.create(model.engine.bin, cfg, agents)
             activeBackend = backend

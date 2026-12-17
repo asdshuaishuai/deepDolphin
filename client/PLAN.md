@@ -1479,3 +1479,40 @@ sidecar），不提供裸 deb 作为发行路径。
 - 验证：引擎全量 793 项，790 passed / 3 failed（仍是既有 Linux 环境红）；客户端禁缓存 363 项，
   362 passed / 1 skipped / 0 failed。浅更新负控真红：把 `skipDocs = docs.isEmpty()` 改成恒 false 后，
   `testUpdateCliDefaultsToPullAndNoDocs` 失败；还原后转绿。
+
+## models.dev AI 设置批：目录、协议格式与每渠道 key（2026-12-17）
+
+- 设置页从固定四渠道 pills 改为 models.dev 目录驱动：渠道下拉、模型元数据下拉、可手填 model id、
+  tool_call / reasoning / context / cost 展示；自定义端点 + 模型 + 兼容格式固定在页面最底部。
+  随包快照来自 models.dev v2 chat 目录（2026-12-17）：328 provider / 9,813 model，投影为客户端消费字段后
+  2.8 MB；运行时缓存 `~/.cache/canopy/models-dev.json`，刷新失败保留快照并显示原因与更新时间。
+  213 个原始 provider 分片与 114 个重建分片的 SHA-256 前缀匹配官方 index；剩余 1 个含非 chat 类型的
+  provider 从官方 chat 全量响应恢复并按 index 的数量/类型核对。解析器兼容 v1 flat 形状与 v2 模型级
+  `api.<protocol>.base_url`；运行时刷新优先取 v2 chat 目录，协议与端点直接来自元数据。
+- `AIConfig` / `AiSettings` 新增显式 `ApiFormat` 与 `customEndpoint`；旧配置缺格式时按 provider/endpoint
+  线索迁移。客户端不再内置 provider endpoint allowlist，端点只来自目录或用户自定义。
+- 通道补齐为 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini generateContent、
+  Ollama 原生 `/api/chat`。v2 的 `api` 键直接声明协议；旧 v1 快照没有独立 protocol 字段时，
+  `ApiFormat.supported` 才把 npm / endpoint / provider id 线索翻译成可选格式。自定义端点始终提供全部格式。
+  版本段拼接判据钉住 `/v1` 与 `/v1beta` 不重复。Koog 的 Gemini / Ollama 通过同一个
+  `EngineKoogClient` 适配，网络与协议仍由 `AIEngine` 单一拥有。
+- 安全收口：Koog 的 OpenAI / Responses / Anthropic 也改走统一 `AIEngine`，不再绕开 URL 策略；
+  `HttpURLConnection` 禁自动重定向并在 finally 断开，Anthropic 只发 `x-api-key`；Gemini 工具历史使用
+  functionCall / functionResponse 与大写 Schema；旧空 `ai.baseURL` 启动时从目录迁移；空目录响应不得
+  覆盖已有缓存；保存/测试在点击时快照全部字段，避免异步期间渠道与 key 身份分叉。
+- key 改为 per-provider / per-custom-endpoint 安全存储身份；自定义端点按规范化 URL 哈希隔离。旧全局 key
+  只在启动时迁移到当时配置的 provider/endpoint，之后不再让其他渠道回退共享，避免切换端点时把旧 key
+  发去错误服务。0600 文件兜底在设置页明确标注。
+- 目录解析同时接受官方 flat 形状与 `{providers:[...]}` / models 数组镜像；`api:null` 保持缺席，
+  context/output 的 0 按未知披露，不冒充 0 token。
+- 验证：客户端禁缓存全量 **387 项，386 passed / 1 skipped / 0 failed**。新增/更新判据覆盖目录 null、
+  nested shape、v2 协议/端点、随包快照、旧配置/空端点迁移、格式工厂、五种真实 HTTP 线格式、Ollama
+  无 key、错误体脱敏、localhost 前缀投毒、IPv6 回环、Anthropic/Gemini 版本段拼接、Gemini 工具历史、
+  重定向不转发 key、空目录不覆盖缓存与 per-endpoint key 身份。
+- 负控真红后逐字节还原：去掉 `JsonNull` 与 `"null"` 双重处理 →
+  `parsesOfficialFlatShapeAndKeepsNullEndpointAbsent` 红；把 Anthropic 拼接改回恒加 `/v1/messages` →
+  `anthropicUsesV1MessagesWithoutDuplicatingVersion` 红；跳过 v2 模型级 `api` 表 →
+  `parsesV2ModelProtocolsAndEndpoints` 红；放开 HTTP 重定向 / 去掉 Gemini functionResponse / 去掉 Koog
+  URL 门禁 / 允许空目录覆盖缓存 / 取消自定义端点 key 隔离，五条安全判据分别真红。
+- 边界：v1 的 `api` 是端点而非协议声明，v2 的 `api.<protocol>` 才是格式真相源；目录建议不替代用户
+  显式选择。目录刷新需要网络，失败不影响随包快照。设置页真窗口布局与本批性能验收留到 UI/UX 批一起做。
