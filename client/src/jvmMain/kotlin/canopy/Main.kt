@@ -52,6 +52,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.ApplicationScope
 import canopy.engine.EngineLocator
 import canopy.engine.EngineProbe
@@ -64,9 +66,11 @@ import canopy.ui.SecretStore
 import canopy.ui.GraphKind
 import canopy.ui.GraphNoProject
 import canopy.ui.GraphPage
+import canopy.ui.HelpTooltip
 import canopy.ui.NavTrace
 import canopy.ui.NoRippleIndication
 import canopy.ui.animateLayerColor
+import canopy.ui.askRemoveProjectConfirm
 import canopy.ui.pageTransitionIsAnimated
 import canopy.ui.ScanSheet
 import canopy.ui.PageRise
@@ -494,6 +498,7 @@ fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
                     // 仓库级页面（详情 + 跟仓库走的图谱两页）都高亮所属仓库
                     selected = route.isRepoScoped() && selected == p.name,
                     // 读不出的项目也要能点进去看原因——不可点等于把失败藏起来
+                    onDelete = { model.askRemoveProjectConfirm(p.name) },
                 ) { model.goRoute(Route.PROJECT, p.name) }
             }
             } // 列表区（可滚动）收口
@@ -751,7 +756,15 @@ private fun FeedbackStrip(model: AppModel) {
 
 /** 仓库行（小字号版导航项；读不出来的项目用暗红名 + 问号 badge）。 */
 @Composable
-fun RepoItem(label: String, status: String?, dirtyCount: Long?, unreadable: Boolean, selected: Boolean, onClick: () -> Unit) {
+fun RepoItem(
+    label: String,
+    status: String?,
+    dirtyCount: Long?,
+    unreadable: Boolean,
+    selected: Boolean,
+    onDelete: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     // Fluent：选中 = accent 8% 分层底（150ms 渐变），pill 指示条交给 NavItem 一级导航。
     // 悬停提亮、按下走按下面——原来仓库行完全没有悬停反应，按下是 Material 波纹。
     val interaction = remember { MutableInteractionSource() }
@@ -790,6 +803,17 @@ fun RepoItem(label: String, status: String?, dirtyCount: Long?, unreadable: Bool
             Box(Modifier.size(6.dp).background(Palette.Amber, androidx.compose.foundation.shape.CircleShape))
             Spacer(Modifier.width(Space.xs))
             Text(it.toString(), style = Type.micro, color = Palette.AmberText)
+        }
+        onDelete?.let { remove ->
+            Spacer(Modifier.width(Space.xs))
+            HelpTooltip(L10n.t("cmp.repo.remove")) {
+                IconButton(
+                    FluentIcon.Delete,
+                    onClick = remove,
+                    tint = Palette.RedText,
+                    modifier = Modifier.semantics { contentDescription = L10n.t("cmp.repo.remove") },
+                )
+            }
         }
     }
 }

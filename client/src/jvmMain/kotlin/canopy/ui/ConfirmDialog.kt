@@ -58,6 +58,17 @@ internal fun AppModel.askMilestoneConfirm(drop: Boolean, project: String, name: 
     )
 }
 
+/** 从项目列表移除仓库：只删注册项，不删磁盘文件；仍走窗口级确认红门。 */
+internal fun AppModel.askRemoveProjectConfirm(name: String) {
+    askConfirm(
+        ConfirmRequest(
+            title = L10n.t("cmp.repo.confirmRemove"),
+            body = L10n.t("cmp.repo.confirmRemoveBody", name),
+            confirmLabel = L10n.t("cmp.repo.remove"),
+        ) { removeProject(name) },
+    )
+}
+
 /** 确认框宿主（App 根）：有请求就弹，Esc / 取消 = 不执行，确认键 = 执行请求自带的动作。 */
 @Composable
 fun ConfirmHost(model: AppModel) {

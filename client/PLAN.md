@@ -1560,17 +1560,30 @@ sidecar），不提供裸 deb 作为发行路径。
 ## 最终发行包验证（2026-12-17）
 
 - 唯一发行物：`client/build/compose/binaries/main/deb/canopy_0.1.0_amd64-with-engine.deb`，109 MB，
-  SHA-256 `393efc06674fbaa72b8871e1ab3c71dc83ad3e86c574419cf1af67dd81be5890`。
+  SHA-256 `d7662a879d832657cd83b0288b011fd7c89e4aa7490c183978ee9853827a0047`。
 - 临时 HOME 安装链通过：`install-user.sh` 只接受 with-engine 包，客户端启动器、引擎启动器、
   `cambium.bin`、`opencodereview` 与 LICENSE 四件套齐全；捆绑引擎自检
   `Cambium Engine 0.3.0 (Cangjie 1.0.5 LTS)`。引擎与 sidecar 的 SHA-256 和本机来源逐字节一致。
 - 安装 jar 与 `build/compose/tmp/main-release/proguard/canopy-client-jvm-0.1.0.jar` SHA-256 一致
-  （`f0302cb48f5407c4b5b007623bf5604d8ff46599aa5d17d793e23303988f361f`），685 个 entry 完全相同，
+  （`fe928d43941b16c1341f14e4e1c78142255ec37ee764ccaf692383b12a424cab`），687 个 entry 完全相同，
   `models/models-dev.json` 已打入 jar。
-- 打包态真窗口冒烟：临时 HOME + 隔离 `DEEPGIT_HOME` 副本 + 三个隔离 git 仓库，`STARTUP_MS=934`，
-  仪表盘首帧 327ms，3 个项目全部可读；截图归档
+- 打包态真窗口冒烟：临时 HOME + 隔离 `DEEPGIT_HOME` 副本 + 三个隔离 git 仓库，`STARTUP_MS=923`，
+  仪表盘首帧 394ms，3 个项目全部可读；截图归档
   `docs/ui-cmp/2026-12-17-ui-perf/packaged-dashboard-1280.png`。首次冒烟因临时 HOME 使本机
   `~/.local/bin/git` 包装器找不到它自己的 `git-deb` 而正确显示引擎错误；改用系统 `/usr/bin/git`
   后复跑通过，未改动用户 git 包装器或真实安装。
 - 用户真实安装目录未覆盖：当前有用户正在运行的 `~/.local/opt/canopy/bin/canopy`，安装脚本按设计拒绝
   热替换。最新包已完成临时 HOME 安装与冒烟，待该实例退出后可同路径覆盖安装。
+
+## 仓库列表删除入口（2026-12-17）
+
+- 用户口径：「仓库列表得增加一个删除按钮哦，无效仓库没法删除」。仓库行新增 Fluent 删除图标，
+  有效与无效仓库都可移除；无效行仍可点击查看失败原因，删除按钮是独立语义节点，不会误触行点击。
+- 删除走窗口级确认框，明确只移除项目注册项、不删除磁盘仓库文件；确认后调用既有
+  `cambium remove`，客户端不直接写业务数据。若删除的是当前仓库，先回仪表盘再刷新，避免重读已移除项目。
+- 判据：`RepoItemDeleteTest` 覆盖删除点击不打开仓库、只读行可不显示删除、确认框与取消路径；
+  `DesignRefinementTest.repositoryRowsExposeRemovalAction` 钉住仓库行到确认框、确认框到引擎移除的接线。
+  禁缓存全量 **413 项，412 passed / 1 skipped / 0 failed**。
+- 负控真红后还原：隐藏删除按钮 → UI 判据红；断开仓库行到确认框的接线 → 源码守卫红。
+- 隔离数据冒烟：对 `DEEPGIT_HOME` 副本执行 `cambium remove vtest`，注册列表不再包含 vtest，
+  `/tmp/vtest/.git` 仍存在；引擎明确提示遗留里程碑仍在数据文件里、重新注册可恢复。

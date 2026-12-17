@@ -10,12 +10,12 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **408 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
+- 判据门禁绿：`scripts/build.sh --test` → **412 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
   `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - 最新发行包：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
-  `393efc06674fbaa72b8871e1ab3c71dc83ad3e86c574419cf1af67dd81be5890`）已在临时 HOME 完成安装、
-  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=934`）。用户真实安装目录未热替换——
+  `d7662a879d832657cd83b0288b011fd7c89e4aa7490c183978ee9853827a0047`）已在临时 HOME 完成安装、
+  jar/引擎/sidecar 一致性与打包态仪表盘冒烟（`STARTUP_MS=923`）。用户真实安装目录未热替换——
   当前有正在运行的 Canopy，最新包待该实例退出后同路径覆盖安装。
 - 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
   系统 agent 通过可执行探测、headless/JSON/MCP/plan 能力识别后接入，默认只读。
@@ -122,6 +122,8 @@ KCEF/JCEF 在 JDK17+ 完成反射初始化所需的两条 `--add-opens` 已进 j
 - C2 周期轮询 5 分钟 + 手动刷新（AppModel.startPolling；refreshAll 逐源失败不短路）。
 - 定时更新（自动化 tab）：AppModel 协程定时器，首轮延迟 10 分钟防启动即全量更新；与 mac
   差异如实：无守护进程，随应用存活、退出即停；系统通知/AI 简报未接。
+- 仓库列表每行提供删除按钮：无效/不可读仓库也可移除；点击后走窗口级确认，只删除引擎注册项，
+  不删除磁盘仓库文件。删除当前正在查看的仓库时先回仪表盘，再刷新列表。
 - 侧栏搜索：项目名 + 分支名大小写不敏感子串过滤，空结果两态分开说（本来就没有 ≠ 没匹配上），
   匹配时给「匹配 N / M 个仓库」行；Ctrl+F 聚焦搜索框。
 - 窗口级快捷键（ShortcutMap 单点声明，与 mac 全表一一对应、⌘→Ctrl）：视图 Ctrl+1/2/3/7/8、

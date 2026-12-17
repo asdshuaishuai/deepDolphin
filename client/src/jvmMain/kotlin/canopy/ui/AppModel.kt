@@ -391,6 +391,22 @@ class AppModel(private val engineBin: String) {
         }
     }
 
+    /** 只移除项目注册项；磁盘仓库不动。若正在看该仓库，先回到仪表盘再刷新，避免重读已删除项目。 */
+    fun removeProject(name: String) {
+        scope.launch {
+            withAction(L10n.t("cmp.action.removeProject", name), successOf = { r ->
+                L10n.t("cmp.repo.removed", r.name.ifBlank { name })
+            }) {
+                val r = engine.removeProject(name)
+                if (_selectedProject.value == name && _route.value.isRepoScoped()) {
+                    _selectedProject.value = null
+                    _route.value = Route.DASHBOARD
+                }
+                r
+            }
+        }
+    }
+
     // ── 扫描单开合（mac .sheet(showScan) 对位；值 = 初始模式：true 单个添加 / false 批量扫描）──
     private val _scanSheet = MutableStateFlow<Boolean?>(null)
     val scanSheet: StateFlow<Boolean?> = _scanSheet.asStateFlow()

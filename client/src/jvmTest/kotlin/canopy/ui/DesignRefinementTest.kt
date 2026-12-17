@@ -185,6 +185,14 @@ class DesignRefinementTest {
     }
 
     @Test
+    fun repositoryRowsExposeRemovalAction() {
+        val main = java.io.File("src/jvmMain/kotlin/canopy/Main.kt").readText()
+        val model = java.io.File("src/jvmMain/kotlin/canopy/ui/AppModel.kt").readText()
+        assertTrue(main.contains("onDelete = { model.askRemoveProjectConfirm(p.name) }"), "仓库行必须把删除动作接到确认框")
+        assertTrue(model.contains("engine.removeProject(name)"), "删除必须经引擎移除注册项，客户端不能自己写业务数据")
+    }
+
+    @Test
     fun spacingStaysOnTheFourPixelGrid() {
         // 间距纪律（2026-12-06 全局收敛后钉住）：界面代码里的间距类裸 dp 只允许 4px 网格值
         // （4/8/12/16/20/24…= Space 令牌档）或 ≤2dp 的极紧凑/hairline 白名单；此前散落的
