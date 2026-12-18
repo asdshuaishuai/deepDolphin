@@ -245,7 +245,7 @@ private fun MilestoneBuckets(bucket: MsBucket, counts: Map<MsBucket, Int>, onPic
             val interaction = remember(b) { MutableInteractionSource() }
             val hovered by interaction.collectIsHoveredAsState()
             Row(
-                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.control))
+                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.tile))
                     .background(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
                     .hoverable(interaction)
                     .clickable(interactionSource = interaction, indication = null) { onPick(b) }
@@ -392,7 +392,7 @@ private fun MilestoneCard(
             val link = remember { MutableInteractionSource() }
             val hover by link.collectIsHoveredAsState()
             Row(
-                Modifier.clip(RoundedCornerShape(Radius.control)).hoverable(link)
+                Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(link)
                     .clickable(interactionSource = link, indication = null) { onOpenRepo(m.projectName) }
                     .padding(horizontal = Space.xs, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -449,7 +449,7 @@ private fun MilestoneDetail(
                     val link = remember { MutableInteractionSource() }
                     val hover by link.collectIsHoveredAsState()
                     Row(
-                        Modifier.clip(RoundedCornerShape(Radius.control)).hoverable(link)
+                        Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(link)
                             .clickable(interactionSource = link, indication = null) { onOpenRepo(m.projectName) }
                             .padding(horizontal = Space.xs, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,

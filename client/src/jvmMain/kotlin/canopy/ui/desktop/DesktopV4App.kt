@@ -796,7 +796,7 @@ private fun RepoMoreButton(onClick: () -> Unit, visible: Boolean) {
     val hovered by interaction.collectIsHoveredAsState()
     Box(
         Modifier.size(22.dp)
-            .clip(RoundedCornerShape(Radius.control))
+            .clip(RoundedCornerShape(Radius.tile))
             .background(if (hovered) Palette.RowSurface else Color.Transparent)
             .semantics { contentDescription = L10n.t("cmp.repo.actions") }
             .hoverable(interaction)

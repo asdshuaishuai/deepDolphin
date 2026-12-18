@@ -1911,7 +1911,7 @@ sidecar），不提供裸 deb 作为发行路径。
   详情 292dp；画布世界 900×620。
 - 令牌扩展（单一来源仍是 `ui/Design.kt` + `ui/Skin.kt`）：`Palette.Panel`（底与卡之间层，Fluent #252525）、
   `Palette.Inset`（嵌套凹槽）、`Palette.RowSurface`（抬升行底，Fluent cardHover 调为 #343434 并供 hover）；
-  `Radius.panel/overlay/controlLg` 由 `Skins.apply` 派生（Fluent 10/16/8，直角皮肤保持 0）。14 套
+  `Radius.panel/overlay/controlLg/tile` 由 `Skins.apply` 派生（直角皮肤保持 0）；随后按用户「加强圆角」要求再提一档：Fluent 面板 14 / 模态 20 / 胶囊控件 12 / 小块 8，其它非直角皮肤在自身皮肤值上各 +4/+10(封顶 24)/+4(封顶 14)/+2(封顶 12)，旧 `Radius.chip/control/card` 三档不动以守既有判据。14 套
   `D4SkinFlavor` 拆成互不相同 14 值（旧代码合并 neobrutal/brutal、frutiger/aqua），判据钉住 14 签名全覆盖
   与 `ThemePreview` 覆盖 14 套皮肤。
 - 顶栏 / 内容条 / 侧栏（`DesktopV4App.kt`）：BrandMark 树徽记（Canvas 绘制，不引第二份位图）+ Canopy +
@@ -1970,7 +1970,7 @@ sidecar），不提供裸 deb 作为发行路径。
 - 性能/动效/可读性：进度环/进度条/便签倾角/主题卡悬停改为 State 对象在绘制期读 `.value`；卡片 hover 仍
   animateTone + toneFill/toneStroke；活点/扫描光束/彩纸保持绘制期读值；列表虚拟化；blur 只在 prefsOpen
   时挂载；清理未用参数（onBack/lastResult/onOpenLog/onAdd 等）并拆出 ThemePreview/Overview/Milestones 文件。
-- 判据与验证：禁用缓存全量 **484 项，483 passed / 1 skipped / 0 failed**（DesktopV4Test 20 条 + 权限卡
+- 判据与验证：禁用缓存全量 **485 项，484 passed / 1 skipped / 0 failed**（DesktopV4Test 21 条 + 权限卡
   内联 UI 判据 1 条）；负控：TopBar 临时改 36 → designDraftDimensionsStayPinned 真红后恢复 38
   （另有四像素网格判据真实拦下 5dp/3dp 间距并修复）；14 主题体检最终 56 张、3388 段文字 **冲突 0**、
   93 段 3.0–4.5（三级小字边界）；glassy project 与 glassy settings 模态复检 0 冲突/0 低对比；

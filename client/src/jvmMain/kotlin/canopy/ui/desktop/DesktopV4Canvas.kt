@@ -407,7 +407,7 @@ private fun ZoomGlyphButton(minus: Boolean, onClick: () -> Unit, description: St
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Box(
-        Modifier.size(24.dp).clip(RoundedCornerShape(Radius.control))
+        Modifier.size(24.dp).clip(RoundedCornerShape(Radius.tile))
             .background(if (hovered) Palette.RowSurface else Color.Transparent)
             .semantics { contentDescription = description }
             .hoverable(interaction)
@@ -428,7 +428,7 @@ private fun CanvasToolLabel(text: String, icon: FluentIcon, onClick: () -> Unit)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
-        Modifier.height(26.dp).clip(RoundedCornerShape(Radius.control))
+        Modifier.height(26.dp).clip(RoundedCornerShape(Radius.tile))
             .background(if (hovered) Palette.RowSurface else Color.Transparent)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -588,7 +588,7 @@ private fun RailActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(28.dp).clip(RoundedCornerShape(Radius.control)).background(if (enabled) tint.copy(alpha = 0.16f) else Palette.Inset),
+            Modifier.size(28.dp).clip(RoundedCornerShape(Radius.tile)).background(if (enabled) tint.copy(alpha = 0.16f) else Palette.Inset),
             contentAlignment = Alignment.Center,
         ) { IconBox(icon, size = 15.dp, tint = if (enabled) ink else Palette.TextTertiary) }
         Spacer(Modifier.width(Space.sm))
@@ -667,7 +667,7 @@ private fun PortalLink(text: String, onClick: () -> Unit, secondary: Boolean = f
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
-        Modifier.clip(RoundedCornerShape(Radius.control)).hoverable(interaction)
+        Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = Space.xs, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -713,7 +713,7 @@ private fun BriefNoteCard(onBrief: () -> Unit) {
             val linkInteraction = remember { MutableInteractionSource() }
             val linkHovered by linkInteraction.collectIsHoveredAsState()
             Row(
-                Modifier.clip(RoundedCornerShape(Radius.control)).hoverable(linkInteraction)
+                Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(linkInteraction)
                     .clickable(interactionSource = linkInteraction, indication = null, onClick = onBrief)
                     .padding(horizontal = 2.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -760,7 +760,7 @@ private fun StampCardV4(receipt: UpdateReceipt?, busy: Boolean, lastError: Strin
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(24.dp).clip(RoundedCornerShape(Radius.control)).background(tone.copy(alpha = 0.16f)),
+            Modifier.size(24.dp).clip(RoundedCornerShape(Radius.tile)).background(tone.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) { IconBox(icon, size = 14.dp, tint = ink) }
         Spacer(Modifier.width(Space.sm))
@@ -803,7 +803,7 @@ private fun AgentThreadCard(
     D4Object(Modifier.fillMaxSize(), accentStroke = pending != null || thread?.running == true, padding = PaddingValues(Space.md)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Box(
-                Modifier.size(26.dp).clip(RoundedCornerShape(Radius.control)).background(accent.copy(alpha = 0.16f)),
+                Modifier.size(26.dp).clip(RoundedCornerShape(Radius.tile)).background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) { IconBox(if (thread?.kind == canopy.ai.AiOperationKind.BRIEF) FluentIcon.ChatHelp else FluentIcon.Bot, size = 15.dp, tint = ink) }
             Spacer(Modifier.width(Space.sm))
@@ -1027,7 +1027,7 @@ private fun DocsStackCard(project: Project?, payload: canopy.engine.DocsPayload?
                 stack.take(6).forEach { d ->
                     val interaction = remember(d.file) { MutableInteractionSource() }
                     Row(
-                        Modifier.fillMaxWidth().height(24.dp).clip(RoundedCornerShape(Radius.control))
+                        Modifier.fillMaxWidth().height(24.dp).clip(RoundedCornerShape(Radius.tile))
                             .background(Palette.RowSurface).hoverable(interaction)
                             .clickable(interactionSource = interaction, indication = null) { onOpenDoc(d.file) }
                             .padding(horizontal = Space.sm),
@@ -1073,7 +1073,7 @@ private fun PulseCard(project: Project?) {
 
 @Composable
 private fun PulseCell(value: String, label: String, modifier: Modifier) {
-    val shape = RoundedCornerShape(Radius.control)
+    val shape = RoundedCornerShape(Radius.tile)
     Column(
         modifier.clip(shape).background(Palette.RowSurface)
             .border(Material.borderWidth, Palette.Stroke, shape)

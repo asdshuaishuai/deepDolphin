@@ -452,7 +452,7 @@ fun D4PillButton(
             val tint = if (enabled) (iconTint ?: if (primary) Palette.OnAccent else Palette.TextSecondary) else Palette.TextTertiary
             if (iconTile) {
                 Box(
-                    Modifier.size(20.dp).clip(RoundedCornerShape(Radius.control))
+                    Modifier.size(20.dp).clip(RoundedCornerShape(Radius.tile))
                         .background(if (primary) Palette.OnAccent.copy(alpha = 0.16f) else Palette.Accent.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center,
                 ) { IconBox(icon, size = 13.dp, tint = tint) }
@@ -483,7 +483,7 @@ fun D4PillButton(
         if (chevron) IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = if (enabled) (if (primary) Palette.OnAccent else Palette.TextSecondary) else Palette.TextTertiary)
         if (keycap != null) {
             Box(
-                Modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Inset)
+                Modifier.clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
                     .padding(horizontal = Space.xs, vertical = 1.dp),
             ) {
                 Text(keycap, style = Type.micro.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1)
@@ -945,8 +945,8 @@ fun D4TextField(
 @Composable
 fun D4Keycap(text: String, modifier: Modifier = Modifier) {
     Box(
-        modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Inset)
-            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
+        modifier.clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
+            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
             .padding(horizontal = Space.xs, vertical = 1.dp),
     ) {
         Text(text, style = Type.micro.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1)

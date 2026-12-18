@@ -60,7 +60,7 @@ fun DesktopMilestoneForm(
                 Modifier.size(
                     width = 32.dp,
                     height = 32.dp,
-                ).clip(RoundedCornerShape(Radius.control)).background(Palette.Accent.copy(alpha = 0.16f)),
+                ).clip(RoundedCornerShape(Radius.tile)).background(Palette.Accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) { IconBox(FluentIcon.Target, size = 18.dp, tint = Palette.AccentText) }
             Spacer(Modifier.width(Space.sm))

@@ -998,7 +998,7 @@ private fun CreditsPrefsPane() {
                     ) {
                         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.size(26.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Accent.copy(alpha = 0.14f)),
+                                Modifier.size(26.dp).clip(RoundedCornerShape(Radius.tile)).background(Palette.Accent.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) { IconBox(FluentIcon.DocumentText, size = 14.dp, tint = Palette.AccentText) }
                             Spacer(Modifier.width(Space.sm))

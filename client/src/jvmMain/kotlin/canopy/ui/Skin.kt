@@ -399,13 +399,27 @@ object Skins {
         Radius.control = skin.radiusControl
         Radius.card = skin.radiusCard
         val square = skin.radiusCard == 0.dp
+        // 加强圆角：v0.4 外壳卡片 / 模态 / 胶囊控件 / 小块全部比旧值再圆一档（直角皮肤仍保持 0）。
         Radius.panel = when {
             square -> 0.dp
-            skin.id == "fluent" -> 10.dp
-            else -> skin.radiusCard
+            skin.id == "fluent" -> 14.dp
+            else -> skin.radiusCard + 4.dp
         }
-        Radius.overlay = if (square) 0.dp else (skin.radiusCard + 8.dp).coerceAtMost(20.dp).let { if (skin.id == "fluent") 16.dp else it }
-        Radius.controlLg = if (square) 0.dp else if (skin.id == "fluent") 8.dp else skin.radiusControl + 2.dp
+        Radius.overlay = when {
+            square -> 0.dp
+            skin.id == "fluent" -> 20.dp
+            else -> (skin.radiusCard + 10.dp).coerceAtMost(24.dp)
+        }
+        Radius.controlLg = when {
+            square -> 0.dp
+            skin.id == "fluent" -> 12.dp
+            else -> (skin.radiusControl + 4.dp).coerceAtMost(14.dp)
+        }
+        Radius.tile = when {
+            square -> 0.dp
+            skin.id == "fluent" -> 8.dp
+            else -> (skin.radiusControl + 2.dp).coerceAtMost(12.dp)
+        }
         Material.borderWidth = skin.borderWidth
         Material.shadow = skin.shadow
         Material.shadowDark = skin.shadowDark

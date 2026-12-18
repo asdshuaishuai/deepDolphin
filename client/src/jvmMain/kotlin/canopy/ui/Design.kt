@@ -202,12 +202,14 @@ object Radius {
     var chip by mutableStateOf(4.dp)
     var control by mutableStateOf(4.dp)
     var card by mutableStateOf(8.dp)
-    /** v0.4 面板圆角：设计稿 Fluent 卡片读作 10dp；换肤时由 Skins.apply 从皮肤派生。 */
+    /** v0.4 面板圆角（加强圆角）：Fluent 14dp；换肤时由 Skins.apply 从皮肤派生。 */
     var panel by mutableStateOf(10.dp)
-    /** v0.4 模态圆角（偏好窗口 / 对话框）：Fluent 16dp。 */
+    /** v0.4 模态圆角（偏好窗口 / 对话框）：加强圆角后 Fluent 20dp。 */
     var overlay by mutableStateOf(16.dp)
-    /** v0.4 胶囊控件圆角（内容条按钮 / 输入框）：Fluent 8dp。 */
-    var controlLg by mutableStateOf(8.dp)
+    /** v0.4 胶囊控件圆角（内容条按钮 / 输入框）：加强圆角后 Fluent 12dp。 */
+    var controlLg by mutableStateOf(12.dp)
+    /** v0.4 小块圆角（头像 / 图标块 / 任务条 / 小按钮内元素）：加强圆角后 Fluent 8dp。 */
+    var tile by mutableStateOf(8.dp)
 }
 
 /**

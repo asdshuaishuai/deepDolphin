@@ -265,7 +265,7 @@ private fun SpanTabs(span: DashSpan, onSpan: (DashSpan) -> Unit) {
             val hovered by interaction.collectIsHoveredAsState()
             val bg by animateToneColor(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
             Box(
-                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.control)).background(bg)
+                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.tile)).background(bg)
                     .hoverable(interaction)
                     .clickable(interactionSource = interaction, indication = null) { onSpan(s) }
                     .padding(horizontal = Space.sm),
@@ -454,8 +454,8 @@ internal fun RepoPreviewCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 tasks.forEach { t ->
                     Row(
-                        Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Inset)
-                            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
+                        Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
+                            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -476,9 +476,9 @@ internal fun RepoPreviewCard(
                 tiles.forEach { tone ->
                     val base = taskColor(tone)
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.control))
+                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile))
                             .background(if (tone == TaskTone.NEUTRAL) Palette.Panel else base.copy(alpha = 0.20f))
-                            .border(Material.borderWidth, if (tone == TaskTone.NEUTRAL) Palette.StrokeHover else base.copy(alpha = 0.58f), RoundedCornerShape(Radius.control)),
+                            .border(Material.borderWidth, if (tone == TaskTone.NEUTRAL) Palette.StrokeHover else base.copy(alpha = 0.58f), RoundedCornerShape(Radius.tile)),
                     )
                 }
             }
@@ -638,7 +638,7 @@ private fun OverviewRail(
             val linkInteraction = remember { MutableInteractionSource() }
             val linkHovered by linkInteraction.collectIsHoveredAsState()
             Row(
-                Modifier.clip(RoundedCornerShape(Radius.control)).hoverable(linkInteraction)
+                Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(linkInteraction)
                     .clickable(interactionSource = linkInteraction, indication = null, onClick = onOpenMilestones)
                     .padding(horizontal = Space.xs, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -741,7 +741,7 @@ private fun NeedCardRow(title: String, subtitle: String, tint: Color, ink: Color
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(26.dp).clip(RoundedCornerShape(Radius.control)).background(tint.copy(alpha = 0.14f)),
+            Modifier.size(26.dp).clip(RoundedCornerShape(Radius.tile)).background(tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) { IconBox(icon, size = 14.dp, tint = ink) }
         Spacer(Modifier.width(Space.sm))

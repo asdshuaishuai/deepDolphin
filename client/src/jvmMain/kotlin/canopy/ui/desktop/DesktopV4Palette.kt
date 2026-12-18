@@ -191,7 +191,7 @@ fun DesktopCommandPalette(
 @Composable
 private fun PaletteRow(entry: PaletteEntry, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(Radius.control)
+    val shape = RoundedCornerShape(Radius.tile)
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (entry is PaletteEntry.Repo) Palette.Inlay else Palette.Card)

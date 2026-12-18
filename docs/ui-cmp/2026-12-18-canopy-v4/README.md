@@ -1,5 +1,8 @@
 # v0.4 跨平台客户端实拍（2026-12-18）
 
+> 圆角加强版：Fluent 面板 14dp / 模态 20dp / 胶囊控件 12dp / 小块 8dp（`Radius.panel/overlay/controlLg/tile`）；
+> 全部截图已按新圆角重拍。
+
 **本轮设计稿内部对齐后的最终证据**。真窗口截图由 `DISPLAY=:0` 下以隔离配置
 （`XDG_CONFIG_HOME=/tmp/d4cfg`，`app.skin=fluent`，不动用户真实配置）启动 `gradlew run` 后，
 按**窗口 ID** 捕获（`import -window <id>`），不是屏幕合成结果；窗口 1270×830。

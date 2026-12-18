@@ -114,7 +114,7 @@ fun DesktopScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) 
                 // ── 标题行 ──
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.width(32.dp).height(32.dp).clip(RoundedCornerShape(Radius.control))
+                        Modifier.width(32.dp).height(32.dp).clip(RoundedCornerShape(Radius.tile))
                             .background(Palette.Accent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) { IconBox(FluentIcon.Scan, size = 18.dp, tint = Palette.AccentText) }

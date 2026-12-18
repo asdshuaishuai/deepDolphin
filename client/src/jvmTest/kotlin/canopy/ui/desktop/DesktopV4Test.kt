@@ -14,7 +14,9 @@ import canopy.engine.Milestone
 import canopy.engine.Project
 import canopy.engine.UpdateReceipt
 import canopy.ui.ShortcutMap
+import canopy.ui.Radius
 import canopy.ui.Skins
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -301,6 +303,30 @@ class DesktopV4Test {
         assertEquals(14, flavors.distinct().size, "14 套主题必须有 14 个不同的材质签名")
         assertTrue(flavors.containsAll(D4SkinFlavor.entries), "所有 D4SkinFlavor 都必须被真实皮肤覆盖")
         assertEquals(Skins.all.map { it.id }, themePreviewIds(), "外观页缩略图覆盖全部 14 套主题")
+    }
+
+    @Test
+    fun roundedCornerTokensFollowSkinAndKeepHardThemesSquare() {
+        val prior = Skins.current
+        try {
+            Skins.apply(Skins.byId.getValue("fluent"))
+            assertEquals(14.dp, Radius.panel, "Fluent 面板圆角加强为 14dp")
+            assertEquals(20.dp, Radius.overlay, "Fluent 模态圆角加强为 20dp")
+            assertEquals(12.dp, Radius.controlLg, "Fluent 胶囊控件圆角加强为 12dp")
+            assertEquals(8.dp, Radius.tile, "Fluent 小块圆角加强为 8dp")
+            // 旧三档令牌仍守恒，不破坏既有 Fluent token 判据
+            assertEquals(4.dp, Radius.control)
+            assertEquals(8.dp, Radius.card)
+            Skins.apply(Skins.byId.getValue("neobrutal"))
+            assertEquals(0.dp, Radius.panel, "新粗野主义保持直角")
+            assertEquals(0.dp, Radius.controlLg)
+            assertEquals(0.dp, Radius.tile)
+            Skins.apply(Skins.byId.getValue("glass"))
+            assertEquals(20.dp, Radius.panel, "玻璃皮肤在原 16dp 上加强到 20dp")
+            assertTrue(Radius.controlLg > 12.dp, "未写死 Fluent 数值，其它皮肤按自身派生")
+        } finally {
+            Skins.apply(prior)
+        }
     }
 
     @Test
