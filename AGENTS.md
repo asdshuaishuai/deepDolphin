@@ -12,14 +12,14 @@
 
 单 git 仓。**全平台的客户端就是 `client/` 里的 CMP 这一份**（Kotlin + Compose Desktop，
 macOS / Linux / Windows 都跑它），不再做任何平台的原生开发（用户 2026-11-26 定，见 `client/PLAN.md`
-「平台决定」）。其余目录是冻结的历史参照，**不投入新工作、不删**：
+「平台决定」）。**2026-12-18 起 `feat/canopy-desktop-v0.4` 分支按用户要求只保留跨平台客户端**：
+`macos/`、`linux/`、`deepin/`、`windows/`、`harmonyos/` 与 `website/` 已从本分支移除；历史实现查
+`next/cmp` / `main`，不要在本分支恢复或新建平台定制目录。
 
-- `client/` — **Canopy（CMP）**：唯一的在研客户端。Compose Desktop 1.7 / Kotlin 2.0 / JDK 21
-- `macos/` `linux/` `deepin/` `windows/` `harmonyos/` — 冻结的各平台原生端（SwiftUI / 仓颉+CUI / DTK6+Qt6 / …），
-  目录名、包名仍是旧的 deepDolphin；只当历史参照，各自的 README 与判据脚本仍在
+- `client/` — **Canopy（CMP）**：唯一在研客户端。Compose Multiplatform / Kotlin / JDK 21
 - `docs/` — `ui-cmp/`（界面实拍与说明）、`ROADMAP.md` 等；`client/PLAN.md` 是客户端的施工台账（每批的取舍与边界）
-- `assets/` — 图标等资产的真相源；`website/` — 项目主页（GitHub Pages 从 gh-pages 分支发布）
-- `PLATFORM-CHARTER.md` — 跨平台能力基准（C1–C11）
+- `assets/` — 图标等资产的真相源
+- `PLATFORM-CHARTER.md` — 跨平台能力基准（C1–C11，历史平台实现段落以 `next/cmp` 为参照）
 
 唯一耦合面 = 引擎 `--json` 键名。引擎仓的 `AGENTS.md` 是协作规约与不变量的**上游出处**，改契约前先读它。
 
@@ -45,8 +45,9 @@ scripts/install-user.sh     # 免 root 安装：~/.local/opt/canopy + ~/.local/b
 
 - **判定与渲染分开**：判定抽到零依赖纯函数（`canopy.engine` / `canopy.sysint` 等），Composable 只渲染。
   判定藏进视图 = 单测抓不到。
-- **单一真相源**：一条规则只许有一个出处。字符串表是生成物（`scripts/gen_l10n.py` → `L10nTables.kt`），
-  **手改会被下次生成覆盖**——要改就改生成器。
+- **单一真相源**：一条规则只许有一个出处。`L10nTables.kt` 是从旧 mac 基准生成的冻结表（生成器
+  `scripts/gen_l10n.py` 依赖的 mac 源已随平台目录移除；本分支不要重跑覆盖）；CMP 新增文案统一维护在
+  `L10nCmpKeys.kt` 的四语言表里，四表键集必须一致（`L10nTest` 守门）。
 - **设计令牌单一来源**：色值 / 字号 / 圆角 / 材质只从 `ui/Design.kt`（`Palette` / `Type` / `Radius`）与
   `ui/Skin.kt`（换肤时派生）取。界面代码里手写色值 = 要逐个修的 bug。
 - **文字极性看主题色**：浅色主题主文字纯黑、深色主题纯白；容器上的前景只有纯黑 / 纯白（`readableOn`）。

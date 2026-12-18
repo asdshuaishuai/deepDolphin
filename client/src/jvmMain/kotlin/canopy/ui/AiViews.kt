@@ -680,7 +680,7 @@ private fun AgentIntegrationCard(model: AppModel) {
 }
 
 @Composable
-fun AiSettingsPane(model: AppModel) {
+fun AiSettingsPane(model: AppModel, showLegacyAgentCard: Boolean = true) {
     var saved by remember { mutableStateOf<AiSettings?>(null) }
     val home = remember { File(System.getProperty("user.home")) }
     LaunchedEffect(Unit) { saved = withContext(Dispatchers.IO) { ConfStore.readAi() } }
@@ -1068,7 +1068,7 @@ fun AiSettingsPane(model: AppModel) {
         }
 
         AgentIntegrationCard(model)
-        SystemAgentCard()
+        if (showLegacyAgentCard) SystemAgentCard()
     }
 }
 

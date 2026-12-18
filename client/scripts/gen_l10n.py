@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# 【2026-12-18 分支状态】旧 mac 基准目录（macos/）已随平台定制目录从本分支移除，生成物
+# L10nTables.kt 冻结为本分支的 504 键 + 四语言文档，不要重跑本脚本覆盖；CMP 新文案统一改
+# L10nCmpKeys.kt（四语言表键集一致，由 L10nTest 守门）。本脚本保留为历史参考。
+#
 # gen_l10n.py —— 从 mac 基准（macos/Sources/deepDolphin/L10n.swift + DocsPages.swift）
 # 提取四语言（zh-CN / en / zh-TW / ja）键值表与 16 份固定文档，生成 Kotlin 资源
 # L10nTables.kt。【纪律】文案照搬不改写；键集以 mac 为准全量搬运（504 键 × 4 语言）。

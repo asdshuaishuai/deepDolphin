@@ -2,8 +2,8 @@
 
 > **原则：四大平台交互 UI 不一致是自由，能力必须一致。**
 > 能力的唯一来源是 Cambium Engine（AI 无关内核；Sylva 家族：Cambium 引擎 + Dendro 置信度 + Canopy 客户端）的两种契约：CLI `--json` 与 MCP 工具输出。
-> 本文档是各平台客户端（macOS / Windows / Linux / 鸿蒙 PC）的**能力对齐基准**——
-> 任何一个平台缺一项能力，就是违反本章程。
+> 本文档是客户端的能力对齐基准。**2026-12-18 起本分支只保留 Compose Multiplatform 客户端**
+> （`feat/canopy-desktop-v0.4`），旧各平台原生目录已移除；下文平台列表示历史 UI 自由度记录。
 
 ## 1. 必备能力矩阵（全平台一致）
 
@@ -38,15 +38,14 @@
 
 ## 3. 新平台客户端的验收清单
 
-- [ ] C1–C11 全部实现（逐项对照；Linux/CUI 端的逐条状态与已知差异记在
-      [linux/README.md](linux/README.md#ai-通道c5--c6--c7与系统集成c10)，
+- [ ] C1–C11 全部实现（逐项对照；v0.4 跨平台客户端的取舍与边界记在 `client/PLAN.md`，
       图标一致性由 `assets/icon/check-icon.sh` 判定）
 - [ ] 契约模型与 engine 仓库 `flow/*.cj` 的 JSON 键名一致（提交前对照）
 - [ ] 无键时的降级路径：AI 未配置 → 更新动作仍可用（仅无摘要）
 - [ ] 引擎不可达 → 明确报错 + 引导安装，不静默失败
 - [ ] key 只进平台安全存储，不进日志/配置文件明文
 
-## 3.5 平台 Canvas 分派（2026-10-10 修订）
+## 3.5 图谱产物分派（2026-10-10 修订；v0.4 起客户端以独立 GraphPage WebView 渲染）
 
 图谱/架构图的渲染遵循引擎契约 [graph-scene-schema.md]（Cambium 仓库 docs/）的**分派规则**：
 
@@ -54,12 +53,10 @@
 > 引擎的 `graph arch/tree --format html` 单文件导出**不是渲染路径**，而是引擎层交付物——
 > 供只有引擎层的环境（终端/CI）与其他智能体驱动场景消费。
 
-| 平台 | Canvas 实现 | 数据 |
+| 平台 | 渲染实现 | 数据 |
 |---|---|---|
-| macOS | SwiftUI GraphicsContext（`ArchCanvasView`，已实现） | `graph arch --format scene` |
-| Linux（本仓 `linux/`，仓颉客户端） | **仓颉 Canvas 移植**（CangjieGUI 宿主，实现同一 Canvas2D 子集） | 同上 |
-| DDE / deepin（本仓 `deepin/`，C++ 客户端） | **Qt QPainter Canvas**（实现同一子集） | 同上 |
-| Windows / 鸿蒙 PC | 平台 Canvas 实现（排期，不做 Web 运行时渲染） | `--format scene` |
+| 跨平台客户端（本分支唯一实现） | Compose Multiplatform + 独立 GraphPage WebView（JCEF / KCEF） | 引擎 `render` 产物 HTML |
+| 历史平台实现 | 见 `next/cmp`（macOS SwiftUI / Linux 仓颉 / deepin Qt） | 历史 `--format scene` |
 
 三条不变量（与引擎契约文档一致）：数据单来源（scene 契约，渲染端换栈数据零改动）；
 平台渲染零外包（客户端存在的地方不允许打开浏览器看图）；平台 Canvas 以契约方法清单为

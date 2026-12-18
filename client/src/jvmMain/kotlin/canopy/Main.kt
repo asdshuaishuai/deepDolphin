@@ -111,6 +111,8 @@ import canopy.ui.SidebarStatusStrip
 import canopy.ui.Space
 import canopy.ui.Type
 import canopy.ui.WorkBar
+import canopy.ui.desktop.DesktopV4App
+import canopy.sysint.SystemMotion
 import kotlinx.coroutines.launch
 
 /** 托盘「速览」→ 速览窗开合的跨线程触发（AWT 菜单回调在 EDT，组合在 Compose 主线程；
@@ -177,7 +179,9 @@ fun App(
     LaunchedEffect(model) {
         val m = model ?: return@LaunchedEffect
         val reducedMotion = withContext(Dispatchers.IO) {
-            ConfStore.readKey("app.reducedMotion")?.toBooleanStrictOrNull() ?: false
+            // 显式设置优先；未配置时读桌面系统的减少动效偏好（Linux GNOME enable-animations / macOS reduceMotion），
+            // 环境变量 CANOPY_REDUCED_MOTION=1 可显式覆盖（自动化 / 远程环境）。
+            ConfStore.readKey("app.reducedMotion")?.toBooleanStrictOrNull() ?: SystemMotion.current()
         }
         Motion.reducedMotion = reducedMotion
         // 旧版本只有一把全局 key：启动时迁移到当时配置的渠道，之后各渠道严格独立。
@@ -219,11 +223,12 @@ fun App(
                     Text(L10n.t("cmp.probe.locating"), style = Type.body.copy(color = Palette.TextSecondary))
                 }
             }
-            probe != null && probe!!.found && model != null -> Column(Modifier.fillMaxSize()) {
-                // 窗口内菜单条（mac 原生菜单栏命令的等价物：操作/帮助）
-                AppMenuBar(model!!, onQuit = { onQuit?.invoke() })
-                Box(Modifier.weight(1f)) { SidebarShell(model!!) }
-            }
+            probe != null && probe!!.found && model != null -> DesktopV4App(
+                model = model!!,
+                initialSection = initialSection,
+                initialProject = initialProject,
+                onQuit = onQuit,
+            )
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(L10n.t("bar.noEngine"), style = Type.title.copy(color = Palette.AmberText))

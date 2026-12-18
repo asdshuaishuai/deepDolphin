@@ -1688,3 +1688,67 @@ sidecar），不提供裸 deb 作为发行路径。
 - 打包态客户端深链打开该项目详情，`STARTUP_MS=1014`，README 标题与正文按 Markdown 结构渲染而非源码；
   截图归档 `docs/ui-cmp/2026-12-17-ui-perf/packaged-deep-markdown-1280.png`。锁屏窗口存在，未发键鼠，
   AI 日志弹窗由 `AiActivitySheetTest` 离屏验证，未补真窗口交互截图。
+
+## v0.4 跨平台客户端重构与分支清理（2026-12-18）
+
+- 用户口径：按已认可的 v0.4 设计稿开始开发；切新分支且只保留跨平台客户端，去掉旧平台定制目录。
+  分支 `feat/canopy-desktop-v0.4` 从 `next/cmp`（49481e3）切出，`git rm` 并物理删除
+  `macos/`、`linux/`、`deepin/`、`windows/`、`harmonyos/`、`website/`；设计稿目录 `docs/design/` 只作施工对照，
+  不并入分支。根 README / AGENTS 与 PLATFORM-CHARTER 同步改为「本分支只保留 CMP 客户端」。
+- 新外壳（`client/src/jvmMain/kotlin/canopy/ui/desktop/`）：
+  - `DesktopV4App.kt`：窗口顶栏（品牌 / 文件·操作·帮助菜单 / 视图标题 / 引擎状态 / 齿轮偏好）、工作台侧栏
+    （搜索、综合预览、里程碑、仓库列表、底部状态条）、综合预览、里程碑页与既有弹层宿主。侧栏不放设置与
+    添加/扫描；偏好为窗口内模态，`--section settings` 深链可直接打开（真窗口取证用）。`Main.kt` 仅把引擎就绪
+    分支改为 `DesktopV4App`，旧 `SidebarShell` / `PageStage` / 旧 sheet 接线保留给源文本与运行时旧判据。
+  - `DesktopV4Canvas.kt`：内容区任务画布（960×640 世界坐标，fit/clamp 纯函数；拖动平移、滚轮缩放、
+    −/+/适配）；八个物件：更新轨道（浅/深/停止）、图谱入口（独立 GraphPage 不弹窗）、项目说明便签（打开
+    AgentSheet + 提交单）、更新回执印章、Agent 线程（同 operation 合并 + 待确认权限内联）、文档堆（披露/缺失/
+    ?）、仓库脉搏（真实分支数缺键显示 ?，不拿 tracked 数组冒充全量）、最近日志（真实 journal + 失败原因）。
+  - `DesktopV4Prefs.kt`：分类 `Agent 与执行` / `外观` / `通用` / `开源感谢`（旧「外观与 14 主题」不再出现）。
+    Agent 单列表永远内置 `Canopy Agent` 第一且不可被 ACP 覆盖；其后仅本机 ACP 检测结果，不再有自动/Koog/系统
+    下拉。内置 Agent 复用 `AiSettingsPane(showLegacyAgentCard=false)` 配置 provider / API Key / 连通性测试，
+    隐藏旧系统 Agent 卡；外观为 14 张真实皮肤材质缩略卡，点选走 `Skins.select`；通用含四语言、减少动效、
+    自启动；开源感谢用 `L10n.doc(OPEN_SOURCE)` 原生 Markdown 渲染（Koog 仅许可证归属在此出现）。
+  - `DesktopV4Style.kt`：令牌化视觉原语（D4Card hover 上浮/提亮、D4Object、D4ProgressRing、KPI 数字滚动、
+    活点脉冲、画布主题底纹与 Y2K/Aero 高光、粗野硬投影等）与 `D4TextField`；颜色/圆角/阴影/光泽全部取自
+    Palette/Radius/Material/Skin，不手写色值。动效均受 `Motion.reducedMotion` / `Motion.duration` 控制；
+    `sysint/SystemMotion` 在未显式配置 `app.reducedMotion` 时读取 Linux GNOME `enable-animations` / macOS
+    `reduceMotion`，并支持 `CANOPY_REDUCED_MOTION=1`。
+  - 判定与渲染分开：`DesktopLogic.kt` 纯函数负责深链→三视图映射、仓库搜索、待处理与时间窗活跃、提交构成、
+    画布布局（无重叠/在界内）与 fit/clamp、线程汇总、文档堆、脉搏缺字段保持 null、里程碑筛选、回执状态、
+    时间格式；对应 `DesktopV4Test`。
+- ACP 驱动（`agent/AcpAgent.kt`、`ai/AcpAgentBackend.kt`、`UiAgentBackend.kt`）：
+  - 探测仅检查已知 ACP 入口可执行（claude-code-acp / codex-acp / gemini --experimental-acp / opencode acp /
+    goose acp / qwen --experimental-acp），并行握手 `initialize` → `session/new`（超时 5s + 看门狗杀进程），
+    区分 READY / NEEDS_AUTH（-32000 或 auth/login 文案）/ UNAVAILABLE（带原因）；不自动安装 npm/uvx 包，
+    注册表入口只跳转 agentclientprotocol.com（真实索引 v1.0.0，46 条，不做本地伪造目录）。
+  - 选择持久化 `agent.default`（默认 builtin）；首次打开偏好时从旧 `ai.agentBackend` / `ai.systemAgentId`
+    迁移，未检测到的旧 id 落回内置。所选 ACP 运行时找不到可执行 → `NoteFallbackBackend` 先把原因写入 AI 事件
+    再委托内置执行器（不静默）。
+  - `AcpAgentBackend`：stdio NDJSON JSON-RPC，initialize（clientCapabilities fs/terminal 均关闭，不传 API Key）
+    → session/new → session/prompt；session/update 流式回答 / 思考 / 工具事件；session/request_permission
+    映射权限策略——只读默认只挑 reject 选项（无 reject 宁可 cancelled，绝不挑 allow）；「每次询问」挂
+    `AcpPermissionCenter`，由画布线程物件或根权限卡片的「允许一次 / 拒绝」回应；仅「允许写操作」自动挑 allow。
+    响应校验 optionId 属于原请求。取消/关闭会终止进程树并释放 pending。
+- 判据：新增 `DesktopV4Test`（12 条）、`AcpAgentTest`（含纯规则、真实 fake-ACP Python 子进程握手、只读拒绝
+  与 ASK 权限桥接，共 13 条）、`SystemMotionTest`（3 条）、`DesktopV4PrefsUiTest`（外观 14 卡 / 通用 / 开源感谢
+  语义与分类切换，共 2 条，可选用 `CANOPY_V4_CAPTURE` 离屏截图）。禁用缓存全量 **466 项，465 passed / 1 skipped / 0 failed**
+  （1 skipped = 只手动触发的 SkinContrastAudit）。负控真红后还原：①待处理排除读不出来项目
+  （expected [dirty, broken] vs [dirty]）；②Agent 列表去掉内置首项（expected builtin vs claude-code）；
+  ③ACP 只读权限改成自动 allow（expected reject-once vs allow-once）。另：开发中分支数缺键回退 tracked
+  数组长度被 `pulseFacts` 判据抓红，已改为缺键显示 ?。
+- 离线/真窗口取证：
+  - 真实窗口在 `DISPLAY=:0` 用深链参数启动，按窗口 ID 抓图（不是屏幕合成）：`overview` / `milestones` /
+    `canvas` / `prefs` 归档 `docs/ui-cmp/2026-12-18-canopy-v4/`；`--section graph --project vtest` 另验证图谱
+    独立页在新外壳内容区正常打开。桌面有可视图层 dde-lock 全屏窗口，**全程未发键鼠**。
+  - 偏好其余分类（外观 14 卡 / 通用 / 开源感谢）由 `DesktopV4PrefsUiTest` 离屏渲染验证并抓图归档
+    `prefs-appearance.png` / `prefs-credits.png`；`CANOPY_V4_CAPTURE` 为可选证据输出，不写用户配置。
+  - `SkinContrastAudit`（禁缓存，14 套皮肤 × dashboard/milestones/project/settings，每页等待 1.6s；初轮 4 页全跑 + 修复后复跑 settings/project）：
+    综合预览 / 里程碑 / 画布页 14 套 0 冲突；偏好面板前景无冲突。**已知体检边界**：调用 `App(section=settings)`
+    时偏好模态打开，未合并语义树仍包含遮罩压暗的底层文字，因此 summary 中 settings 的冲突全部是底层概览标签
+    （如「提交构成」「引擎已连接」），不是偏好面板文字；已给底层外壳挂 `clearAndSetSemantics` 改善合并树读屏，
+    但现有体检读未合并树无法跳过。另修复 frutiger 画布印章未运行态灰盒压暗次级文字（2.6→达标）。
+- 边界/已知取舍：旧 UI 代码与旧皮肤测试仍保留但新根不再走旧导航；ACP 真实端点仅本机安装后才会出现（本机
+  0 个，已用 fake-ACP 子进程做端到端协议测试，未接真实第三方 agent 登录态）；注册表安装未做应用内安装器；
+  扫描仓库沿用旧 `ScanSheet`（功能/主题一致，未重做 v0.4 光束定制）；旧平台目录移除后 `scripts/gen_l10n.py`
+  的 mac 源不存在，脚本仅历史参考，CMP 新文案维护在 `L10nCmpKeys.kt`；旧发行包未在本分支重打。

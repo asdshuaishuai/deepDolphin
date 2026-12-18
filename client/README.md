@@ -1,25 +1,40 @@
 # Canopy — Compose Multiplatform 客户端
 
 > Cambium 引擎的桌面客户端（Kotlin + Compose Multiplatform，桌面 JVM），承接 `archive/bui`
-> （Rust 版 BUI 客户端）的能力口径，交互基准对位 [macos/](../macos/README.md)。
+> 的能力口径；旧 mac 基准（历史参照见 `next/cmp`）已随平台目录从本分支移除。
+> 2026-12-18 起本分支 `feat/canopy-desktop-v0.4` 只保留这份跨平台客户端（`client/`），
 > 能力面按 [PLATFORM-CHARTER.md](../PLATFORM-CHARTER.md) C1–C11 对齐——能力必须一致、交互 UI 自由。
 > 引擎访问唯一通路：`cambium <命令> --json` CLI 子进程，**没有 HTTP、没有 FFI**。
 > 分批执行手册（计划/红线/判据纪律）见 [PLAN.md](PLAN.md)。
 
-## 状态（2026-12-17）
+## 状态（2026-12-18）
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`scripts/build.sh --test` → **435 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的皮肤对比度体检；禁用缓存复跑
-  `gradle jvmTest --rerun-tasks --no-build-cache` 同数）。门禁脚本读的是 test-results XML，
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **466 项，465 passed / 1 skipped / 0 failed**
+  （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
-- 最新发行包：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
-  `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装、
+- **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
+  综合预览 / 里程碑 / 仓库列表 / 状态条）；综合预览承接 KPI 数字滚动与里程碑进度环、时间窗活跃、语言/提交构成、
+  需要处理、Agent 线程、里程碑与虚拟化仓库预览卡，「添加 / 扫描仓库」在页头；仓库详情改为内容区任务画布
+  （更新轨道 / 图谱入口 / 项目说明 / 更新回执 / Agent 线程 / 文档堆 / 仓库脉搏 / 最近日志，支持平移缩放）；
+  里程碑双栏与表单复用；偏好改为窗口内模态（Agent 与执行 / 外观 / 通用 / 开源感谢），设置不再占主导航。
+  Agent 列表只剩一份：首项内置 `Canopy Agent`（默认），其后本机 ACP 探测结果；旧 `ai.agentBackend` /
+  `ai.systemAgentId` / `ai.systemAgentAllowSwrites` 迁移到 `agent.default`；Koog 只出现在开源感谢的许可证归属。
+  ACP stdio 后端实现 initialize → session/new → session/prompt、session/update 流式事件与
+  session/request_permission 权限（只读默认 / 每次询问在画布确认 / 允许写操作）。14 套主题走令牌 + 皮肤签名
+  （Y2K/Aero 铬面饰条、粗野硬投影、玻璃光泽、画布底纹等）；减少动效覆盖应用开关与系统偏好（`SystemMotion`）。
+  旧 UI 文件与源文本守卫保留、新根在 `Main.kt` 就绪分支接入；详见 PLAN.md「v0.4 跨平台客户端重构」。
+- 历史发行包（上一阶段）：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
+  `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装与冒烟；
+  本分支尚未重打安装包。
+- 历史发行包（`next/cmp` 阶段）：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
+  `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）曾在临时 HOME 完成安装、
   jar/引擎/sidecar 一致性与打包态冒烟（`STARTUP_MS=1014`）：空仓库深更新成功创建四份规范文档，
   项目详情中的 README 以 Markdown 结构渲染。用户真实安装目录未热替换——当前有正在运行的 Canopy，
   最新包待该实例退出后同路径覆盖安装。
-- 内置 agent：**Koog 1.4.0 in-process** + Cambium MCP 工具桥；支持自动 / Koog / 系统 agent 三种后端，
-  系统 agent 通过可执行探测、headless/JSON/MCP/plan 能力识别后接入，默认只读。
+- 内置 agent（历史实现）：Koog 1.4.0 in-process + Cambium MCP 工具桥；v0.4 起设置页只暴露 ACP 单列表，
+  旧三后端只作为未迁移安装的兼容路径保留。
 - 本机安装的是用户级完整包 `~/.local/opt/canopy`（Canopy + Cambium 0.3.0 + OpenCodeReview 委托 sidecar），
   命令 `~/.local/bin/canopy`，菜单项 `~/.local/share/applications/canopy.desktop`；系统级 `/opt/canopy` 未安装。
   引擎源码分支为 `feat/embed-ocr-delegate`。旧的 `~/.local/libexec/cambium` 是开发期安装，打包态客户端不会优先用它。
