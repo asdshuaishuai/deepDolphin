@@ -46,15 +46,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import canopy.agent.ACP_AGENT_SPECS
 import canopy.agent.ACP_REGISTRY_URL
 import canopy.agent.AcpAgentInfo
 import canopy.agent.AcpPermissionMode
+import canopy.agent.AcpRegistry
 import canopy.agent.AcpStatus
 import canopy.agent.AgentRackEntry
 import canopy.agent.BUILTIN_AGENT_ID
 import canopy.agent.buildAgentRack
-import canopy.agent.discoverAcpAgents
+import canopy.agent.discoverInstalledAcpAgents
+import canopy.agent.hostPlatformKeys
+import canopy.agent.installHints
 import canopy.agent.migrateLegacyAgentSelection
 import canopy.agent.permissionKey
 import canopy.agent.resolveSelectedAgent
@@ -230,11 +232,16 @@ private fun browse(url: String) = browseUrl(url)
 @Composable
 private fun AgentPrefsPane(model: AppModel) {
     var detected by remember { mutableStateOf<List<AcpAgentInfo>?>(null) }
+    var registry by remember { mutableStateOf<AcpRegistry?>(null) }
     var selectedId by remember { mutableStateOf(BUILTIN_AGENT_ID) }
+    var reloadTick by remember { mutableStateOf(0) }
+    var showRegistry by remember { mutableStateOf(false) }
+    var registryQuery by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reloadTick) {
         val loaded = withContext(Dispatchers.IO) {
-            val found = discoverAcpAgents()
+            val reg = AcpRegistry.load()
+            val found = discoverInstalledAcpAgents(registry = reg)
             val saved = ConfStore.readKey("agent.default")
             val chosen = if (saved == null) {
                 val migrated = migrateLegacyAgentSelection(
@@ -245,14 +252,17 @@ private fun AgentPrefsPane(model: AppModel) {
                 ConfStore.writeKey("agent.default", migrated)
                 migrated
             } else saved
-            found to chosen
+            Triple(found, chosen, reg)
         }
         detected = loaded.first
         selectedId = loaded.second
+        registry = loaded.third
     }
     val rack = remember(detected) { buildAgentRack(detected.orEmpty()) }
     val selected = resolveSelectedAgent(rack, selectedId)
     val selectedAcsInfo = detected?.firstOrNull { it.id == selected.id }
+    val selectedDetected = detected.orEmpty()
+    val readyCount = selectedDetected.count { it.status == AcpStatus.READY }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Text(L10n.t("cmp.d4.agent.defaultLabel"), style = Type.section)
@@ -267,9 +277,6 @@ private fun AgentPrefsPane(model: AppModel) {
                 selectedId = BUILTIN_AGENT_ID
                 scope.launch(Dispatchers.IO) { ConfStore.writeKey("agent.default", BUILTIN_AGENT_ID) }
             },
-            detail = null,
-            permissionMode = null,
-            onPermission = null,
         )
 
         Spacer(Modifier.height(Space.xs))
@@ -280,14 +287,18 @@ private fun AgentPrefsPane(model: AppModel) {
                 Spacer(Modifier.width(Space.xs))
                 Text(L10n.t("cmp.d4.agent.probing"), style = Type.micro, color = Palette.TextSecondary)
             } else {
-                Text("${detected!!.size}", style = Type.label, color = Palette.TextTertiary)
+                Text("${L10n.t("cmp.d4.agent.ready")} $readyCount / ${detected!!.size}", style = Type.label, color = Palette.TextTertiary)
+                Spacer(Modifier.width(Space.sm))
+                D4ToolButton(FluentIcon.ArrowSync, onClick = {
+                    detected = null
+                    reloadTick++
+                }, enabled = true)
             }
         }
         when {
             detected == null -> D4EmptyNote(L10n.t("cmp.d4.agent.probing"))
             detected!!.isEmpty() -> D4EmptyNote(L10n.t("cmp.d4.agent.none"))
             else -> rack.drop(1).forEach { entry ->
-                val info = detected?.firstOrNull { it.id == entry.id }
                 AgentEntryCard(
                     entry = entry,
                     selected = selected.id == entry.id,
@@ -297,10 +308,92 @@ private fun AgentPrefsPane(model: AppModel) {
                             scope.launch(Dispatchers.IO) { ConfStore.writeKey("agent.default", entry.id) }
                         }
                     } else null,
-                    detail = info?.detail,
-                    permissionMode = null,
-                    onPermission = null,
                 )
+            }
+        }
+
+        // ── ACP 注册表目录（46 条；只展示安装方式与检测状态，不自动安装/下载）──
+        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBox(FluentIcon.Globe, size = 18.dp, tint = Palette.AccentText)
+                Spacer(Modifier.width(Space.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        L10n.t("cmp.d4.agent.registry") + (registry?.let { "（${it.agents.size}）" } ?: ""),
+                        style = Type.section,
+                    )
+                }
+                D4MiniButton(L10n.t("cmp.d4.agent.registryOpen"), { browse(ACP_REGISTRY_URL) }, icon = FluentIcon.Open)
+                Spacer(Modifier.width(Space.xs))
+                D4MiniButton(
+                    if (showRegistry) L10n.t("common.close") else L10n.t("cmp.d4.agent.registry"),
+                    { showRegistry = !showRegistry },
+                    icon = if (showRegistry) FluentIcon.ChevronUp else FluentIcon.ChevronDown,
+                )
+            }
+            Spacer(Modifier.height(Space.sm))
+            Text(L10n.t("cmp.d4.agent.registryHint"), style = Type.label, color = Palette.TextSecondary)
+            if (showRegistry) {
+                val reg = registry
+                if (reg == null) {
+                    Spacer(Modifier.height(Space.sm))
+                    D4EmptyNote(L10n.t("cmp.d4.agent.probing"))
+                } else {
+                    Spacer(Modifier.height(Space.sm))
+                    D4TextField(
+                        value = registryQuery,
+                        onValueChange = { registryQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = L10n.t("cmp.d4.agent.registrySearch"),
+                    )
+                    Spacer(Modifier.height(Space.sm))
+                    val q = registryQuery.trim().lowercase()
+                    val detectedById = selectedDetected.associateBy { it.registryId ?: it.id }
+                    val entries = reg.agents.filter { a ->
+                        q.isEmpty() || a.name.lowercase().contains(q) || a.id.lowercase().contains(q) ||
+                            a.description.lowercase().contains(q) || a.npx?.packageName?.lowercase()?.contains(q) == true
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        entries.forEach { a ->
+                            val info = detectedById[a.id]
+                            val status = info?.status
+                            D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.sm, vertical = Space.sm)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(a.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                                        Spacer(Modifier.width(Space.xs))
+                                        D4Tag("v${a.version}", Palette.Inlay)
+                                        Spacer(Modifier.width(Space.xs))
+                                        when (status) {
+                                            AcpStatus.READY -> D4Tag(L10n.t("cmp.d4.agent.ready"), Palette.Green, dot = true)
+                                            AcpStatus.NEEDS_AUTH -> D4Tag(L10n.t("cmp.d4.agent.needsAuth"), Palette.Amber)
+                                            AcpStatus.UNAVAILABLE -> D4Tag(L10n.t("cmp.d4.agent.unavailable"), Palette.Red)
+                                            else -> D4Tag(L10n.t("cmp.d4.agent.notInstalled"), Palette.Inlay)
+                                        }
+                                    }
+                                    Text("${a.id} · ${a.description}", style = Type.micro, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    val hints = a.installHints()
+                                    if (hints.isNotEmpty()) {
+                                        Text(hints.joinToString("   ·   "), style = Type.micro, color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (info != null) {
+                                        val own = listOfNotNull(
+                                            info.source.takeIf { it.isNotBlank() },
+                                            info.version.takeIf { it.isNotBlank() }?.let { "本机 $it" },
+                                            info.detail.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · ")
+                                        if (own.isNotBlank()) {
+                                            Text(own, style = Type.micro, color = if (status == AcpStatus.UNAVAILABLE) Palette.RedText else Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (entries.isEmpty()) {
+                            D4EmptyNote("注册表里没有匹配「$registryQuery」的 Agent")
+                        }
+                    }
+                }
             }
         }
 
@@ -314,22 +407,6 @@ private fun AgentPrefsPane(model: AppModel) {
         } else {
             PermissionCard(selected, selectedAcsInfo)
         }
-
-        // 注册表入口（只做导航，不自动安装包）。
-        D4Card(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBox(FluentIcon.Globe, size = 18.dp, tint = Palette.AccentText)
-                Spacer(Modifier.width(Space.sm))
-                Text(L10n.t("cmp.d4.agent.registry"), style = Type.section, modifier = Modifier.weight(1f))
-                D4MiniButton(L10n.t("cmp.d4.agent.registryOpen"), { browse(ACP_REGISTRY_URL) }, icon = FluentIcon.Open)
-            }
-            Spacer(Modifier.height(Space.sm))
-            Text(L10n.t("cmp.d4.agent.registryHint"), style = Type.label, color = Palette.TextSecondary)
-            Spacer(Modifier.height(Space.sm))
-            ACP_AGENT_SPECS.take(4).forEach { spec ->
-                Text("${spec.displayName} · ${spec.installHint}", style = Type.micro, color = Palette.TextTertiary)
-            }
-        }
     }
 }
 
@@ -338,9 +415,6 @@ private fun AgentEntryCard(
     entry: AgentRackEntry,
     selected: Boolean,
     onSelect: (() -> Unit)?,
-    detail: String?,
-    permissionMode: AcpPermissionMode?,
-    onPermission: ((AcpPermissionMode) -> Unit)?,
 ) {
     val shape = RoundedCornerShape(Radius.card)
     val modifier = Modifier.fillMaxWidth().then(
@@ -363,7 +437,7 @@ private fun AgentEntryCard(
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(entry.name, style = Type.card.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+                    Text(entry.name, style = Type.card.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(Space.sm))
                     when {
                         entry.builtin -> D4Tag(L10n.t("cmp.d4.agent.defaultTag"), Palette.Accent)
@@ -383,12 +457,27 @@ private fun AgentEntryCard(
                 IconBox(FluentIcon.CheckmarkCircle, size = 20.dp, tint = Palette.AccentText)
             }
         }
-        if (!entry.builtin && !detail.isNullOrBlank()) {
-            Text(detail, style = Type.micro, color = if (entry.status == AcpStatus.UNAVAILABLE) Palette.RedText else Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (selected && permissionMode != null && onPermission != null) {
-            Spacer(Modifier.height(Space.xs))
-            PermissionChoices(permissionMode, onPermission)
+        if (!entry.builtin) {
+            val meta = listOfNotNull(
+                entry.source.takeIf { it.isNotBlank() },
+                entry.version?.let { "v$it" },
+                entry.registryVersion?.takeIf { it.isNotBlank() && it != entry.version }?.let { "注册表 v$it" },
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(meta, style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!entry.detail.isNullOrBlank()) {
+                Text(
+                    entry.detail,
+                    style = Type.micro,
+                    color = when (entry.status) {
+                        AcpStatus.UNAVAILABLE -> Palette.RedText
+                        AcpStatus.NEEDS_AUTH -> Palette.AmberText
+                        else -> Palette.TextSecondary
+                    },
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -404,8 +493,16 @@ private fun PermissionCard(entry: AgentRackEntry, info: AcpAgentInfo?) {
         Text(L10n.t("cmp.d4.agent.permission"), style = Type.section)
         Spacer(Modifier.height(Space.xs))
         if (info != null) {
-            Text("${info.executablePath.orEmpty()} · ${info.version.ifBlank { "版本 ?" }}", style = Type.micro, color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(Space.sm))
+            val line = listOfNotNull(
+                info.source.takeIf { it.isNotBlank() },
+                info.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                info.executablePath?.takeIf { it.isNotBlank() },
+                info.launchArgs.takeIf { it.isNotEmpty() }?.joinToString(" "),
+            ).joinToString(" · ")
+            if (line.isNotBlank()) {
+                Text(line, style = Type.micro, color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(Space.sm))
+            }
         }
         PermissionChoices(mode) { next ->
             mode = next

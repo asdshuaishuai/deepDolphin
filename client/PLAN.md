@@ -1718,10 +1718,29 @@ sidecar），不提供裸 deb 作为发行路径。
     画布布局（无重叠/在界内）与 fit/clamp、线程汇总、文档堆、脉搏缺字段保持 null、里程碑筛选、回执状态、
     时间格式；对应 `DesktopV4Test`。
 - ACP 驱动（`agent/AcpAgent.kt`、`ai/AcpAgentBackend.kt`、`UiAgentBackend.kt`）：
-  - 探测仅检查已知 ACP 入口可执行（claude-code-acp / codex-acp / gemini --experimental-acp / opencode acp /
-    goose acp / qwen --experimental-acp），并行握手 `initialize` → `session/new`（超时 5s + 看门狗杀进程），
-    区分 READY / NEEDS_AUTH（-32000 或 auth/login 文案）/ UNAVAILABLE（带原因）；不自动安装 npm/uvx 包，
-    注册表入口只跳转 agentclientprotocol.com（真实索引 v1.0.0，46 条，不做本地伪造目录）。
+  - **注册表驱动探测（2026-12-18 修正）**：最初版只按 6 个硬编码命令名探测，漏掉官方注册表 46 项与
+    本机 npx 缓存/CLI 别名，误报「本机没有 ACP Agent」。现内置官方索引快照
+    `client/src/jvmMain/resources/acp-registry.json`（v1.0.0，46 个 Agent，binary / npx / uvx 分发）：
+    按宿主 platform 解析 binary cmd/args/env；扫描 PATH、npm 全局 `lib/node_modules` 与
+    `~/.npm/_npx/*/node_modules` 的 package.json `bin`（含旧适配器包 `@zed-industries/claude-code-acp`、
+    `@zed-industries/codex-acp` 回退）；解析本机别名（qodercli、mcode、cursor-agent、qwen 等）与注册表外
+    但 CLI 明确支持 ACP 的 Command Code（`command-code acp`）；**不联网、不自动安装**。每个候选并行真实握手
+    `initialize` → `session/new`（6s 超时；看门狗与 cleanup 先杀后代进程再杀父进程），区分 READY /
+    NEEDS_AUTH（-32000 或 auth/login 文案，附 authMethods 提示）/ UNAVAILABLE（保留 stderr/错误原因）；
+    同 id 多候选（官方包 vs 旧缓存适配器）依次尝试至非 UNAVAILABLE。`AcpRegistry` 缓存解析结果；
+    `CANOPY_ACP_DEBUG=1` 时把检测列表打到 stderr 便于现场核对。
+  - **本机实测（2026-12-18，真实 prefs 窗口捕获 + `CANOPY_ACP_DEBUG=1`）**：7 个检测到、4 个就绪——
+    READY：Claude Agent（npx 缓存 `@agentclientprotocol/claude-agent-acp` 0.114.0，注册表 0.118.1）、
+    Command Code 1.93.6（PATH，`command-code acp`）、MiniMax Code 0.6.12（`mcode acp`，注册表 0.8.9）、
+    Qoder CLI 1.1.100（`qodercli --acp`，注册表 1.2.0）；NEEDS_AUTH：Codex（npx 缓存
+    `@zed-industries/codex-acp` 0.16.0，session/new 返回 Authentication required + ChatGPT 登录提示）；
+    UNAVAILABLE：Cline 3.0.77（`cline --acp` 报缺 `@cline/cli-linux-x64`，保留 stderr 原文）、pi ACP 0.0.35
+    （adapter 启动成功但 session/new 报 `pi` 可执行缺失，附安装提示）。Claude Code CLI 本体不等于 ACP agent：
+    只有缓存/安装的 ACP adapter 才算候选，不伪造。旧 SystemAgent id 迁移映射
+    `claude-code→claude-acp`、`codex→codex-acp`、`cursor-agent→cursor`、`qwen→qwen-code`。
+  - 偏好设置「ACP 注册表」目录：可展开 46 条索引，支持搜索，逐项显示版本、分发方式（npx / uvx / binary）
+    与检测状态（就绪 / 需要登录 / 不可用 / 未安装）及安装命令提示；只展示不自动安装。截图
+    `docs/ui-cmp/2026-12-18-canopy-v4/prefs-registry.png`。
   - 选择持久化 `agent.default`（默认 builtin）；首次打开偏好时从旧 `ai.agentBackend` / `ai.systemAgentId`
     迁移，未检测到的旧 id 落回内置。所选 ACP 运行时找不到可执行 → `NoteFallbackBackend` 先把原因写入 AI 事件
     再委托内置执行器（不静默）。
@@ -1730,12 +1749,14 @@ sidecar），不提供裸 deb 作为发行路径。
     映射权限策略——只读默认只挑 reject 选项（无 reject 宁可 cancelled，绝不挑 allow）；「每次询问」挂
     `AcpPermissionCenter`，由画布线程物件或根权限卡片的「允许一次 / 拒绝」回应；仅「允许写操作」自动挑 allow。
     响应校验 optionId 属于原请求。取消/关闭会终止进程树并释放 pending。
-- 判据：新增 `DesktopV4Test`（12 条）、`AcpAgentTest`（含纯规则、真实 fake-ACP Python 子进程握手、只读拒绝
-  与 ASK 权限桥接，共 13 条）、`SystemMotionTest`（3 条）、`DesktopV4PrefsUiTest`（外观 14 卡 / 通用 / 开源感谢
-  语义与分类切换，共 2 条，可选用 `CANOPY_V4_CAPTURE` 离屏截图）。禁用缓存全量 **466 项，465 passed / 1 skipped / 0 failed**
+- 判据：新增 `DesktopV4Test`（12 条）、`AcpAgentTest`（含纯规则、注册表 46 条快照 / 平台映射 / npx 缓存与
+  PATH 别名解析 / 注入探测、真实 fake-ACP Python 子进程握手、只读拒绝与 ASK 权限桥接、authMethods 提示、
+  stderr 原因保留，共 19 条）、`SystemMotionTest`（3 条）、`DesktopV4PrefsUiTest`（外观 14 卡 / 通用 / 开源感谢
+  语义与分类切换，共 2 条，可选用 `CANOPY_V4_CAPTURE` 离屏截图）。禁用缓存全量 **472 项，471 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的 SkinContrastAudit）。负控真红后还原：①待处理排除读不出来项目
   （expected [dirty, broken] vs [dirty]）；②Agent 列表去掉内置首项（expected builtin vs claude-code）；
-  ③ACP 只读权限改成自动 allow（expected reject-once vs allow-once）。另：开发中分支数缺键回退 tracked
+  ③ACP 只读权限改成自动 allow（expected reject-once vs allow-once）；④禁用注册表解析入口后
+  `resolvesCachedNpxPackageAndPathAliasesWithRegistryArgs` 真红。另：开发中分支数缺键回退 tracked
   数组长度被 `pulseFacts` 判据抓红，已改为缺键显示 ?。
 - 离线/真窗口取证：
   - 真实窗口在 `DISPLAY=:0` 用深链参数启动，按窗口 ID 抓图（不是屏幕合成）：`overview` / `milestones` /
@@ -1743,12 +1764,17 @@ sidecar），不提供裸 deb 作为发行路径。
     独立页在新外壳内容区正常打开。桌面有可视图层 dde-lock 全屏窗口，**全程未发键鼠**。
   - 偏好其余分类（外观 14 卡 / 通用 / 开源感谢）由 `DesktopV4PrefsUiTest` 离屏渲染验证并抓图归档
     `prefs-appearance.png` / `prefs-credits.png`；`CANOPY_V4_CAPTURE` 为可选证据输出，不写用户配置。
+    Agent 页真窗口实拍已更新为真实检测结果（就绪 4 / 7：Claude Agent、Command Code、MiniMax Code、
+    Qoder CLI；Codex 需登录；Cline 与 pi ACP 不可用并显示原因）；ACP 注册表目录展开截图见
+    `prefs-registry.png`（临时离屏测试打开目录后归档，测试代码未保留）。
   - `SkinContrastAudit`（禁缓存，14 套皮肤 × dashboard/milestones/project/settings，每页等待 1.6s；初轮 4 页全跑 + 修复后复跑 settings/project）：
     综合预览 / 里程碑 / 画布页 14 套 0 冲突；偏好面板前景无冲突。**已知体检边界**：调用 `App(section=settings)`
     时偏好模态打开，未合并语义树仍包含遮罩压暗的底层文字，因此 summary 中 settings 的冲突全部是底层概览标签
     （如「提交构成」「引擎已连接」），不是偏好面板文字；已给底层外壳挂 `clearAndSetSemantics` 改善合并树读屏，
     但现有体检读未合并树无法跳过。另修复 frutiger 画布印章未运行态灰盒压暗次级文字（2.6→达标）。
-- 边界/已知取舍：旧 UI 代码与旧皮肤测试仍保留但新根不再走旧导航；ACP 真实端点仅本机安装后才会出现（本机
-  0 个，已用 fake-ACP 子进程做端到端协议测试，未接真实第三方 agent 登录态）；注册表安装未做应用内安装器；
+- 边界/已知取舍：旧 UI 代码与旧皮肤测试仍保留但新根不再走旧导航；ACP 探测只使用本机已安装/缓存的入口
+  （npx 缓存、npm 全局、PATH 别名），不联网自动下载包，未安装的注册表条目只在目录里展示安装方式；本机
+  4 个 READY 适配器的 initialize/session/new 已真机验证，但未调用真实模型 API 做端到端回答（记录在案的
+  fake-ACP 子进程覆盖 session/prompt 流式与权限路径）；注册表安装未做应用内安装器；
   扫描仓库沿用旧 `ScanSheet`（功能/主题一致，未重做 v0.4 光束定制）；旧平台目录移除后 `scripts/gen_l10n.py`
   的 mac 源不存在，脚本仅历史参考，CMP 新文案维护在 `L10nCmpKeys.kt`；旧发行包未在本分支重打。

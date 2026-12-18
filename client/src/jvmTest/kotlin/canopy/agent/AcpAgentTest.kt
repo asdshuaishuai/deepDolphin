@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -68,8 +69,10 @@ class AcpAgentTest {
 
     @Test
     fun legacySelectionOnlyMigratesToDetectedAcpAgent() {
-        assertEquals("codex", migrateLegacyAgentSelection("system", "codex", setOf("codex")))
-        assertEquals("codex", migrateLegacyAgentSelection("auto", "codex", setOf("codex")))
+        assertEquals("codex-acp", migrateLegacyAgentSelection("system", "codex", setOf("codex-acp")))
+        assertEquals("codex-acp", migrateLegacyAgentSelection("auto", "codex", setOf("codex-acp")))
+        assertEquals("claude-acp", migrateLegacyAgentSelection("system", "claude-code", setOf("claude-acp")))
+        assertEquals("qoder", migrateLegacyAgentSelection("system", "qoder", setOf("qoder")), "新 id 原样保留")
         assertEquals(BUILTIN_AGENT_ID, migrateLegacyAgentSelection("system", "codex", emptySet()))
         assertEquals(BUILTIN_AGENT_ID, migrateLegacyAgentSelection("koog", "codex", setOf("codex")))
         assertEquals(BUILTIN_AGENT_ID, migrateLegacyAgentSelection("system", BUILTIN_AGENT_ID, setOf(BUILTIN_AGENT_ID)))
@@ -338,6 +341,166 @@ class AcpAgentTest {
             assertNull(AcpPermissionCenter.pending.value, "回应后清空待确认请求")
         } finally {
             AcpPermissionCenter.cancelPending()
+            tmp.deleteRecursively()
+        }
+    }
+
+
+    private fun writeExecutable(file: java.io.File, body: String = "#!/bin/sh\n") {
+        file.parentFile?.mkdirs()
+        file.writeText(body)
+        file.setExecutable(true)
+    }
+
+    private fun fakeNpxPackage(root: java.io.File, pkg: String, version: String, binKey: String, binRel: String = "dist/index.js") {
+        val dir = java.io.File(root, "node_modules/$pkg")
+        dir.mkdirs()
+        java.io.File(dir, "package.json").writeText(
+            """{"name":"$pkg","version":"$version","bin":{"$binKey":"$binRel"}}"""
+        )
+        writeExecutable(java.io.File(dir, binRel))
+        val binLink = java.io.File(root, "node_modules/.bin/$binKey")
+        binLink.parentFile.mkdirs()
+        // .bin 链接按 npx 布局指向包的 bin 目标。
+        binLink.parentFile.mkdirs()
+        java.nio.file.Files.createSymbolicLink(binLink.toPath(), java.io.File(dir, binRel).toPath())
+    }
+
+    @Test
+    fun officialRegistrySnapshotIsCompleteAndMapsKeyAgents() {
+        val reg = AcpRegistry.load()
+        assertEquals("1.0.0", reg.version)
+        assertEquals(46, reg.agents.size)
+        val claude = assertNotNull(reg.byId("claude-acp"))
+        assertEquals("Claude Agent", claude.name)
+        assertEquals("@agentclientprotocol/claude-agent-acp", claude.npx?.packageName)
+        assertEquals("0.118.1", claude.npx?.version)
+        val codex = assertNotNull(reg.byId("codex-acp"))
+        assertEquals("@agentclientprotocol/codex-acp", codex.npx?.packageName)
+        val cline = assertNotNull(reg.byId("cline"))
+        assertEquals(listOf("--acp"), cline.npx?.args)
+        val qoder = assertNotNull(reg.byId("qoder"))
+        assertEquals("@qoder-ai/qodercli", qoder.npx?.packageName)
+        assertEquals(listOf("--acp"), qoder.npx?.args)
+        val minimax = assertNotNull(reg.byId("minimax-code"))
+        assertEquals(listOf("acp"), minimax.npx?.args)
+        assertNotNull(reg.byId("pi-acp"))
+        assertNotNull(reg.byId("opencode"))
+        assertTrue(reg.byId("nonexistent") == null)
+        assertTrue(claude.installHints(listOf("linux-x86_64")).any { it.contains("npx") })
+        assertTrue(claude.installHints(listOf("linux-x86_64")).any { it.contains("linux-x86_64") })
+    }
+
+    @Test
+    fun packageSpecAndPlatformMappingAreDeterministic() {
+        assertEquals("@scope/pkg" to "1.2.3", AcpRegistry.splitPackageSpec("@scope/pkg@1.2.3"))
+        assertEquals("pkg" to "2.0.0", AcpRegistry.splitPackageSpec("pkg@2.0.0"))
+        assertEquals("fast-agent-acp" to "0.10.66", AcpRegistry.splitPackageSpec("fast-agent-acp==0.10.66"))
+        assertEquals("@scope/pkg" to "", AcpRegistry.splitPackageSpec("@scope/pkg"))
+        assertEquals(listOf("linux-x86_64", "linux-x86_64-musl"), hostPlatformKeys("Linux", "amd64"))
+        assertEquals(listOf("linux-aarch64", "linux-aarch64-musl"), hostPlatformKeys("Linux", "aarch64"))
+        assertEquals(listOf("darwin-aarch64"), hostPlatformKeys("Mac OS X", "arm64"))
+        assertEquals(listOf("windows-x86_64"), hostPlatformKeys("Windows 11", "amd64"))
+    }
+
+    @Test
+    fun resolvesCachedNpxPackageAndPathAliasesWithRegistryArgs() {
+        val tmp = java.nio.file.Files.createTempDirectory("acp-resolve").toFile()
+        try {
+            val home = java.io.File(tmp, "home")
+            val binDir = java.io.File(tmp, "bin").apply { mkdirs() }
+            val env = mapOf("PATH" to binDir.absolutePath)
+            // 模拟 npx 缓存中的 Claude 官方适配器
+            val cache = java.io.File(home, ".npm/_npx/abc123")
+            fakeNpxPackage(cache, "@agentclientprotocol/claude-agent-acp", "0.114.0", "claude-agent-acp")
+            val claude = resolveAcpLaunch("claude-acp", env, home, extraPaths = emptyList(), registry = AcpRegistry.load(), platformKeys = listOf("linux-x86_64"))
+            assertNotNull(claude, "应识别 npx 缓存里的 Claude ACP 适配器")
+            assertEquals("npx 缓存", claude!!.source)
+            assertEquals("0.114.0", claude.installedVersion)
+            assertTrue(claude.executable.absolutePath.contains("claude-agent-acp"))
+            assertTrue(claude.spec.args.isEmpty())
+
+            // 本机命令别名：qodercli --acp / mcode acp / command-code acp
+            val qoderBin = java.io.File(binDir, "qodercli").apply { writeExecutable(this) }
+            val mcodeBin = java.io.File(binDir, "mcode").apply { writeExecutable(this) }
+            val cmdBin = java.io.File(binDir, "command-code").apply { writeExecutable(this) }
+            val qoder = resolveAcpLaunch("qoder", env, home, extraPaths = emptyList(), registry = AcpRegistry.load(), platformKeys = listOf("linux-x86_64"))
+            assertEquals(qoderBin.canonicalPath, qoder?.executable?.canonicalPath)
+            assertEquals(listOf("--acp"), qoder?.spec?.args)
+            assertEquals("PATH", qoder?.source)
+            val minimax = resolveAcpLaunch("minimax-code", env, home, extraPaths = emptyList(), registry = AcpRegistry.load(), platformKeys = listOf("linux-x86_64"))
+            assertEquals(mcodeBin.canonicalPath, minimax?.executable?.canonicalPath)
+            assertEquals(listOf("acp"), minimax?.spec?.args)
+            val commandCode = resolveAcpLaunch("command-code", env, home, extraPaths = emptyList(), registry = AcpRegistry.load(), platformKeys = listOf("linux-x86_64"))
+            assertEquals(cmdBin.canonicalPath, commandCode?.executable?.canonicalPath)
+            assertEquals(listOf("acp"), commandCode?.spec?.args)
+            assertNull(resolveAcpLaunch("gemini", env, home, extraPaths = emptyList(), registry = AcpRegistry.load(), platformKeys = listOf("linux-x86_64")), "未安装的注册表 Agent 不凭空出现")
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun registryDiscoveryFindsLocalCandidatesAndKeepsUnavailableReasons() {
+        val tmp = java.nio.file.Files.createTempDirectory("acp-disc-reg").toFile()
+        try {
+            val home = java.io.File(tmp, "home")
+            val binDir = java.io.File(tmp, "bin").apply { mkdirs() }
+            val env = mapOf("PATH" to binDir.absolutePath)
+            // 准备 qodercli / mcode / command-code 与 npx 缓存里的 claude 适配器
+            writeExecutable(java.io.File(binDir, "qodercli"))
+            writeExecutable(java.io.File(binDir, "mcode"))
+            writeExecutable(java.io.File(binDir, "command-code"))
+            val cache = java.io.File(home, ".npm/_npx/abc123")
+            fakeNpxPackage(cache, "@agentclientprotocol/claude-agent-acp", "0.114.0", "claude-agent-acp")
+            fakeNpxPackage(cache, "pi-acp", "0.0.35", "pi-acp")
+            val probedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            val found = discoverInstalledAcpAgents(
+                env = env, home = home, registry = AcpRegistry.load(),
+                extraPaths = emptyList(), platformKeys = listOf("linux-x86_64"),
+                probe = { spec, exe ->
+                    probedIds.add(spec.id)
+                    if (spec.id == "pi-acp") {
+                        AcpAgentInfo(spec.id, spec.displayName, spec.description, exe.absolutePath, "0.0.35", AcpStatus.UNAVAILABLE, "pi executable not found")
+                    } else {
+                        AcpAgentInfo(spec.id, spec.displayName, spec.description, exe.absolutePath, "1.0", AcpStatus.READY, "ok")
+                    }
+                },
+            )
+            assertEquals(listOf("claude-acp", "command-code", "minimax-code", "pi-acp", "qoder"), found.map { it.id }.sorted())
+            assertEquals("npx 缓存", found.first { it.id == "claude-acp" }.source)
+            assertTrue(probedIds.contains("command-code"), "注册表外但本机支持 ACP 的 CLI 也应被探测")
+            assertEquals("pi executable not found", found.first { it.id == "pi-acp" }.detail)
+            assertEquals(AcpStatus.UNAVAILABLE, found.first { it.id == "pi-acp" }.status)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun authFailureCarriesAuthMethodHint() {
+        val spec = ACP_AGENT_SPECS.first()
+        val init = AcpInitializeInfo("Codex", "2.16.1", listOf("chatgpt"), 1, authNames = listOf("Login with ChatGPT"))
+        val info = handshakeInfo(
+            spec, "/bin/codex-acp", init, null, null,
+            Json.parseToJsonElement("""{"code":-32000,"message":"Authentication required"}"""),
+        )
+        assertEquals(AcpStatus.NEEDS_AUTH, info.status)
+        assertTrue(info.detail.contains("Authentication required"))
+        assertTrue(info.detail.contains("Login with ChatGPT"), "需要登录时应带出 authMethods 提示")
+    }
+
+    @Test
+    fun probeCapturesStderrWhenProcessExitsBeforeInitialize() {
+        val tmp = java.nio.file.Files.createTempDirectory("acp-stderr").toFile()
+        try {
+            val script = java.io.File(tmp, "broken-agent")
+            writeExecutable(script, "#!/bin/sh\necho 'Could not find the agent platform binary' >&2\nexit 1\n")
+            val spec = AcpAgentSpec("broken", "Broken", "d", listOf("broken-agent"), emptyList(), "install")
+            val info = probeAcpAgent(spec, script, cwd = tmp, timeoutMs = 3000)
+            assertEquals(AcpStatus.UNAVAILABLE, info.status)
+            assertTrue(info.detail.contains("Could not find the agent platform binary"), "失败原因应保留 stderr：${info.detail}")
+        } finally {
             tmp.deleteRecursively()
         }
     }

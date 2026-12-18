@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **466 项，465 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **472 项，471 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
@@ -21,6 +21,11 @@
   里程碑双栏与表单复用；偏好改为窗口内模态（Agent 与执行 / 外观 / 通用 / 开源感谢），设置不再占主导航。
   Agent 列表只剩一份：首项内置 `Canopy Agent`（默认），其后本机 ACP 探测结果；旧 `ai.agentBackend` /
   `ai.systemAgentId` / `ai.systemAgentAllowSwrites` 迁移到 `agent.default`；Koog 只出现在开源感谢的许可证归属。
+  ACP 探测以官方注册表 v1.0.0 快照（资源 `acp-registry.json`，46 个 Agent，binary/npx/uvx 分发）为准：
+  解析 PATH / npm 全局 / `~/.npm/_npx` 缓存里的真实启动入口（不联网自动安装），并行握手
+  initialize → session/new；本机实测已检测到 7 个（4 个就绪：Claude Agent / Command Code / MiniMax Code /
+  Qoder CLI；Codex 需登录；Cline 缺平台二进制、pi ACP 缺 pi 可执行，均显示引擎/进程原因）。偏好内提供 46 条
+  ACP 注册表目录（搜索、检测状态、安装方式；不自动安装）。
   ACP stdio 后端实现 initialize → session/new → session/prompt、session/update 流式事件与
   session/request_permission 权限（只读默认 / 每次询问在画布确认 / 允许写操作）。14 套主题走令牌 + 皮肤签名
   （Y2K/Aero 铬面饰条、粗野硬投影、玻璃光泽、画布底纹等）；减少动效覆盖应用开关与系统偏好（`SystemMotion`）。

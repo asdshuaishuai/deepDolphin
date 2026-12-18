@@ -10,7 +10,6 @@
 
 package canopy.ai
 
-import canopy.agent.ACP_AGENT_SPECS
 import canopy.agent.AcpAgentInfo
 import canopy.agent.AcpAgentSpec
 import canopy.agent.AcpInitializeInfo
@@ -65,7 +64,9 @@ class AcpAgentBackend(
             val exe = info.executablePath
             val argv = listOf(exe) + spec.args
             val p = try {
-                ProcessBuilder(argv).directory(cwd).start()
+                val pb = ProcessBuilder(argv).directory(cwd)
+                if (spec.extraEnv.isNotEmpty()) pb.environment().putAll(spec.extraEnv)
+                pb.start()
             } catch (e: Exception) {
                 return@withContext AgentResult(error = "无法启动 ${spec.displayName}：${e.message ?: e.javaClass.simpleName}")
             }

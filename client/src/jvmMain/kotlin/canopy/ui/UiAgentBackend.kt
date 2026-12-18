@@ -5,14 +5,15 @@
 // 选了 ACP 但运行时找不到可执行文件：不静默回退——NoteFallbackBackend 会把原因写进 AI 日志再委托内置默认。
 package canopy.ui
 
-import canopy.agent.ACP_AGENT_SPECS
 import canopy.agent.AcpAgentInfo
 import canopy.agent.AcpPermissionMode
+import canopy.agent.AcpRegistry
 import canopy.agent.AcpStatus
 import canopy.agent.BUILTIN_AGENT_ID
+import canopy.agent.LOCAL_ACP_SUPPLEMENTAL_SPECS
 import canopy.agent.SystemAgent
-import canopy.agent.findAcpExecutable
 import canopy.agent.permissionKey
+import canopy.agent.resolveAcpLaunch
 import canopy.ai.AcpAgentBackend
 import canopy.ai.AgentBackend
 import canopy.ai.AgentBackendMode
@@ -26,23 +27,31 @@ object UiAgentBackend {
         val selected = ConfStore.readKey("agent.default")
         if (selected != null) {
             if (selected.isBlank() || selected == BUILTIN_AGENT_ID) return KoogAgentBackend(engineBin, cfg)
-            val spec = ACP_AGENT_SPECS.firstOrNull { it.id == selected }
-            val exe = spec?.let { findAcpExecutable(it) }
-            if (spec != null && exe != null) {
+            // 注册表驱动解析：PATH / npm 全局 / npx 缓存 / 本地 CLI 别名，带注册表 args 与 env。
+            val resolved = resolveAcpLaunch(selected)
+            if (resolved != null) {
                 val info = AcpAgentInfo(
-                    id = spec.id,
-                    displayName = spec.displayName,
-                    description = spec.description,
-                    executablePath = exe.absolutePath,
-                    version = "",
+                    id = resolved.spec.id,
+                    displayName = resolved.spec.displayName,
+                    description = resolved.spec.description,
+                    executablePath = resolved.executable.absolutePath,
+                    version = resolved.installedVersion.orEmpty(),
                     status = AcpStatus.READY,
-                    detail = "ACP",
+                    detail = "ACP（${resolved.source}）",
+                    source = resolved.source,
+                    launchArgs = resolved.spec.args,
+                    launchEnv = resolved.spec.extraEnv,
+                    installHint = resolved.spec.installHint,
+                    registryVersion = resolved.registryVersion,
+                    registryId = resolved.registryId,
                 )
-                val mode = AcpPermissionMode.fromWire(ConfStore.readKey(permissionKey(spec.id)))
-                return AcpAgentBackend(engineBin, spec, info, mode)
+                val mode = AcpPermissionMode.fromWire(ConfStore.readKey(permissionKey(selected)))
+                return AcpAgentBackend(engineBin, resolved.spec, info, mode)
             }
-            val reason = if (spec == null) "未知的 ACP Agent「$selected」"
-            else "未找到可执行程序（${spec.commands.joinToString(" / ")}）"
+            val known = AcpRegistry.load().byId(selected) != null ||
+                LOCAL_ACP_SUPPLEMENTAL_SPECS.any { it.id == selected }
+            val reason = if (!known) "未知的 ACP Agent「$selected」"
+            else "本机找不到可启动入口（ACP 注册表已查 PATH / npm 全局 / npx 缓存）"
             return NoteFallbackBackend(
                 KoogAgentBackend(engineBin, cfg),
                 "$reason，已回退到内置 Canopy Agent",
