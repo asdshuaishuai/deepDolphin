@@ -98,6 +98,10 @@ private fun browseUrl(url: String) {
     runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
 }
 
+private fun copyText(text: String): Boolean = runCatching {
+    java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
+}.isSuccess
+
 @Composable
 fun DesktopPrefsOverlay(
     model: AppModel,
@@ -237,6 +241,7 @@ private fun AgentPrefsPane(model: AppModel) {
     var reloadTick by remember { mutableStateOf(0) }
     var showRegistry by remember { mutableStateOf(false) }
     var registryQuery by remember { mutableStateOf("") }
+    var copiedId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(reloadTick) {
         val loaded = withContext(Dispatchers.IO) {
@@ -374,7 +379,22 @@ private fun AgentPrefsPane(model: AppModel) {
                                     Text("${a.id} · ${a.description}", style = Type.micro, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     val hints = a.installHints()
                                     if (hints.isNotEmpty()) {
-                                        Text(hints.joinToString("   ·   "), style = Type.micro, color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                hints.joinToString("   ·   "),
+                                                style = Type.micro, color = Palette.TextTertiary,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(Modifier.width(Space.xs))
+                                            D4MiniButton(
+                                                if (copiedId == a.id) L10n.t("cmp.d4.agent.copied") else L10n.t("cmp.d4.agent.copyInstall"),
+                                                onClick = {
+                                                    if (copyText(hints.first())) copiedId = a.id
+                                                },
+                                                icon = FluentIcon.Copy,
+                                            )
+                                        }
                                     }
                                     if (info != null) {
                                         val own = listOfNotNull(

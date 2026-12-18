@@ -63,7 +63,6 @@ import canopy.ui.MilestoneFormContent
 import canopy.ui.Motion
 import canopy.ui.Palette
 import canopy.ui.Radius
-import canopy.ui.ScanSheet
 import canopy.ui.ShortcutMap
 import canopy.ui.SidebarSearchFocus
 import canopy.ui.SheetPresence
@@ -319,7 +318,7 @@ fun DesktopV4App(
 
     // ── 既有单证弹层（在这些弹层上，App 根的 SheetScrim / ConfirmHost 负责遮罩与确认）──
     val scanSingle = retainLast(scanSheet)
-    ScanSheet(model, initialSingle = scanSingle ?: false, present = scanSheet != null)
+    DesktopScanSheet(model, initialSingle = scanSingle ?: false, present = scanSheet != null)
     AgentSheet(model, present = agentOpen)
     AiActivitySheet(model, present = aiLogOpen)
     val commitProject = retainLast(commitSheet)

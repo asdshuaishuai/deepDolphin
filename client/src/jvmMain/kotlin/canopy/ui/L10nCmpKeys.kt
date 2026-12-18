@@ -578,6 +578,8 @@ internal val L10N_CMP_ZH_CN: Map<String, String> = mapOf(
     "cmp.d4.searchEmpty" to "没有匹配的仓库",
     "cmp.d4.agent.registrySearch" to "搜索注册表 Agent…",
     "cmp.d4.agent.notInstalled" to "未安装",
+    "cmp.d4.agent.copyInstall" to "复制安装命令",
+    "cmp.d4.agent.copied" to "已复制",
 )
 
 /** CMP 特有键 · English。 */
@@ -1125,6 +1127,8 @@ internal val L10N_CMP_EN: Map<String, String> = mapOf(
     "cmp.d4.searchEmpty" to "No matching repositories",
     "cmp.d4.agent.registrySearch" to "Search registry agents…",
     "cmp.d4.agent.notInstalled" to "Not installed",
+    "cmp.d4.agent.copyInstall" to "Copy install command",
+    "cmp.d4.agent.copied" to "Copied",
 )
 
 /** CMP 特有键 · 繁體中文。 */
@@ -1672,6 +1676,8 @@ internal val L10N_CMP_ZH_TW: Map<String, String> = mapOf(
     "cmp.d4.searchEmpty" to "沒有符合的倉庫",
     "cmp.d4.agent.registrySearch" to "搜尋註冊表 Agent…",
     "cmp.d4.agent.notInstalled" to "未安裝",
+    "cmp.d4.agent.copyInstall" to "複製安裝命令",
+    "cmp.d4.agent.copied" to "已複製",
 )
 
 /** CMP 特有键 · 日本語。 */
@@ -2219,4 +2225,6 @@ internal val L10N_CMP_JA: Map<String, String> = mapOf(
     "cmp.d4.searchEmpty" to "一致するリポジトリがありません",
     "cmp.d4.agent.registrySearch" to "レジストリのエージェントを検索…",
     "cmp.d4.agent.notInstalled" to "未インストール",
+    "cmp.d4.agent.copyInstall" to "インストールコマンドをコピー",
+    "cmp.d4.agent.copied" to "コピーしました",
 )

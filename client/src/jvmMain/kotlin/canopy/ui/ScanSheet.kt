@@ -264,7 +264,7 @@ fun ScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) {
 }
 
 /** 从聚合首行抠计数（「发现 3 · 新增 1 · 已在册 2 · 访问目录 5」→ 新增=1）；仅用于分叉兜底披露。 */
-private fun extractCount(aggregate: String, label: String): Long =
+internal fun extractCount(aggregate: String, label: String): Long =
     Regex("$label (\\d+)").find(aggregate)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
 
 /** 模式切换胶囊（mac segmented picker 的近似：选中 accent 底、未选中描边）。判据要量像素，放开到模块内。 */

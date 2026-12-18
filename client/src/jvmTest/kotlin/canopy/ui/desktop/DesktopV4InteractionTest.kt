@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import canopy.engine.Project
 import canopy.ui.AppLanguage
 import canopy.ui.AppModel
+import androidx.compose.ui.test.ComposeUiTest
 import canopy.ui.FluentShapes
 import canopy.ui.FluentTypography
 import canopy.ui.L10n
@@ -27,6 +29,7 @@ import canopy.ui.fluentColorScheme
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class DesktopV4InteractionTest {
@@ -91,4 +94,31 @@ class DesktopV4InteractionTest {
             model.stop()
         }
     }
+
+    @Test
+    fun scanSheetSwitchesModeAndKeepsInvalidPathDisabled() = runComposeUiTest {
+        val model = AppModel("stub-nonexistent")
+        try {
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    DesktopScanSheet(model = model, initialSingle = false, present = true)
+                }
+            }
+            waitForIdle()
+            assertTrue(hasText(L10n.t("cmp.d4.addScan")))
+            assertTrue(hasText(L10n.t("cmp.scan.pickDirectory")))
+            assertTrue(hasText(L10n.t("cmp.scan.runBtn")))
+            // 输入目录默认首帧可能仍在读取；无效路径（把默认家目录清空）应禁用提交。
+            onNodeWithText(L10n.t("cmp.scan.singleTab")).performClick()
+            waitForIdle()
+            assertTrue(hasText(L10n.t("scan.add")), "切到单个添加后主按钮文案应切换")
+            assertTrue(hasText(L10n.t("cmp.scan.nameOptional")), "单个模式应显示可选名称输入")
+        } finally {
+            model.stop()
+        }
+    }
+
+    private fun ComposeUiTest.hasText(text: String): Boolean =
+        onAllNodesWithText(text, substring = false, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
 }

@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **477 项，476 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **478 项，477 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
@@ -37,7 +37,11 @@
   滚轮平移 + Ctrl/⌘ 滚轮光标锚点缩放（纯函数几何 + 绘制期动画）；移除死代码与重复 ACP 探测函数；活点脉冲 /
   卡片悬停 / 彩纸都改为绘制期读动画值且减少动效完全静止。图谱 `GraphPages / GraphEmbed / HtmlWebView`
   相对基线零改动、沿用原整页 GraphPage 接线与 confidence/patchcheck 初始模式。禁用缓存全量
-  **477 项，476 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
+  **478 项，477 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
+- **v0.4 收尾（2026-12-18）**：综合预览的「添加 / 扫描仓库」改为 v0.4 定制 `DesktopScanSheet`
+  （复用既有路径三态/逐项推导/聚合披露纯函数与 CMP 自绘目录选择器，扫描进行时标题下绘制期扫描光束，
+  减少动效退化为静态条）；ACP 注册表目录每项新增「复制安装命令」按钮（只复制不自动安装包）。
+  禁用缓存全量 **478 项，477 passed / 1 skipped / 0 failed**。
 - 历史发行包（上一阶段）：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
   `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装与冒烟；
   本分支尚未重打安装包。

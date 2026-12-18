@@ -1753,7 +1753,7 @@ sidecar），不提供裸 deb 作为发行路径。
   平台映射 / npx 缓存与 PATH 别名解析 / 注入探测、真实 fake-ACP Python 子进程握手、只读拒绝与 ASK 权限桥接、
   authMethods 提示、stderr 原因保留，共 18 条）、`SystemMotionTest`（3 条）、`DesktopV4PrefsUiTest`（外观 14 卡 /
   通用 / 开源感谢语义与分类切换，共 2 条，可选用 `CANOPY_V4_CAPTURE` 离屏截图）、`DesktopV4InteractionTest`
-  （仓库行菜单删除不误开画布 / 行点击 / 偏好 Esc 关闭，共 3 条）。禁用缓存全量 **477 项，476 passed / 1 skipped / 0 failed**
+  （仓库行菜单删除不误开画布 / 行点击 / 偏好 Esc 关闭 / 扫描单模式切换，共 4 条）。禁用缓存全量 **478 项，477 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的 SkinContrastAudit）。负控真红后还原：①待处理排除读不出来项目
   （expected [dirty, broken] vs [dirty]）；②Agent 列表去掉内置首项（expected builtin vs claude-code）；
   ③ACP 只读权限改成自动 allow（expected reject-once vs allow-once）；④禁用注册表解析入口后
@@ -1777,7 +1777,7 @@ sidecar），不提供裸 deb 作为发行路径。
   （npx 缓存、npm 全局、PATH 别名），不联网自动下载包，未安装的注册表条目只在目录里展示安装方式；本机
   4 个 READY 适配器的 initialize/session/new 已真机验证，但未调用真实模型 API 做端到端回答（记录在案的
   fake-ACP 子进程覆盖 session/prompt 流式与权限路径）；注册表安装未做应用内安装器；
-  扫描仓库沿用旧 `ScanSheet`（功能/主题一致，未重做 v0.4 光束定制）；旧平台目录移除后 `scripts/gen_l10n.py`
+  扫描仓库已改为 `DesktopV4ScanSheet`（v0.4 视觉 + 扫描光束；纯逻辑/目录选择复用旧实现）；旧平台目录移除后 `scripts/gen_l10n.py`
   的 mac 源不存在，脚本仅历史参考，CMP 新文案维护在 `L10nCmpKeys.kt`；旧发行包未在本分支重打。
 
 ## v0.4 完成度审计与补缺（2026-12-18）
@@ -1823,11 +1823,27 @@ sidecar），不提供裸 deb 作为发行路径。
   「返回仓库」仍走 `model.goRoute(PROJECT)` 并回到任务画布，WebView 仍只在 GraphPages 内调用。
   真窗口对照：同环境下旧 `SidebarShell` 与新 `DesktopV4App` 打开 vtest 图谱页均为页头正常、WebView 正文
   未可见（vtest 当前产物为 0 files；桌面存在锁屏窗口，无法交互定位），两边行为一致，未改图谱实现。
-- 判据：新增画布几何/锚点缩放/快捷键桥判据（DesktopV4Test 15 条）、`DesktopV4InteractionTest` 3 条
-  （仓库行菜单删除不触发打开、行点击打开、偏好 Esc 关闭）。禁用缓存全量 **477 项，476 passed / 1 skipped /
+- 判据：新增画布几何/锚点缩放/快捷键桥判据（DesktopV4Test 15 条）、`DesktopV4InteractionTest` 4 条
+  （仓库行菜单删除不触发打开、行点击打开、偏好 Esc 关闭、扫描单模式切换与文案）。禁用缓存全量 **477 项，476 passed / 1 skipped /
   0 failed**。负控：`zoomAtPoint` 去掉锚点补偿 →「光标下的画布点缩放后应保持不动」真红；禁用注册表解析 →
   `resolvesCachedNpxPackageAndPathAliasesWithRegistryArgs` 真红；前轮三项负控仍有效。
-- 仍属已知边界：真窗口动画流畅度只做了结构优化与语义/交互测试，未在解锁桌面上做逐帧 FPS 采样；扫描仓库
-  沿用既有 ScanSheet 视觉（功能/主题一致）；偏好是窗口内模态而非独立原生 Settings 窗口；Board 视图合并进
+- 仍属已知边界：真窗口动画流畅度只做了结构优化与语义/交互测试，未在解锁桌面上做逐帧 FPS 采样；偏好是
+  窗口内模态而非独立原生 Settings 窗口；Board 视图合并进
   综合预览的活跃/待处理面板，不设独立页（Ctrl+2 回落到综合预览）；WebView 本体未改，锁屏环境下未做图谱
   内交互复验；安装包未重打。
+
+## v0.4 收尾：扫描对话框与注册表安装提示（2026-12-18）
+
+- 综合预览「添加 / 扫描仓库」切换为 `DesktopV4ScanSheet`：保留单项目/批量两种模式、路径三态校验、
+  目录选择（CMP 自绘 `DirectoryPickerDialog`，不回归 OS 原生）、逐项目「新增 / 已在册」推导、覆盖度披露、
+  推导与引擎聚合不一致兜底；这些判定仍复用既有纯函数 `prepareScanRoot` / `scanRootProblem` / `scanRows` /
+  `scanCoverageNote` / `extractCount`（后者改为 internal 供新视图复用，不存在第二套口径）。
+- v0.4 外观与动效：D4 对话框头部/页签/输入/结果行/按钮令牌化；扫描忙碌时标题下 `ScanBeam` 循环光束
+  （无限动画只在 Canvas 绘制期读值，减少动效时退化为静态强调条）；扫描结果失败、空、已在册、计数分叉分别呈现。
+- ACP 注册表目录：每个条目显示 `installHints` 并新增「复制安装命令」（AWT 剪贴板，带「已复制」反馈）；
+  **仍不自动运行 npx/uvx/binary 下载**，遵守「缺系统依赖告诉用户来装」；新增四语言键 `copyInstall` / `copied`。
+- 判据：`DesktopV4InteractionTest` 新增扫描单 UI 判据（Dialog 标题/按钮/模式切换后主按钮文案与名称输入变化），
+  共 4 条；`ScanSheetLogicTest` 原 10 条继续覆盖共用的纯函数。禁用缓存全量 **478 项，477 passed / 1 skipped /
+  0 failed**。
+- 仍待后续（非本轮代码可解）：解锁桌面环境下的真窗口逐帧性能/图谱 WebView 交互复验；独立原生 Settings
+  窗口形态（当前窗口内模态）；应用内真正执行 ACP Agent 安装（当前只提供复制安装命令）；发行包重打。
