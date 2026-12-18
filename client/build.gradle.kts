@@ -31,7 +31,9 @@ kotlin {
                 // 内置 agent 执行框架：工具循环、事件、取消与 MCP 接入由 Koog 承担。
                 implementation("ai.koog:koog-agents-jvm:1.4.0")
                 // WebView（JCEF/CEF）：只用于代码图谱 / 架构图两页的引擎 HTML 产物。
-                implementation("io.github.kevinnzou:compose-webview-multiplatform:2.0.3")
+                // 版本钉在 1.9.40：2.0.3 与当前 Compose 1.13 / SwingPanel 组合后 onSizeChanged 不触发，
+                // 图谱页整页空白（2026-12-18 真窗口复现）；1.9.40 在同环境完成 webview-laid-out → loaded。
+                implementation("io.github.kevinnzou:compose-webview-multiplatform:1.9.40")
                 // WebView 的离屏渲染靠 JOGL；KCEF 只带主 jar，**各平台本地库必须显式声明**。
                 // 二次验证抓到：缺本地库时 WebView 一组合就抛 UnsatisfiedLinkError(gluegen_rt)——
                 // 此前被 WebRuntime 状态永不就绪的 bug 挡着，页面只显示空白，错误从未露出。

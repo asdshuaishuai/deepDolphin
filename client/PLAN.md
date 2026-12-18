@@ -1847,3 +1847,19 @@ sidecar），不提供裸 deb 作为发行路径。
   0 failed**。
 - 仍待后续（非本轮代码可解）：解锁桌面环境下的真窗口逐帧性能/图谱 WebView 交互复验；独立原生 Settings
   窗口形态（当前窗口内模态）；应用内真正执行 ACP Agent 安装（当前只提供复制安装命令）；发行包重打。
+
+## 图谱 WebView 依赖回归修复（2026-12-18）
+
+- 审计「图谱渲染嵌入是否保持旧 CMP 逻辑」时发现当前环境 vtest 图谱页正文空白；对照旧 `SidebarShell`
+  复现同样空白，排除新外壳布局问题后继续定位：`GraphPages / GraphEmbed / HtmlWebView` 相对 `49481e3`
+  零改动，但工具链升级提交 `4fc4f51` 把 `compose-webview-multiplatform` 从 1.9.40 升到 2.0.3。
+- 真窗口插桩（临时打印 `GraphContentArea path` / `HtmlWebView state` / `WebView onSizeChanged`）证明：
+  2.0.3 下 WebViewBody 被组合但 `onSizeChanged` 从未触发，`webview-laid-out` / `graph-webview-loaded`
+  日志缺失，页面只剩空白背景；`cambium render` 与 `GraphPageModel.probeExisting` 正常（产物路径已拿到）。
+- 临时将依赖固定回 1.9.40（Kotlin 2.5 / Compose 1.13 编译通过），同一锁屏环境真窗口立即输出
+  `webview-laid-out`（+1.5s）→ `graph-webview-loaded`（+2.1s）→ `WEBVIEW_SCALE density=1.0 pageDpr=1`，
+  vtest（当前 0 files 产物）显示深色画布底；图谱代码路径与旧 CMP 一致（WebView 只在 GraphPages 调用）。
+  `build.gradle.kts` 已钉 1.9.40 并写清原因，避免后续再次静默升级到 2.0.3。
+- 门禁：禁用缓存全量 **478 项，477 passed / 1 skipped / 0 failed**（依赖变更后复跑）。仍因桌面存在可视图层
+  `dde-lock` 未发键鼠，未做图谱内点击/缩放交互与真窗口 FPS 采样；图谱页头/回执/返回仓库与 confidence
+  /patchcheck 初始模式接线已由深链与判据覆盖。

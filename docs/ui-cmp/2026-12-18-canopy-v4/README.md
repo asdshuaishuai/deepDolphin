@@ -17,5 +17,9 @@
 - `prefs-registry.png` — 展开「ACP 注册表（46）」目录后的偏好页：搜索框、逐项版本 / 分发方式 / 检测状态
   （就绪 / 需要登录 / 不可用 / 未安装）与安装命令提示；该图由离屏测试展开后归档。
 
+图谱页真窗口验证：`--section graph --project vtest` 在固定 `compose-webview-multiplatform 1.9.40` 后
+输出 `webview-laid-out` → `graph-webview-loaded` → `WEBVIEW_SCALE`；当前 vtest 引擎产物为 0 files，画布
+只显示深色底，属产物内容而非空白回归。锁屏窗口存在，未在图谱内发送键鼠。
+
 其他偏好分类（外观 14 主题材质卡 / 通用 / 开源感谢）由 `DesktopV4PrefsUiTest` 离屏截图验证
 （`CANOPY_V4_CAPTURE=<目录>`，默认不落盘）；14 套主题的离屏对比度体检见 `client/PLAN.md` 本批一节。
