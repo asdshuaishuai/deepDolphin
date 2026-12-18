@@ -580,6 +580,17 @@ internal val L10N_CMP_ZH_CN: Map<String, String> = mapOf(
     "cmp.d4.agent.notInstalled" to "未安装",
     "cmp.d4.agent.copyInstall" to "复制安装命令",
     "cmp.d4.agent.copied" to "已复制",
+    "cmp.d4.sidebar.subtitle" to "项目群 · 任务画布",
+    "cmp.d4.repos.count" to "仓库（%d / %d 可读）",
+    "cmp.d4.status.idle" to "空闲",
+    "cmp.d4.status.working" to "动作中",
+    "cmp.d4.status.waitingPermission" to "等待权限 %d",
+    "cmp.d4.reindex" to "重新索引",
+    "cmp.d4.palette.open" to "跳转 / 操作",
+    "cmp.d4.palette.search" to "输入命令或搜索仓库…",
+    "cmp.d4.palette.empty" to "没有匹配的命令或仓库",
+    "cmp.d4.palette.actions" to "操作",
+    "cmp.d4.palette.repos" to "仓库",
 )
 
 /** CMP 特有键 · English。 */
@@ -1129,6 +1140,17 @@ internal val L10N_CMP_EN: Map<String, String> = mapOf(
     "cmp.d4.agent.notInstalled" to "Not installed",
     "cmp.d4.agent.copyInstall" to "Copy install command",
     "cmp.d4.agent.copied" to "Copied",
+    "cmp.d4.sidebar.subtitle" to "Projects · Task canvas",
+    "cmp.d4.repos.count" to "Repositories (%d / %d readable)",
+    "cmp.d4.status.idle" to "Idle",
+    "cmp.d4.status.working" to "Working",
+    "cmp.d4.status.waitingPermission" to "Waiting for permission %d",
+    "cmp.d4.reindex" to "Re-index",
+    "cmp.d4.palette.open" to "Go / Actions",
+    "cmp.d4.palette.search" to "Type a command or search repositories…",
+    "cmp.d4.palette.empty" to "No matching commands or repositories",
+    "cmp.d4.palette.actions" to "Actions",
+    "cmp.d4.palette.repos" to "Repositories",
 )
 
 /** CMP 特有键 · 繁體中文。 */
@@ -1678,6 +1700,17 @@ internal val L10N_CMP_ZH_TW: Map<String, String> = mapOf(
     "cmp.d4.agent.notInstalled" to "未安裝",
     "cmp.d4.agent.copyInstall" to "複製安裝命令",
     "cmp.d4.agent.copied" to "已複製",
+    "cmp.d4.sidebar.subtitle" to "專案群 · 任務畫布",
+    "cmp.d4.repos.count" to "倉庫（%d / %d 可讀）",
+    "cmp.d4.status.idle" to "閒置",
+    "cmp.d4.status.working" to "動作中",
+    "cmp.d4.status.waitingPermission" to "等待權限 %d",
+    "cmp.d4.reindex" to "重新索引",
+    "cmp.d4.palette.open" to "跳轉 / 操作",
+    "cmp.d4.palette.search" to "輸入命令或搜尋倉庫…",
+    "cmp.d4.palette.empty" to "沒有符合的命令或倉庫",
+    "cmp.d4.palette.actions" to "操作",
+    "cmp.d4.palette.repos" to "倉庫",
 )
 
 /** CMP 特有键 · 日本語。 */
@@ -2227,4 +2260,15 @@ internal val L10N_CMP_JA: Map<String, String> = mapOf(
     "cmp.d4.agent.notInstalled" to "未インストール",
     "cmp.d4.agent.copyInstall" to "インストールコマンドをコピー",
     "cmp.d4.agent.copied" to "コピーしました",
+    "cmp.d4.sidebar.subtitle" to "プロジェクト群 · タスクキャンバス",
+    "cmp.d4.repos.count" to "リポジトリ（%d / %d 読み取り可）",
+    "cmp.d4.status.idle" to "アイドル",
+    "cmp.d4.status.working" to "処理中",
+    "cmp.d4.status.waitingPermission" to "権限待ち %d",
+    "cmp.d4.reindex" to "再インデックス",
+    "cmp.d4.palette.open" to "移動 / 操作",
+    "cmp.d4.palette.search" to "コマンドを入力するかリポジトリを検索…",
+    "cmp.d4.palette.empty" to "一致するコマンドやリポジトリがありません",
+    "cmp.d4.palette.actions" to "操作",
+    "cmp.d4.palette.repos" to "リポジトリ",
 )

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,7 +88,7 @@ import kotlin.math.roundToLong
 /** 皮肤签名：仅用于形态 / 装饰的轻量分支，不复制色板。 */
 enum class D4SkinFlavor { FLUENT, GLASS, LIQUID, NEUMORPH, CLAY, BRUTAL, Y2K, AERO, AQUA, SKEUO, VERNACULAR, MINIMAL, OTHER }
 
-fun d4SkinFlavor(): D4SkinFlavor = when (Skins.current.id) {
+fun d4SkinFlavor(id: String = Skins.current.id): D4SkinFlavor = when (id) {
     "fluent" -> D4SkinFlavor.FLUENT
     "glass" -> D4SkinFlavor.GLASS
     "liquid" -> D4SkinFlavor.LIQUID
@@ -624,7 +625,10 @@ fun D4TextField(
         cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Accent),
         visualTransformation = visualTransformation,
         decorationBox = { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
+            Box(
+                Modifier.then(if (singleLine) Modifier else Modifier.fillMaxWidth().heightIn(min = 64.dp)),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) {
                 if (value.isEmpty()) Text(placeholder, style = Type.body, color = Palette.TextTertiary)
                 inner()
             }

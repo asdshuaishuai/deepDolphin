@@ -18,6 +18,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -31,10 +32,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import canopy.agent.AcpPermissionCenter
+import canopy.agent.AcpRegistry
+import canopy.agent.BUILTIN_AGENT_ID
 import canopy.engine.Milestone
 import canopy.engine.Project
 import canopy.engine.StatusEnvelope
@@ -44,6 +50,7 @@ import canopy.ui.AiActivitySheet
 import canopy.ui.AppModel
 import canopy.ui.BulkUpdateConfirmDialog
 import canopy.ui.CommitSheet
+import canopy.ui.ConfStore
 import canopy.ui.Composition12
 import canopy.ui.DashKpi
 import canopy.ui.DashKpiKind
@@ -59,7 +66,6 @@ import canopy.ui.IconBox
 import canopy.ui.L10n
 import canopy.ui.LoadState
 import canopy.ui.Material
-import canopy.ui.MilestoneFormContent
 import canopy.ui.Motion
 import canopy.ui.Palette
 import canopy.ui.Radius
@@ -73,6 +79,7 @@ import canopy.ui.askMilestoneConfirm
 import canopy.ui.askRemoveProjectConfirm
 import canopy.ui.briefTask
 import canopy.ui.dashKpis
+import canopy.ui.dashSummaryLine
 import canopy.ui.retainLast
 import kotlinx.coroutines.flow.collect
 import java.awt.Desktop
@@ -101,6 +108,7 @@ fun DesktopV4App(
     val pendingPermission by AcpPermissionCenter.pending.collectAsState()
     val lastResult by model.lastResult.collectAsState()
     val lastError by model.lastError.collectAsState()
+    val refreshing by model.refreshing.collectAsState()
 
     val initialKind = remember(initialSection) { graphKindOf(initialSection) }
     var section by remember { mutableStateOf(if (initialKind != null) DeskSection.CANVAS else deskSectionFor(initialSection, initialProject)) }
@@ -111,6 +119,7 @@ fun DesktopV4App(
     }
     var prefsOpen by remember { mutableStateOf(initialSection?.trim()?.lowercase() == "settings") }
     var prefsTab by remember { mutableStateOf(PrefsTab.AGENT) }
+    var paletteOpen by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
 
     // 深链 / 旧路由 → 新外壳的一次性对齐（model 在 App 根里已经走过 goRoute）。
@@ -224,6 +233,14 @@ fun DesktopV4App(
             }
         }
     }
+    LaunchedEffect(Unit) {
+        DesktopBridge.paletteRequests.collect { wanted ->
+            if (wanted) {
+                paletteOpen = true
+                DesktopBridge.consumePalette()
+            }
+        }
+    }
 
     val currentTitle = when {
         graphKind != null && selectedRepo != null -> graphKind!!.titleWord()
@@ -231,6 +248,22 @@ fun DesktopV4App(
         section == DeskSection.MILESTONES -> L10n.t("ms.page.title")
         selectedRepo != null -> selectedRepo!!
         else -> L10n.t("cmp.d4.canvas.title")
+    }
+    val needsCount = remember(projects) { needsAttentionProjects(projects).size }
+    val currentSubtitle = when {
+        graphKind != null -> selectedRepo.orEmpty()
+        section == DeskSection.OVERVIEW -> if (needsCount > 0) {
+            L10n.t("cmp.kpi.summaryAttention", projects.size, needsCount)
+        } else {
+            L10n.t("cmp.kpi.summary", projects.size)
+        }
+        section == DeskSection.MILESTONES -> L10n.t("cmp.d4.overview.sub")
+        selectedRepo != null -> liveRepoSubtitle(projects, selectedRepo!!)
+        else -> ""
+    }
+    val agentLabel = remember(prefsOpen, L10n.language) {
+        val id = ConfStore.readKey("agent.default") ?: BUILTIN_AGENT_ID
+        if (id == BUILTIN_AGENT_ID) "Canopy Agent" else AcpRegistry.load().byId(id)?.name ?: id
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -249,50 +282,64 @@ fun DesktopV4App(
                 onOpenPrefs = ::openPrefs,
                 onQuit = onQuit,
             )
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                DesktopSidebar(
-                    model = model,
-                    projects = projects,
-                    section = section,
-                    selectedRepo = selectedRepo,
-                    graphOpen = graphKind != null,
-                    search = search,
-                    onSearch = { search = it },
-                    onOverview = ::openOverview,
-                    onMilestones = ::openMilestones,
-                    onRepo = ::openRepo,
-                )
-                Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Stroke))
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    // 页面级反馈条（综合预览 / 里程碑）：画布与详情自带走参与错误呈现，不在顶部重复。
-                    Column(Modifier.fillMaxSize()) {
-                        if (section != DeskSection.CANVAS && graphKind == null) {
-                            DesktopFeedbackStrip(model, lastResult, lastError)
-                        }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when {
-                                graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!, initialConfidenceEvaluation = graphConfidence)
-                                section == DeskSection.OVERVIEW -> OverviewPage(
-                                    model = model,
-                                    status = status,
-                                    statusState = statusState,
-                                    projects = projects,
-                                    onOpenRepo = ::openRepo,
-                                    onOpenMilestones = ::openMilestones,
-                                    onOpenPrefs = { openPrefs(PrefsTab.APPEARANCE) },
-                                )
-                                section == DeskSection.MILESTONES -> DesktopMilestonesPage(
-                                    model = model,
-                                    projects = projects,
-                                    onOpenRepo = ::openRepo,
-                                )
-                                else -> DesktopCanvasPage(
-                                    model = model,
-                                    repoName = selectedRepo,
-                                    projects = projects,
-                                    onBack = ::openOverview,
-                                    onOpenGraph = { openGraph(it, confidence = false) },
-                                )
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val compact = maxWidth < DesktopDims.RootCompactBelow.dp
+                Row(Modifier.fillMaxSize()) {
+                    DesktopSidebar(
+                        model = model,
+                        projects = projects,
+                        section = section,
+                        selectedRepo = selectedRepo,
+                        graphOpen = graphKind != null,
+                        search = search,
+                        onSearch = { search = it },
+                        onOverview = ::openOverview,
+                        onMilestones = ::openMilestones,
+                        onRepo = ::openRepo,
+                        width = if (compact) DesktopDims.SidebarCompact.dp else DesktopDims.SidebarWide.dp,
+                        compact = compact,
+                    )
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Stroke))
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        // 内容条（设计稿 46px 面包屑 + 默认执行者 + 命令胶囊 + 刷新）：
+                        // 页面级反馈条只在综合预览 / 里程碑显示；画布与详情自带走参与错误呈现。
+                        Column(Modifier.fillMaxSize()) {
+                            DesktopContentBar(
+                                title = currentTitle,
+                                subtitle = currentSubtitle,
+                                agentLabel = agentLabel,
+                                refreshing = refreshing,
+                                onPalette = { paletteOpen = true },
+                                onPrefs = { openPrefs(PrefsTab.AGENT) },
+                                onRefresh = { model.refreshAll() },
+                            )
+                            if (section != DeskSection.CANVAS && graphKind == null) {
+                                DesktopFeedbackStrip(model, lastResult, lastError)
+                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when {
+                                    graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!, initialConfidenceEvaluation = graphConfidence)
+                                    section == DeskSection.OVERVIEW -> OverviewPage(
+                                        model = model,
+                                        status = status,
+                                        statusState = statusState,
+                                        projects = projects,
+                                        onOpenRepo = ::openRepo,
+                                        onOpenMilestones = ::openMilestones,
+                                    )
+                                    section == DeskSection.MILESTONES -> DesktopMilestonesPage(
+                                        model = model,
+                                        projects = projects,
+                                        onOpenRepo = ::openRepo,
+                                    )
+                                    else -> DesktopCanvasPage(
+                                        model = model,
+                                        repoName = selectedRepo,
+                                        projects = projects,
+                                        onBack = ::openOverview,
+                                        onOpenGraph = { openGraph(it, confidence = false) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -306,6 +353,17 @@ fun DesktopV4App(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(Space.lg),
             )
         }
+        // 命令胶囊 / Ctrl+K 面板。
+        DesktopCommandPalette(
+            open = paletteOpen,
+            model = model,
+            projects = projects,
+            onDismiss = { paletteOpen = false },
+            onOverview = ::openOverview,
+            onMilestones = ::openMilestones,
+            onRepo = ::openRepo,
+            onPrefs = ::openPrefs,
+        )
         // 偏好设置（窗口内模态）。
         if (prefsOpen) {
             DesktopPrefsOverlay(
@@ -325,6 +383,60 @@ fun DesktopV4App(
     CommitSheet(model, project = commitProject ?: "", present = commitSheet != null)
     BulkUpdateConfirmDialog(model)
     AgentBulkResultSheet(model)
+}
+
+private fun liveRepoSubtitle(projects: List<Project>, repo: String): String {
+    val p = projects.firstOrNull { it.name == repo } ?: return repo
+    return listOfNotNull(
+        p.currentBranch?.takeIf { it.isNotBlank() }?.let { "分支 $it" },
+        if (p.isReadable) null else "读不出来",
+    ).joinToString(" · ").ifBlank { p.path }
+}
+
+@Composable
+private fun DesktopContentBar(
+    title: String,
+    subtitle: String,
+    agentLabel: String,
+    refreshing: Boolean,
+    onPalette: () -> Unit,
+    onPrefs: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(DesktopDims.ContentBar.dp).background(Palette.BgBase).padding(horizontal = Space.xl),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Canopy", style = Type.micro, color = Palette.TextSecondary)
+            Text(" / ", style = Type.micro, color = Palette.TextSecondary)
+            Text(title, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.width(Space.sm))
+                Text(
+                    subtitle, style = Type.micro, color = Palette.TextSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            D4MiniButton(
+                "${L10n.t("cmp.d4.palette.open")}  Ctrl+K",
+                onPalette,
+                icon = FluentIcon.Search,
+            )
+            Spacer(Modifier.width(Space.sm))
+            D4MiniButton(agentLabel, onPrefs, icon = FluentIcon.Bot)
+            Spacer(Modifier.width(Space.xs))
+            D4ToolButton(
+                FluentIcon.ArrowSync,
+                onClick = onRefresh,
+                enabled = !refreshing,
+                description = L10n.t("toolbar.refresh"),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
+    }
 }
 
 private fun graphKindOf(section: String?): GraphKind? = when (section?.trim()?.lowercase()) {
@@ -397,13 +509,13 @@ private fun DesktopTopBar(
     val refreshing by model.refreshing.collectAsState()
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(44.dp).background(Palette.Sidebar).padding(horizontal = Space.md),
+            Modifier.fillMaxWidth().height(DesktopDims.TopBar.dp).background(Palette.Sidebar).padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(26.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Accent.copy(alpha = 0.20f)),
+                Modifier.size(22.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Accent.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center,
-            ) { IconBox(FluentIcon.Sparkle, size = 16.dp, tint = Palette.AccentText) }
+            ) { IconBox(FluentIcon.Sparkle, size = 14.dp, tint = Palette.AccentText) }
             Spacer(Modifier.width(Space.sm))
             Text("Canopy", style = Type.card.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary)
             Spacer(Modifier.width(Space.md))
@@ -472,7 +584,7 @@ private fun DesktopTopBar(
             Spacer(Modifier.width(Space.xs))
             Text(L10n.t("cmp.d4.status.connected"), style = Type.micro, color = Palette.TextSecondary)
             Spacer(Modifier.width(Space.md))
-            D4ToolButton(FluentIcon.Settings, onClick = { onOpenPrefs(PrefsTab.AGENT) }, label = L10n.t("cmp.d4.prefs.title"))
+            D4ToolButton(FluentIcon.Settings, onClick = { onOpenPrefs(PrefsTab.AGENT) }, description = L10n.t("cmp.d4.prefs.title"))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
     }
@@ -514,14 +626,20 @@ private fun DesktopSidebar(
     onOverview: () -> Unit,
     onMilestones: () -> Unit,
     onRepo: (String) -> Unit,
+    width: Dp = DesktopDims.SidebarWide.dp,
+    compact: Boolean = false,
 ) {
     val refreshing by model.refreshing.collectAsState()
+    val busy by model.busyAction.collectAsState()
+    val pendingPermission by AcpPermissionCenter.pending.collectAsState()
     val lastRefreshed by model.lastRefreshed.collectAsState()
     val milestones by model.milestones.collectAsState()
     val shown = remember(projects, search) { filterRepos(projects, search) }
+    val needsCount = remember(projects) { needsAttentionProjects(projects).size }
     val openMs = milestones?.milestones.orEmpty().count { milestoneOpen(it) }
     Column(
-        Modifier.width(236.dp).fillMaxHeight().background(Palette.Sidebar).padding(horizontal = Space.md, vertical = Space.lg),
+        Modifier.width(width).fillMaxHeight().background(Palette.Sidebar)
+            .padding(horizontal = if (compact) Space.sm else Space.md, vertical = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         // 品牌
@@ -533,7 +651,7 @@ private fun DesktopSidebar(
             Spacer(Modifier.width(Space.sm))
             Column(Modifier.weight(1f)) {
                 Text("Canopy", style = Type.title)
-                Text(L10n.t("cmp.sidebar.subtitle"), style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(L10n.t("cmp.d4.sidebar.subtitle"), style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         ThemeAccentBar()
@@ -548,14 +666,18 @@ private fun DesktopSidebar(
                 modifier = Modifier.weight(1f).focusRequester(SidebarSearchFocus.requester),
                 placeholder = L10n.t("cmp.d4.search"),
             )
+            if (!compact && search.isBlank()) {
+                Spacer(Modifier.width(Space.xs))
+                Text("Ctrl+F", style = Type.micro, color = Palette.TextTertiary)
+            }
         }
         Spacer(Modifier.height(Space.xs))
         // 工作台导航
-        SideNavItem(L10n.t("cmp.d4.nav.overview"), FluentIcon.Home, selected = section == DeskSection.OVERVIEW && !graphOpen, badge = null, onClick = onOverview)
+        SideNavItem(L10n.t("cmp.d4.nav.overview"), FluentIcon.Home, selected = section == DeskSection.OVERVIEW && !graphOpen, badge = needsCount.takeIf { it > 0 }?.toString(), onClick = onOverview)
         SideNavItem(L10n.t("nav.milestones"), FluentIcon.Target, selected = section == DeskSection.MILESTONES && !graphOpen, badge = openMs.takeIf { it > 0 }?.toString(), onClick = onMilestones)
         Spacer(Modifier.height(Space.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(L10n.t("nav.repos.count", shown.size, projects.size), style = Type.label, color = Palette.TextTertiary, modifier = Modifier.weight(1f))
+            Text(L10n.t("cmp.d4.repos.count", shown.count { it.isReadable }, shown.size), style = Type.label, color = Palette.TextTertiary, modifier = Modifier.weight(1f))
             if (search.isNotBlank()) {
                 Text("${shown.size}/${projects.size}", style = Type.micro, color = Palette.TextTertiary)
             }
@@ -582,16 +704,21 @@ private fun DesktopSidebar(
                 }
             }
         }
-        // 底部状态条
+        // 底部状态条（设计稿：空闲/动作中 + 等待权限数 + 时钟）：不是静态「引擎在线」常量。
         Spacer(Modifier.height(Space.xs))
         Row(
             Modifier.fillMaxWidth().background(Palette.Inlay, RoundedCornerShape(Radius.control)).padding(horizontal = Space.sm, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            D4LiveDot(if (refreshing) Palette.Accent else Palette.Green, size = 7.dp)
+            val working = refreshing || busy
+            D4LiveDot(if (working) Palette.Accent else Palette.Green, size = 7.dp, active = working)
             Spacer(Modifier.width(Space.xs))
             Column(Modifier.weight(1f)) {
-                Text(if (refreshing) "刷新中…" else L10n.t("cmp.d4.status.connected"), style = Type.micro, color = Palette.TextSecondary, maxLines = 1)
+                val waiting = pendingPermission?.let { " · " + L10n.t("cmp.d4.status.waitingPermission", 1) } ?: ""
+                Text(
+                    (if (working) L10n.t("cmp.d4.status.working") else L10n.t("cmp.d4.status.idle")) + waiting,
+                    style = Type.micro, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 Text(lastRefreshed?.let { "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}" } ?: "—", style = Type.micro, color = Palette.TextTertiary)
             }
             D4ToolButton(FluentIcon.ArrowSync, onClick = { model.refreshAll() }, enabled = !refreshing, description = L10n.t("toolbar.refresh"))
@@ -644,6 +771,25 @@ private fun SideNavItem(
         )
         if (badge != null) {
             D4Tag(badge, Palette.Accent)
+        }
+    }
+}
+
+@Composable
+private fun RepoMoreButton(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier.size(32.dp)
+            .clip(RoundedCornerShape(Radius.control))
+            .background(if (hovered) Palette.CardHover else Color.Transparent)
+            .semantics { contentDescription = L10n.t("cmp.repo.actions") }
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(3) { Box(Modifier.size(3.dp).clip(RoundedCornerShape(999.dp)).background(Palette.TextSecondary)) }
         }
     }
 }
@@ -710,12 +856,7 @@ internal fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, o
                 }
                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(999.dp)).background(dot))
                 Spacer(Modifier.width(Space.xs))
-                D4ToolButton(
-                    FluentIcon.MoreVertical,
-                    onClick = { menuOpen = true },
-                    tint = Palette.TextSecondary,
-                    description = L10n.t("cmp.repo.actions"),
-                )
+                RepoMoreButton(onClick = { menuOpen = true })
             }
             DropdownMenu(
                 expanded = menuOpen,
@@ -744,11 +885,11 @@ private fun OverviewPage(
     projects: List<Project>,
     onOpenRepo: (String) -> Unit,
     onOpenMilestones: () -> Unit,
-    onOpenPrefs: () -> Unit,
 ) {
     val dash by model.dashboard.collectAsState()
     val milestones by model.milestones.collectAsState()
     val aiEntries by model.aiOperations.entries.collectAsState()
+    val refreshing by model.refreshing.collectAsState()
     var span by remember { mutableStateOf(DashSpan.ALL) }
     val kpis = remember(dash, projects, L10n.language) { dash?.let { dashKpis(it, projects) }.orEmpty() }
     val visible = remember(projects, span) { activeWithin(projects, span) }
@@ -758,233 +899,282 @@ private fun OverviewPage(
     val languages = remember(dash) { sortedLanguages(dash?.languages.orEmpty()).take(5) }
     val mix = remember(projects, span) { commitMixWithin(projects, span, 5) }
     val shown = projects // 预览卡展示全部在册仓库（虚拟化行，不截断；失败项目保留）
-    val repoRows = remember(shown) { shown.chunked(2) }
+    val summary = kpis.takeIf { it.isNotEmpty() }?.let { dashSummaryLine(it) } ?: L10n.t("cmp.d4.overview.sub")
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Space.xl),
-        verticalArrangement = Arrangement.spacedBy(Space.lg),
-    ) {
-        item(key = "header") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(L10n.t("cmp.d4.nav.overview"), style = Type.title)
-                    Spacer(Modifier.height(Space.xs))
-                    Text(L10n.t("cmp.d4.overview.sub"), style = Type.label, color = Palette.TextSecondary)
-                }
-                D4MiniButton(
-                    L10n.t("brief.button"),
-                    { model.openAgent(briefTask(null), L10n.t("brief.button")) },
-                    icon = FluentIcon.Sparkle,
-                )
-                Spacer(Modifier.width(Space.sm))
-                D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
-            }
-        }
-        item(key = "kpis") {
-            when {
-                statusState is LoadState.Failed -> D4EmptyNote("综合预览读不出来：${statusState.reason}")
-                kpis.isEmpty() -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    repeat(4) { Box(Modifier.weight(1f).height(128.dp).clip(RoundedCornerShape(Radius.card)).background(Palette.Card)) }
-                }
-                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    kpis.forEach { kpi ->
-                        KpiCard(kpi, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        if (projects.isEmpty() && status != null) {
-            item(key = "empty") {
-                D4Card(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconBox(FluentIcon.FolderAdd, size = 24.dp, tint = Palette.AccentText)
-                        Spacer(Modifier.width(Space.md))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < DesktopDims.OverviewCompactBelow.dp
+        val repoRows = remember(shown, compact) { shown.chunked(if (compact) 1 else 2) }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(Space.xl),
+            verticalArrangement = Arrangement.spacedBy(Space.lg),
+        ) {
+            item(key = "header") {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(L10n.t("cmp.dash.heroEmpty"), style = Type.section)
+                            Text(L10n.t("cmp.d4.nav.overview"), style = Type.title)
                             Spacer(Modifier.height(Space.xs))
-                            Text(L10n.t("cmp.dash.heroEmptyBody"), style = Type.label, color = Palette.TextSecondary)
+                            Text(summary, style = Type.label, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
+                    Spacer(Modifier.height(Space.sm))
+                    // 设计稿：时间窗分段 / 重新索引 / 项目群说明 / 添加扫描在页头右侧（窄窗保持一行可容纳）。
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        DashSpan.entries.forEach { s ->
+                            D4MiniButton(
+                                s.label,
+                                { span = s },
+                                container = if (s == span) Palette.Accent else Palette.Inlay,
+                                onContainer = if (s == span) Palette.OnAccent else Palette.TextSecondary,
+                            )
+                        }
+                        Spacer(Modifier.width(Space.xs))
                         D4MiniButton(
-                    L10n.t("brief.button"),
-                    { model.openAgent(briefTask(null), L10n.t("brief.button")) },
-                    icon = FluentIcon.Sparkle,
-                )
-                Spacer(Modifier.width(Space.sm))
-                D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
+                            L10n.t("cmp.d4.reindex"),
+                            { model.refreshAll() },
+                            enabled = !refreshing,
+                            icon = FluentIcon.ArrowSync,
+                        )
+                        D4MiniButton(
+                            L10n.t("brief.button"),
+                            { model.openAgent(briefTask(null), L10n.t("brief.button")) },
+                            icon = FluentIcon.Sparkle,
+                        )
+                        D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
+                    }
+                }
+            }
+            item(key = "kpis") {
+                when {
+                    statusState is LoadState.Failed -> D4EmptyNote("综合预览读不出来：${statusState.reason}")
+                    kpis.isEmpty() -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                        repeat(4) { Box(Modifier.weight(1f).height(136.dp).clip(RoundedCornerShape(Radius.card)).background(Palette.Card)) }
+                    }
+                    compact -> Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                        kpis.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                                pair.forEach { kpi -> KpiCard(kpi, Modifier.weight(1f)) }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                        kpis.forEach { kpi ->
+                            KpiCard(kpi, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            if (projects.isEmpty() && status != null) {
+                item(key = "empty") {
+                    D4Card(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconBox(FluentIcon.FolderAdd, size = 24.dp, tint = Palette.AccentText)
+                            Spacer(Modifier.width(Space.md))
+                            Column(Modifier.weight(1f)) {
+                                Text(L10n.t("cmp.dash.heroEmpty"), style = Type.section)
+                                Spacer(Modifier.height(Space.xs))
+                                Text(L10n.t("cmp.dash.heroEmptyBody"), style = Type.label, color = Palette.TextSecondary)
+                            }
+                            D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
+                        }
+                    }
+                }
+            }
+            if (projects.isNotEmpty()) {
+                item(key = "main-panels") {
+                    if (compact) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                            OverviewLeftPanels(model, span, visible, languages, mix, onOpenRepo)
+                            OverviewRightPanels(model, needs, threads, upcoming, onOpenRepo, onOpenMilestones)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                            OverviewLeftPanels(model, span, visible, languages, mix, onOpenRepo, Modifier.weight(1.15f))
+                            OverviewRightPanels(model, needs, threads, upcoming, onOpenRepo, onOpenMilestones, Modifier.weight(0.95f))
+                        }
+                    }
+                }
+                item(key = "repo-header") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(L10n.t("cmp.d4.preview.repos"), style = Type.title)
+                            Text(
+                                L10n.t("cmp.d4.repos.count", shown.count { it.isReadable }, shown.size),
+                                style = Type.label, color = Palette.TextSecondary,
+                            )
+                        }
+                    }
+                }
+                items(repoRows, key = { row -> row.joinToString("|") { it.name.ifBlank { it.path } } }) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                        row.forEach { p ->
+                            RepoPreviewCard(p, Modifier.weight(1f), onClick = { onOpenRepo(p.name) })
+                        }
+                        if (!compact && row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
-        if (projects.isNotEmpty()) {
-            item(key = "main-panels") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    // 左列：最近活跃 + 语言 / 提交构成
-                    Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        D4Card(Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(L10n.t("cmp.d4.preview.active"), style = Type.section, modifier = Modifier.weight(1f))
-                                DashSpan.entries.forEach { s ->
-                                    D4MiniButton(
-                                        s.label,
-                                        { span = s },
-                                        container = if (s == span) Palette.Accent else Palette.Inlay,
-                                        onContainer = if (s == span) Palette.OnAccent else Palette.TextSecondary,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(Space.sm))
-                            if (visible.isEmpty()) {
-                                D4EmptyNote("这个时间窗内没有活跃项目")
-                            } else {
-                                visible.take(4).forEach { p ->
-                                    ActiveRow(p, onClick = { onOpenRepo(p.name) })
-                                }
-                                if (visible.size > 4) {
-                                    Text("另有 ${visible.size - 4} 个项目 · 共 ${visible.size} 个", style = Type.micro, color = Palette.TextTertiary)
-                                }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                            D4Card(Modifier.weight(1f)) {
-                                Text(L10n.t("cmp.d4.preview.languages"), style = Type.section)
-                                Spacer(Modifier.height(Space.sm))
-                                if (languages.isEmpty()) D4EmptyNote("引擎未披露语言分布")
-                                else {
-                                    SegmentBar(languages.map { it.count }, languages.indices.map { Composition12[it % Composition12.size] })
-                                    Spacer(Modifier.height(Space.sm))
-                                    languages.take(4).forEachIndexed { i, l ->
-                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = Space.xs)) {
-                                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(999.dp)).background(Composition12[i % Composition12.size]))
-                                            Spacer(Modifier.width(Space.sm))
-                                            Text(l.language, style = Type.label, color = Palette.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${l.count}", style = Type.micro, color = Palette.TextSecondary)
-                                        }
-                                    }
-                                }
-                            }
-                            D4Card(Modifier.weight(1f)) {
-                                Text(L10n.t("cmp.d4.preview.commits"), style = Type.section)
-                                Spacer(Modifier.height(Space.sm))
-                                if (mix.isEmpty()) D4EmptyNote("引擎未披露提交构成")
-                                else {
-                                    SegmentBar(mix.map { it.count }, mix.indices.map { Composition12[it % Composition12.size] })
-                                    Spacer(Modifier.height(Space.sm))
-                                    mix.forEachIndexed { i, c ->
-                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = Space.xs)) {
-                                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(999.dp)).background(Composition12[i % Composition12.size]))
-                                            Spacer(Modifier.width(Space.sm))
-                                            Text(c.kind, style = Type.label, color = Palette.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${c.count}", style = Type.micro, color = Palette.TextSecondary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // 右列：需要处理 / Agent 线程 / 里程碑
-                    Column(Modifier.weight(0.95f), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        D4Card(Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(L10n.t("cmp.d4.preview.needs"), style = Type.section, modifier = Modifier.weight(1f))
-                                if (needs.isNotEmpty()) D4Tag("${needs.size}", Palette.Amber)
-                            }
-                            Spacer(Modifier.height(Space.sm))
-                            if (needs.isEmpty()) {
-                                D4EmptyNote(L10n.t("cmp.d4.overview.needsNone"))
-                            } else {
-                                needs.take(4).forEach { p ->
-                                    ActiveRow(p, onClick = { onOpenRepo(p.name) }, showReason = true)
-                                }
-                                if (needs.size > 4) Text("另有 ${needs.size - 4} 个待处理项目", style = Type.micro, color = Palette.TextTertiary)
-                            }
-                        }
-                        D4Card(Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(L10n.t("cmp.d4.preview.threads"), style = Type.section, modifier = Modifier.weight(1f))
-                                D4ToolButton(FluentIcon.History, onClick = { model.openAiLog() }, description = L10n.t("cmp.ai.logTitle"))
-                            }
-                            Spacer(Modifier.height(Space.sm))
-                            if (threads.isEmpty()) {
-                                D4EmptyNote(L10n.t("cmp.d4.overview.threadsNone"))
-                            } else {
-                                threads.forEach { t ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(vertical = Space.xs),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        D4LiveDot(
-                                            when (t.status) {
-                                                canopy.ai.AiOperationStatus.RUNNING -> Palette.Accent
-                                                canopy.ai.AiOperationStatus.SUCCEEDED -> Palette.Green
-                                                canopy.ai.AiOperationStatus.FAILED -> Palette.Red
-                                                else -> Palette.TextTertiary
-                                            },
-                                            size = 7.dp,
-                                            active = t.running,
-                                        )
-                                        Spacer(Modifier.width(Space.sm))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(t.title, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(t.latestMessage, style = Type.micro, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        D4Card(Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(L10n.t("ms.page.title"), style = Type.section, modifier = Modifier.weight(1f))
-                                D4MiniButton(L10n.t("nav.milestones"), { onOpenMilestones() }, icon = FluentIcon.Target)
-                            }
-                            Spacer(Modifier.height(Space.sm))
-                            if (upcoming.isEmpty()) {
-                                D4EmptyNote("没有进行中的里程碑")
-                            } else {
-                                upcoming.forEach { m ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(vertical = Space.xs),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(
-                                            Modifier.size(8.dp).clip(RoundedCornerShape(999.dp))
-                                                .background(if (m.overdue) Palette.Amber else Palette.Accent),
-                                        )
-                                        Spacer(Modifier.width(Space.sm))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(m.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(m.projectName.ifBlank { m.projectId }, style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Text(
-                                            when {
-                                                m.overdue -> L10n.t("ms.overdue")
-                                                m.daysToTarget >= 0 -> L10n.t("cmp.ms.daysLeft", m.daysToTarget)
-                                                else -> "日期 ?"
-                                            },
-                                            style = Type.micro,
-                                            color = if (m.overdue) Palette.AmberText else Palette.TextSecondary,
-                                        )
-                                    }
-                                }
-                            }
+    }
+}
+
+@Composable
+private fun OverviewLeftPanels(
+    model: AppModel,
+    span: DashSpan,
+    visible: List<Project>,
+    languages: List<canopy.engine.LangCount>,
+    mix: List<canopy.engine.CommitTypeCount>,
+    onOpenRepo: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        D4Card(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.d4.preview.active"), style = Type.section, modifier = Modifier.weight(1f))
+                Text("${span.label} · ${visible.size}", style = Type.micro, color = Palette.TextTertiary)
+            }
+            Spacer(Modifier.height(Space.sm))
+            if (visible.isEmpty()) {
+                D4EmptyNote("这个时间窗内没有活跃项目")
+            } else {
+                visible.take(4).forEach { p ->
+                    ActiveRow(p, onClick = { onOpenRepo(p.name) })
+                }
+                if (visible.size > 4) {
+                    Text("另有 ${visible.size - 4} 个项目 · 共 ${visible.size} 个", style = Type.micro, color = Palette.TextTertiary)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            D4Card(Modifier.weight(1f)) {
+                Text(L10n.t("cmp.d4.preview.languages"), style = Type.section)
+                Spacer(Modifier.height(Space.sm))
+                if (languages.isEmpty()) D4EmptyNote("引擎未披露语言分布")
+                else {
+                    SegmentBar(languages.map { it.count }, languages.indices.map { Composition12[it % Composition12.size] })
+                    Spacer(Modifier.height(Space.sm))
+                    languages.take(4).forEachIndexed { i, l ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = Space.xs)) {
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(999.dp)).background(Composition12[i % Composition12.size]))
+                            Spacer(Modifier.width(Space.sm))
+                            Text(l.language, style = Type.label, color = Palette.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${l.count}", style = Type.micro, color = Palette.TextSecondary)
                         }
                     }
                 }
             }
-            item(key = "repo-header") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(L10n.t("cmp.d4.preview.repos"), style = Type.title)
-                        Text(L10n.t("nav.repos.count", shown.size, projects.size), style = Type.label, color = Palette.TextSecondary)
+            D4Card(Modifier.weight(1f)) {
+                Text(L10n.t("cmp.d4.preview.commits"), style = Type.section)
+                Spacer(Modifier.height(Space.sm))
+                if (mix.isEmpty()) D4EmptyNote("引擎未披露提交构成")
+                else {
+                    SegmentBar(mix.map { it.count }, mix.indices.map { Composition12[it % Composition12.size] })
+                    Spacer(Modifier.height(Space.sm))
+                    mix.forEachIndexed { i, c ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = Space.xs)) {
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(999.dp)).background(Composition12[i % Composition12.size]))
+                            Spacer(Modifier.width(Space.sm))
+                            Text(c.kind, style = Type.label, color = Palette.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${c.count}", style = Type.micro, color = Palette.TextSecondary)
+                        }
                     }
                 }
             }
-            items(repoRows, key = { row -> row.joinToString("|") { it.name.ifBlank { it.path } } }) { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    row.forEach { p ->
-                        RepoPreviewCard(p, Modifier.weight(1f), onClick = { onOpenRepo(p.name) })
+        }
+    }
+}
+
+@Composable
+private fun OverviewRightPanels(
+    model: AppModel,
+    needs: List<Project>,
+    threads: List<ThreadSummary>,
+    upcoming: List<canopy.engine.Milestone>,
+    onOpenRepo: (String) -> Unit,
+    onOpenMilestones: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        D4Card(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.d4.preview.needs"), style = Type.section, modifier = Modifier.weight(1f))
+                if (needs.isNotEmpty()) D4Tag("${needs.size}", Palette.Amber)
+            }
+            Spacer(Modifier.height(Space.sm))
+            if (needs.isEmpty()) {
+                D4EmptyNote(L10n.t("cmp.d4.overview.needsNone"))
+            } else {
+                needs.take(4).forEach { p ->
+                    ActiveRow(p, onClick = { onOpenRepo(p.name) }, showReason = true)
+                }
+                if (needs.size > 4) Text("另有 ${needs.size - 4} 个待处理项目", style = Type.micro, color = Palette.TextTertiary)
+            }
+        }
+        D4Card(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.d4.preview.threads"), style = Type.section, modifier = Modifier.weight(1f))
+                D4ToolButton(FluentIcon.History, onClick = { model.openAiLog() }, description = L10n.t("cmp.ai.logTitle"))
+            }
+            Spacer(Modifier.height(Space.sm))
+            if (threads.isEmpty()) {
+                D4EmptyNote(L10n.t("cmp.d4.overview.threadsNone"))
+            } else {
+                threads.forEach { t ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                        D4LiveDot(
+                            when (t.status) {
+                                canopy.ai.AiOperationStatus.RUNNING -> Palette.Accent
+                                canopy.ai.AiOperationStatus.SUCCEEDED -> Palette.Green
+                                canopy.ai.AiOperationStatus.FAILED -> Palette.Red
+                                else -> Palette.TextTertiary
+                            },
+                            size = 7.dp,
+                            active = t.running,
+                        )
+                        Spacer(Modifier.width(Space.sm))
+                        Column(Modifier.weight(1f)) {
+                            Text(t.title, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.latestMessage, style = Type.micro, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        D4Card(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("ms.page.title"), style = Type.section, modifier = Modifier.weight(1f))
+                D4MiniButton(L10n.t("nav.milestones"), { onOpenMilestones() }, icon = FluentIcon.Target)
+            }
+            Spacer(Modifier.height(Space.sm))
+            if (upcoming.isEmpty()) {
+                D4EmptyNote("没有进行中的里程碑")
+            } else {
+                upcoming.forEach { m ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(999.dp)).background(if (m.overdue) Palette.Amber else Palette.Accent))
+                        Spacer(Modifier.width(Space.sm))
+                        Column(Modifier.weight(1f)) {
+                            Text(m.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(m.projectName.ifBlank { m.projectId }, style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(
+                            when {
+                                m.overdue -> L10n.t("ms.overdue")
+                                m.daysToTarget >= 0 -> L10n.t("cmp.ms.daysLeft", m.daysToTarget)
+                                else -> "日期 ?"
+                            },
+                            style = Type.micro,
+                            color = if (m.overdue) Palette.AmberText else Palette.TextSecondary,
+                        )
+                    }
                 }
             }
         }
@@ -1085,7 +1275,7 @@ private fun RepoPreviewCard(project: Project, modifier: Modifier = Modifier, onC
         else -> Palette.Inlay
     }
     D4Card(
-        modifier.height(148.dp),
+        modifier.height(156.dp),
         onClick = onClick,
         padding = PaddingValues(Space.md),
     ) {
@@ -1111,34 +1301,40 @@ private fun RepoPreviewCard(project: Project, modifier: Modifier = Modifier, onC
         Text(
             repoCardSummary(project),
             style = Type.label, color = if (project.isReadable) Palette.TextSecondary else Palette.RedText,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.weight(1f))
+        // 设计稿的迷你任务条：四类运行时里可做的事以语义色块提示（不伪造状态/进度）。
         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            val branches = project.repoBranchCount?.takeIf { it >= 0 }?.toString() ?: "?"
-            val dirty = project.userDirtyCount?.takeIf { it >= 0 }?.toString()
-                ?: project.dirty?.takeIf { it.ok && it.total >= 0 }?.total?.toString() ?: "?"
-            val commits = project.commitCount?.takeIf { it >= 0 }?.toString() ?: "?"
-            MiniMetric(FluentIcon.BranchFork, branches, Palette.DeepText)
-            MiniMetric(FluentIcon.Edit, dirty, Palette.AmberText)
-            MiniMetric(FluentIcon.History, commits, Palette.AccentText)
+            TaskChip(FluentIcon.ArrowSync, L10n.t("update.shallowWord"), Palette.Shallow)
+            TaskChip(FluentIcon.Sparkle, L10n.t("update.deepWord"), Palette.Deep)
+            TaskChip(FluentIcon.Bot, "Agent", Palette.Ai)
+            TaskChip(FluentIcon.Flowchart, L10n.t("nav.graph"), Palette.Accent)
             Spacer(Modifier.weight(1f))
-            Text(L10n.t("cmp.d4.card.open"), style = Type.micro, color = Palette.TextSecondary)
-            IconBox(FluentIcon.ChevronRight, size = 14.dp, tint = Palette.TextSecondary)
+            Text(
+                project.lastCommitAgo?.takeIf { it.isNotBlank() }?.let { "最近 $it" } ?: project.headline.orEmpty(),
+                style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(Space.xs))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text(L10n.t("cmp.d4.card.open"), style = Type.micro.copy(fontWeight = FontWeight.SemiBold), color = Palette.AccentText)
+            Spacer(Modifier.width(Space.xs))
+            IconBox(FluentIcon.ArrowRight, size = 13.dp, tint = Palette.AccentText)
         }
     }
 }
 
 @Composable
-private fun MiniMetric(icon: FluentIcon, value: String, tint: Color) {
+private fun TaskChip(icon: FluentIcon, label: String, color: Color) {
     Row(
         Modifier.clip(RoundedCornerShape(Radius.chip)).background(Palette.Inlay)
-            .padding(horizontal = Space.sm, vertical = Space.xs),
+            .padding(horizontal = Space.xs, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBox(icon, size = 12.dp, tint = tint)
+        Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(color))
         Spacer(Modifier.width(Space.xs))
-        Text(value, style = Type.micro, color = Palette.TextSecondary)
+        Text(label, style = Type.micro, color = Palette.TextSecondary, maxLines = 1)
     }
 }
 
@@ -1165,7 +1361,13 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
 
     val all = ms?.milestones.orEmpty()
     val knownGroups = remember(all) { DashMilestoneScope.groups(all) }
-    val filtered = remember(all, projectFilter, bucket, query) { filterMilestones(all, projectFilter, bucket, query) }
+    val scoped = remember(all, projectFilter, query) { filterMilestones(all, projectFilter, MsBucket.ALL, query) }
+    val bucketCounts = remember(scoped) {
+        MsBucket.entries.associateWith { b -> if (b == MsBucket.ALL) scoped.size else scoped.count { milestoneBucket(it) == b } }
+    }
+    val filtered = remember(scoped, bucket) {
+        if (bucket == MsBucket.ALL) scoped else scoped.filter { milestoneBucket(it) == bucket }
+    }
     val selected = filtered.firstOrNull { it.id == selectedId } ?: filtered.firstOrNull()
     val tally = remember(filtered) { DashMilestoneScope.tally(filtered) }
     val knownProjectNames = remember(projects) { projects.map { it.name }.toSet() }
@@ -1194,27 +1396,27 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
             // 筛选条
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 D4TextField(query, { query = it }, Modifier.weight(1f), placeholder = L10n.t("ms.search.placeholder"))
-                FluentDropdown(
-                    options = listOf("" to L10n.t("ms.scope.all")) + knownGroups.map { it.projectId to it.projectName },
-                    selectedKey = projectFilter ?: "",
-                    placeholder = L10n.t("ms.scope.all"),
-                    onSelect = { key -> projectFilter = key.takeIf { it.isNotBlank() } },
-                    modifier = Modifier.width(160.dp),
-                )
                 MsBucket.entries.forEach { b ->
-                    val label = when (b) {
+                    val base = when (b) {
                         MsBucket.ALL -> L10n.t("cmp.ms.allShort")
                         MsBucket.OPEN -> L10n.t("ms.filter.open")
                         MsBucket.DONE -> L10n.t("ms.filter.done")
                         MsBucket.OTHER -> L10n.t("cmp.d4.ms.other")
                     }
                     D4MiniButton(
-                        label,
+                        L10n.t("ms.group.count", base, bucketCounts.getValue(b)),
                         { bucket = b },
                         container = if (bucket == b) Palette.Accent else Palette.Inlay,
                         onContainer = if (bucket == b) Palette.OnAccent else Palette.TextSecondary,
                     )
                 }
+                FluentDropdown(
+                    options = listOf("" to L10n.t("ms.scope.all")) + knownGroups.map { it.projectId to it.projectName },
+                    selectedKey = projectFilter ?: "",
+                    placeholder = L10n.t("ms.scope.all"),
+                    onSelect = { key -> projectFilter = key.takeIf { it.isNotBlank() } },
+                    modifier = Modifier.width(156.dp),
+                )
             }
             if (!DashMilestoneScope.isComplete(all, ms?.readCount) && all.isNotEmpty()) {
                 Spacer(Modifier.height(Space.sm))
@@ -1304,8 +1506,8 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
 
     // 新建里程碑 sheet（复用既有表单内容：校验 / 字段口径与旧页一致）。
     SheetPresence(present = showForm, onDismissRequest = { showForm = false }) { motion ->
-        SheetSurface(Modifier.width(640.dp).heightIn(max = 560.dp), motion, contentPadding = PaddingValues(0.dp)) {
-            MilestoneFormContent(
+        SheetSurface(Modifier.width(620.dp).heightIn(max = 560.dp), motion, contentPadding = PaddingValues(0.dp)) {
+            DesktopMilestoneForm(
                 projects = readable,
                 project = fProject,
                 name = fName,
@@ -1333,7 +1535,7 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
                     }
                 },
                 onDismiss = { showForm = false },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(Space.lg),
             )
         }
     }
@@ -1371,6 +1573,8 @@ private fun MilestonePanes(
                     padding = PaddingValues(Space.md),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBox(FluentIcon.Folder, size = 14.dp, tint = if (m.projectName in knownProjects) Palette.TextSecondary else Palette.RedText)
+                        Spacer(Modifier.width(Space.xs))
                         Text(m.name, style = Type.card.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         D4Tag(
                             when (m.status) {
@@ -1395,6 +1599,19 @@ private fun MilestonePanes(
                         if (m.targetDate.isNotBlank()) Text("目标 ${m.targetDate}", style = Type.micro, color = Palette.TextTertiary)
                         if (m.overdue) Text(L10n.t("ms.overdue"), style = Type.micro, color = Palette.AmberText)
                         else if (m.status == "open" && m.daysToTarget >= 0) Text(L10n.t("cmp.ms.daysLeft", m.daysToTarget), style = Type.micro, color = Palette.TextTertiary)
+                    }
+                    Spacer(Modifier.height(Space.xs))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (m.commitsSinceReadable && m.commitsSince >= 0) L10n.t("ms.row.since", m.commitsSince.toString()) else L10n.t("cmp.ms.commitsUnreadable"),
+                            style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        D4MiniButton(
+                            "${L10n.t("cmp.d4.card.open")} →",
+                            { onOpenRepo(m.projectName) },
+                            enabled = m.projectName in knownProjects,
+                        )
                     }
                 }
             }

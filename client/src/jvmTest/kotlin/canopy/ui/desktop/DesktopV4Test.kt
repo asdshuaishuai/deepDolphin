@@ -14,6 +14,7 @@ import canopy.engine.Milestone
 import canopy.engine.Project
 import canopy.engine.UpdateReceipt
 import canopy.ui.ShortcutMap
+import canopy.ui.Skins
 import androidx.compose.ui.geometry.Offset
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -252,6 +253,44 @@ class DesktopV4Test {
             ShortcutMap.Action.SETTINGS, ShortcutMap.Action.REFRESH, ShortcutMap.Action.SHALLOW_UPDATE,
             ShortcutMap.Action.DEEP_UPDATE, ShortcutMap.Action.STOP_UPDATE, ShortcutMap.Action.FOCUS_SEARCH,
         ).forEach { assertFalse(DesktopBridge.isNavigation(it), "$it 不应被导航桥吞掉") }
+    }
+
+
+    @Test
+    fun commandPaletteFiltersActionsAndRepos() {
+        val all = listOf(project("atlas", branch="feature/b3"), project("broken", readable=false))
+        val empty = paletteEntries(all, "")
+        assertTrue(empty.any { it is PaletteEntry.Action && it.id == "overview" })
+        assertTrue(empty.any { it is PaletteEntry.Action && it.id == "scan" })
+        assertEquals(listOf("atlas", "broken"), empty.filterIsInstance<PaletteEntry.Repo>().map { it.name })
+        val queryRepo = paletteEntries(all, "feature")
+        assertEquals(listOf("atlas"), queryRepo.filterIsInstance<PaletteEntry.Repo>().map { it.name })
+        assertTrue(queryRepo.none { it is PaletteEntry.Action && it.id == "overview" })
+        val unreadable = paletteEntries(all, "broken")
+        assertTrue(unreadable.filterIsInstance<PaletteEntry.Repo>().single().subtitle.contains("读不出来"))
+        val queryAction = paletteEntries(all, "扫描")
+        assertTrue(queryAction.any { it is PaletteEntry.Action && it.id == "scan" })
+        assertTrue(queryAction.none { it is PaletteEntry.Repo })
+        // 仓库超过上限只保留前 maxRepos 个；数百仓库下命令面板不会膨胀
+        val many = (1..40).map { project("repo$it") }
+        assertEquals(6, paletteEntries(many, "repo", maxRepos = 6).count { it is PaletteEntry.Repo })
+    }
+
+
+    @Test
+    fun designDraftDimensionsStayPinned() {
+        assertEquals(36, DesktopDims.TopBar)
+        assertEquals(46, DesktopDims.ContentBar)
+        assertEquals(232, DesktopDims.SidebarWide)
+        assertEquals(176, DesktopDims.SidebarCompact)
+        assertEquals(1080, DesktopDims.RootCompactBelow)
+        assertEquals(188, DesktopDims.PrefsRail)
+        assertEquals(900f, CANVAS_W)
+        assertEquals(620f, CANVAS_H)
+        // 14 套皮肤都有专属签名（不允许落进 OTHER 统一处理）
+        Skins.all.forEach { skin ->
+            assertTrue(d4SkinFlavor(skin.id) != D4SkinFlavor.OTHER, "皮肤 ${skin.id} 缺主题签名映射")
+        }
     }
 
 }

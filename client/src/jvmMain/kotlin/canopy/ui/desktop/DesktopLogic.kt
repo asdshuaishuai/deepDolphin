@@ -22,6 +22,17 @@ import canopy.ui.updatedWithin
 import kotlin.math.max
 import kotlin.math.min
 
+/** 设计稿 v0.4 的固定尺寸契约（dp；与 DESIGN.md 尺寸对齐，判据 DesktopV4Test 守卫）。 */
+object DesktopDims {
+    const val TopBar = 36
+    const val ContentBar = 46
+    const val SidebarWide = 232
+    const val SidebarCompact = 176
+    const val RootCompactBelow = 1080
+    const val OverviewCompactBelow = 900
+    const val PrefsRail = 188
+}
+
 /** 桌面外壳的三类视图：综合预览 / 里程碑 / 仓库任务画布。 */
 enum class DeskSection { OVERVIEW, MILESTONES, CANVAS }
 
@@ -63,8 +74,8 @@ fun needsAttentionProjects(projects: List<Project>): List<Project> =
     projects.filter { !it.isReadable || livenessOf(it) == Liveness.NEEDS_ACTION }
 
 /** 画布内容坐标系（单位：dp 的设计基准；实际缩放由 fitScale 决定）。 */
-const val CANVAS_W = 960f
-const val CANVAS_H = 640f
+const val CANVAS_W = 900f
+const val CANVAS_H = 620f
 const val CANVAS_MIN_ZOOM = 0.55f
 const val CANVAS_MAX_ZOOM = 1.35f
 
@@ -75,19 +86,19 @@ enum class CanvasObjectId {
 }
 
 /**
- * 画布物件布局（与设计稿 v0.4 对齐，960×640 网格基准）：
+ * 画布物件布局（与设计稿 v0.4 的 900×620 世界坐标对齐）：
  * 上方更新轨 + 图谱入口 + 说明便签；中部印章 / Agent 线程；下方文档堆 / 脉搏 / 日志。
  * 坐标与尺寸全为 4 的倍数，缩放后仍保持视觉节奏。
  */
 fun canvasLayout(): Map<CanvasObjectId, CanvasRect> = linkedMapOf(
-    CanvasObjectId.UPDATE to CanvasRect(24f, 24f, 528f, 132f),
-    CanvasObjectId.GRAPH_PORTAL to CanvasRect(584f, 24f, 352f, 132f),
-    CanvasObjectId.STAMP to CanvasRect(24f, 180f, 184f, 128f),
-    CanvasObjectId.THREADS to CanvasRect(232f, 180f, 328f, 224f),
-    CanvasObjectId.BRIEF to CanvasRect(584f, 180f, 352f, 124f),
-    CanvasObjectId.DOCS to CanvasRect(24f, 324f, 184f, 292f),
-    CanvasObjectId.PULSE to CanvasRect(584f, 320f, 352f, 124f),
-    CanvasObjectId.LEDGER to CanvasRect(232f, 420f, 328f, 196f),
+    CanvasObjectId.UPDATE to CanvasRect(20f, 20f, 500f, 120f),
+    CanvasObjectId.GRAPH_PORTAL to CanvasRect(536f, 20f, 344f, 120f),
+    CanvasObjectId.STAMP to CanvasRect(20f, 156f, 176f, 120f),
+    CanvasObjectId.THREADS to CanvasRect(212f, 156f, 324f, 216f),
+    CanvasObjectId.BRIEF to CanvasRect(536f, 156f, 344f, 116f),
+    CanvasObjectId.DOCS to CanvasRect(20f, 292f, 176f, 292f),
+    CanvasObjectId.PULSE to CanvasRect(536f, 288f, 344f, 132f),
+    CanvasObjectId.LEDGER to CanvasRect(212f, 388f, 324f, 196f),
 )
 
 /** 画布适配缩放：留 6% 边距，限制在合理视距内（视口再大也不超过 1.15）。 */

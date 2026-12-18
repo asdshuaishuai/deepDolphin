@@ -108,6 +108,18 @@ fun DesktopCanvasPage(
         ) {
             D4ToolButton(FluentIcon.ArrowLeft, onClick = onBack, label = L10n.t("cmp.d4.canvas.back"))
             Spacer(Modifier.width(Space.md))
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(Radius.control))
+                    .background(if (liveProject?.isReadable == false) Palette.Red.copy(alpha = 0.16f) else Palette.Accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconBox(
+                    if (liveProject?.isReadable == false) FluentIcon.Warning else FluentIcon.Folder,
+                    size = 17.dp,
+                    tint = if (liveProject?.isReadable == false) Palette.RedText else Palette.AccentText,
+                )
+            }
+            Spacer(Modifier.width(Space.sm))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(repoName, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -469,7 +481,7 @@ private fun UpdateRailObject(
         Text(
             lastResult ?: lastError ?: project?.headline ?: "浅更新拉代码；深更新让 Agent 同步文档",
             style = Type.body, color = if (lastError != null || failedResult) Palette.AmberText else Palette.TextSecondary,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(Space.sm))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -529,21 +541,20 @@ private fun BriefNoteObject(project: Project?, onBrief: () -> Unit, onCommit: ()
             androidx.compose.foundation.layout.Box(
                 Modifier.fillMaxWidth()
                     .background(Palette.Accent.copy(alpha = 0.10f), RoundedCornerShape(Radius.control))
-                    .padding(PaddingValues(horizontal = Space.md, vertical = Space.sm)),
+                    .padding(PaddingValues(horizontal = Space.sm, vertical = Space.xs)),
             ) {
                 Column {
                     D4ObjectTitle(L10n.t("cmp.d4.canvas.brief"), FluentIcon.ChatHelp, tint = Palette.AiText)
-                    Spacer(Modifier.height(Space.xs))
                     Text(
                         "让 Agent 以引擎事实为据，说明项目定位、风险与下一步。",
-                        style = Type.label, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = Type.micro, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Spacer(Modifier.height(Space.sm))
+            Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 D4MiniButton(L10n.t("cmp.d4.canvas.brief"), onBrief, container = Palette.Ai, onContainer = canopy.ui.readableOn(Palette.Ai))
-                D4MiniButton("提交变更", onCommit, enabled = project?.userDirtyCount == null || project.userDirtyCount > 0)
+                D4MiniButton(L10n.t("detail.commitChanges"), onCommit, enabled = project?.userDirtyCount == null || project.userDirtyCount > 0, icon = FluentIcon.Edit)
             }
         }
     }

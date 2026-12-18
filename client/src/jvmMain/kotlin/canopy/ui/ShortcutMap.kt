@@ -113,6 +113,9 @@ object ShortcutMap {
 internal object AppShortcuts : KeyEventDispatcher {
     private var handle: ((ShortcutMap.Action, Component?) -> Boolean)? = null
 
+    /** 额外命令面板键（Ctrl+K）：不属于 mac 全表，由新外壳注册；返回 true 表示已消费。 */
+    var onCommandPalette: (() -> Boolean)? = null
+
     /** 装上唯一的处理器（重复调用只替换处理器，分发器只登记一次）。 */
     fun install(h: (ShortcutMap.Action, Component?) -> Boolean) {
         if (handle == null) KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this)
@@ -120,6 +123,11 @@ internal object AppShortcuts : KeyEventDispatcher {
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.id == KeyEvent.KEY_PRESSED && e.isControlDown && !e.isMetaDown &&
+            !e.isShiftDown && !e.isAltDown && e.keyCode == KeyEvent.VK_K
+        ) {
+            onCommandPalette?.let { if (it()) return true }
+        }
         val h = handle ?: return false
         return ShortcutMap.awtActionOf(e)?.let { h(it, e.source as? Component) } ?: false
     }

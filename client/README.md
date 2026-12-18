@@ -9,9 +9,9 @@
 
 ## 状态（2026-12-18）
 
-- 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
+- 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **478 项，477 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **480 项，479 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
@@ -37,14 +37,21 @@
   滚轮平移 + Ctrl/⌘ 滚轮光标锚点缩放（纯函数几何 + 绘制期动画）；移除死代码与重复 ACP 探测函数；活点脉冲 /
   卡片悬停 / 彩纸都改为绘制期读动画值且减少动效完全静止。图谱 `GraphPages / GraphEmbed / HtmlWebView`
   相对基线零改动、沿用原整页 GraphPage 接线与 confidence/patchcheck 初始模式。禁用缓存全量
-  **478 项，477 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
+  **480 项，479 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
 - **v0.4 收尾（2026-12-18）**：综合预览的「添加 / 扫描仓库」改为 v0.4 定制 `DesktopScanSheet`
   （复用既有路径三态/逐项推导/聚合披露纯函数与 CMP 自绘目录选择器，扫描进行时标题下绘制期扫描光束，
   减少动效退化为静态条）；ACP 注册表目录每项新增「复制安装命令」按钮（只复制不自动安装包）。
 - **图谱嵌入回归修复（2026-12-18）**：Compose 1.13 升级把 `compose-webview-multiplatform` 升到 2.0.3 后，
   图谱页 WebView 的 `onSizeChanged` 不再触发（整页空白，旧/新外壳一致）；固定回 1.9.40 后同环境
   `webview-laid-out → graph-webview-loaded → WEBVIEW_SCALE` 正常，图谱页继续按旧 CMP 路径渲染。
-  禁用缓存全量 **478 项，477 passed / 1 skipped / 0 failed**。
+  禁用缓存全量 **480 项，479 passed / 1 skipped / 0 failed**。
+- **v0.4 设计稿对齐检查（2026-12-18）**：尺寸/形态/主题按设计稿逐项对齐并有判据钉住——
+  顶栏 36dp、内容条 46dp（面包屑 + Ctrl+K 跳转 + 默认 Agent + 刷新）、侧栏 232dp / 窗口 <1080dp 收窄 176dp、
+  偏好栏 188dp、综合预览 <900dp 双列 KPI + 单列面板 + 单列仓库卡、画布世界固定 900×620；综合预览页头
+  时间窗/重建入口/说明/扫描、仓库预览卡 156dp 带四项任务指示与自绘三点菜单、里程碑筛选计数与 D4 新建表单、
+  画布桌面物件布局与说明物件按钮；Ctrl+K 命令面板可检索动作与仓库（仓库数封顶）。14 套主题离屏体检
+  56 张截图无前景对比冲突（修掉 neo 面包屑斜杠弱对比），真实窗口实拍 `overview / canvas / milestones /
+  prefs` 已按最终样式重拍归档。禁用缓存全量 **480 项，479 passed / 1 skipped / 0 failed**。
 - 历史发行包（上一阶段）：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
   `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装与冒烟；
   本分支尚未重打安装包。

@@ -1863,3 +1863,39 @@ sidecar），不提供裸 deb 作为发行路径。
 - 门禁：禁用缓存全量 **478 项，477 passed / 1 skipped / 0 failed**（依赖变更后复跑）。仍因桌面存在可视图层
   `dde-lock` 未发键鼠，未做图谱内点击/缩放交互与真窗口 FPS 采样；图谱页头/回执/返回仓库与 confidence
   /patchcheck 初始模式接线已由深链与判据覆盖。
+
+## v0.4 设计稿对齐检查（2026-12-18）
+
+- 尺寸与断点收进纯常量 `DesktopDims`（`DesktopLogic.kt`）：顶栏 36、内容条 46、侧栏 232 / 窗口 <1080 收窄 176、
+  综合预览 <900 紧凑、偏好栏 188、画布世界 900×620；`DesktopV4Test.designDraftDimensionsStayPinned` 钉住
+  数值与 14 套皮肤均有专属签名（不得落进 `OTHER` 统一处理）。
+- 外壳补内容条：面包屑（Canopy / 当前视图 + 一行副标题）、Ctrl+K「跳转 / 操作」胶囊、当前默认 Agent 胶囊
+  （从 `ConfStore` / `AcpRegistry` 读取，不再写死）、刷新按钮；顶栏收到 36dp 并把齿轮做成仅图标可访问按钮；
+  侧栏按尺寸参数切换宽/窄，仓库计数改用完整「仓库 N 个」键。
+- 综合预览：页头摘要改成 `dashSummaryLine(kpis)`，时间窗/重建/项目群说明/扫描仓库依次排开；<900dp 时
+  KPI 2×2、左右面板单列、仓库卡每行 1 张。仓库预览卡 156dp，加浅更新/深更新/Agent/图谱四项 `TaskChip`
+  与最近动态/打开箭头；三点菜单由 `RepoMoreButton` 自绘（含语义、删除不触发行点击，交互判据守门）。
+- 里程碑：筛选胶囊显示各桶计数（`ms.group.count`），卡片补文件夹图标 / 距今天数 / 打开画布按钮；
+  「新建/编辑」表单换成 v0.4 定制 `DesktopV4MilestoneForm`（复用 `DashMilestoneScope.formIssue` 与字段校验，
+  旧内联 `MilestoneFormContent` 不再在新外壳出现）。
+- 画布：世界坐标与物件矩形改为设计稿 900×620 布局（更新 20,20 500×120；图谱入口 536,20 344×120；
+  回执 20,156 176×120；线程 212,156 324×216；说明 536,156 344×116；文档堆 20,292 176×292；
+  脉搏 536,288 344×132；台账 212,388 324×196）；说明物件收紧内边距与单行说明避免裁切，按钮改为
+  「提交改动 / 打开画布」；页头补仓库文件夹图标块；脉搏底部补分支/合并建议行。
+- 命令面板：新增 `DesktopV4Palette.kt`（纯函数 `paletteEntries` + 弹层 `DesktopCommandPalette`），
+  可从键盘 Ctrl+K 或内容条胶囊唤起，动作含导航/扫描/说明/批量更新/偏好分类/AI 日志，仓库条目受
+  `maxRepos` 封顶（数百仓库不膨胀列表）；Ctrl+K 由 `AppShortcuts` 回调桥到 `DesktopBridge`。
+- 主题/风格体检：14 套主题跑 `SkinContrastAudit`（`/tmp/canopy-audit3`，56 张 dashboard/milestones/project
+  截图）全部前景无冲突，仅 neo 面包屑斜杠对比 ~3.0 偏弱 → 斜杠改用 `Palette.TextSecondary`，复跑 neo
+  dashboard 57 条文本 0 conflicts / 1 weak。偏好 [settings] 屏的冲突来自模态遮罩下的背景总览文本
+  （未合并语义树时把背景也算成前景），不属前景问题，已在审计口径中明确。
+- 真窗口实拍：`docs/ui-cmp/2026-12-18-canopy-v4/` 的 overview / canvas / milestones / prefs 已按最终样式重拍；
+  14 主题离屏样张在 `theme-samples/`。仍因桌面存在可视图层 `dde-lock` 未发键鼠，未做交互点击/FPS 采样。
+- 与设计稿的有意偏差（后续者不要当 bug 修）：
+  - 窗口装饰沿用 OS 原生标题栏，不做假红绿灯（不自绘非原生窗口控制）；顶部菜单栏仍是原生应用菜单。
+  - 内置 `Canopy Agent` 详情沿用既有 AI 配置面板（密钥存储/模型/技能等引擎契约控件），不另造第二套配置。
+  - 里程碑卡不画进度条：引擎 `milestones --json` 当前没有进度比例字段，按「缺字段不回落 0」只显示
+    已披露的日期/提交数/状态。
+  - 偏好是窗口内模态而非独立原生 Settings 窗口；Agent 注册表只探测与复制安装命令，不自动安装。
+- 判据：禁用缓存全量 **480 项，479 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的
+  `SkinContrastAudit`）；`DesktopV4Test` 17 条含尺寸钉死与主题签名覆盖。

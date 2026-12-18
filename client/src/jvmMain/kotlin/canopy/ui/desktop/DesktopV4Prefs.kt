@@ -152,7 +152,7 @@ fun DesktopPrefsOverlay(
         ) {
             // ── 左侧分类栏 ──
             Column(
-                Modifier.width(188.dp).fillMaxHeight().background(Palette.Sidebar)
+                Modifier.width(DesktopDims.PrefsRail.dp).fillMaxHeight().background(Palette.Sidebar)
                     .padding(horizontal = Space.md, vertical = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {

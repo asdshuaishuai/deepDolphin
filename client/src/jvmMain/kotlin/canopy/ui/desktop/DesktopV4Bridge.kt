@@ -25,6 +25,9 @@ object DesktopBridge {
     private val _prefsRequests = MutableStateFlow<PrefsTab?>(null)
     val prefsRequests: StateFlow<PrefsTab?> = _prefsRequests.asStateFlow()
 
+    private val _paletteRequests = MutableStateFlow(false)
+    val paletteRequests: StateFlow<Boolean> = _paletteRequests.asStateFlow()
+
     fun isNavigation(action: ShortcutMap.Action): Boolean = when (action) {
         ShortcutMap.Action.DASHBOARD,
         ShortcutMap.Action.BOARD,
@@ -45,5 +48,13 @@ object DesktopBridge {
 
     fun consumePrefs() {
         _prefsRequests.value = null
+    }
+
+    fun requestPalette() {
+        _paletteRequests.value = true
+    }
+
+    fun consumePalette() {
+        _paletteRequests.value = false
     }
 }

@@ -150,6 +150,11 @@ fun App(
             // 全窗口快捷键在 AWT 层统一接管，动作执行的唯一出口是 runShortcut——焦点在主画布、输入框、
             // 弹出的菜单/对话框还是图谱页的 WebView 里都一致生效（不再挂在 Compose 的焦点链上）
             model?.let { m ->
+                AppShortcuts.onCommandPalette = {
+                    if (DesktopBridge.active) {
+                        DesktopBridge.requestPalette(); true
+                    } else false
+                }
                 AppShortcuts.install { action, source ->
                     when {
                         // 导航型快捷键与设置由 v0.4 外壳接管（AWT 线程 → DesktopBridge → Compose 状态）；
