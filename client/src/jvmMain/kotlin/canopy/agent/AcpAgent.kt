@@ -331,29 +331,6 @@ data class AcpLaunchCandidate(
     val registryId: String? get() = registryAgent?.id
 }
 
-/** 兼容旧调用点 / 旧判据的静态 spec 列表（从注册表派生，不再用于探测）。 */
-val ACP_AGENT_SPECS: List<AcpAgentSpec> by lazy {
-    val reg = AcpRegistry.load()
-    reg.agents.mapNotNull { a ->
-        val keys = hostPlatformKeys()
-        val bin = keys.firstNotNullOfOrNull { a.binary[it] }
-        val npx = a.npx
-        val args = npx?.args ?: bin?.args ?: emptyList()
-        val env = npx?.env ?: bin?.env ?: emptyMap()
-        val cmds = buildList {
-            bin?.cmd?.let { add(baseCommandName(it)) }
-            addAll(EXTRA_COMMANDS_BY_REGISTRY_ID[a.id].orEmpty())
-            npx?.let { addAll(PACKAGE_COMMAND_HINTS[it.packageName].orEmpty()) }
-        }.distinct()
-        AcpAgentSpec(
-            id = a.id, displayName = a.name, description = a.description,
-            commands = cmds, args = args,
-            installHint = a.installHints(keys).firstOrNull().orEmpty(),
-            extraEnv = env, registryId = a.id,
-        )
-    }
-}
-
 private fun baseCommandName(cmd: String): String = cmd.trim().removePrefix("./").split('/').last()
 
 internal fun candidateDirs(env: Map<String, String>, home: File, extra: List<File>): List<File> {
@@ -376,13 +353,6 @@ private fun executableNames(name: String): List<String> {
 internal fun findExecutableByName(name: String, dirs: List<File>): File? =
     dirs.asSequence().flatMap { d -> executableNames(name).asSequence().map { File(d, it) } }
         .firstOrNull { it.isFile && it.canExecute() }
-
-fun findAcpExecutable(
-    spec: AcpAgentSpec,
-    env: Map<String, String> = System.getenv(),
-    home: File = File(System.getProperty("user.home")),
-    extraPaths: List<File> = emptyList(),
-): File? = findExecutable(spec.commands, env, home, extraPaths)
 
 private fun findExecutable(names: List<String>, env: Map<String, String>, home: File, extraPaths: List<File>): File? {
     val dirs = candidateDirs(env, home, extraPaths)
@@ -1015,38 +985,6 @@ fun discoverInstalledAcpAgents(
             }
         }
         return detected
-    } finally {
-        pool.shutdownNow()
-    }
-}
-
-/** 显式 spec 探测（判据 / 旧调用点）：只在 spec.commands 指定的命令里找可执行并握手。 */
-fun discoverAcpAgents(
-    env: Map<String, String> = System.getenv(),
-    home: File = File(System.getProperty("user.home")),
-    specs: List<AcpAgentSpec> = ACP_AGENT_SPECS,
-    extraPaths: List<File> = emptyList(),
-    probe: (AcpAgentSpec, File) -> AcpAgentInfo = { spec, exe -> probeAcpAgent(spec, exe, home) },
-): List<AcpAgentInfo> {
-    val candidates = specs.mapNotNull { spec -> findAcpExecutable(spec, env, home, extraPaths)?.let { spec to it } }
-    if (candidates.isEmpty()) return emptyList()
-    val pool = Executors.newFixedThreadPool(min(4, candidates.size)) { r ->
-        Thread(r, "acp-probe").apply { isDaemon = true }
-    }
-    try {
-        val futures = candidates.map { (spec, exe) ->
-            pool.submit(Callable { probe(spec, exe) })
-        }
-        return futures.mapIndexed { idx, future ->
-            val (spec, exe) = candidates[idx]
-            try {
-                future.get(15, TimeUnit.SECONDS)
-            } catch (e: Exception) {
-                future.cancel(true)
-                AcpAgentInfo(spec.id, spec.displayName, spec.description, exe.absolutePath, "", AcpStatus.UNAVAILABLE,
-                    "探测超时或异常：${e.message ?: e.javaClass.simpleName}")
-            }
-        }
     } finally {
         pool.shutdownNow()
     }

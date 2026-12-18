@@ -135,9 +135,13 @@ class AcpAgentTest {
         assertEquals(AcpStatus.UNAVAILABLE, sessionErrorStatus(null).first)
     }
 
+    private val testSpec = AcpAgentSpec(
+        "claude-acp", "Claude Agent", "ACP wrapper", listOf("claude-agent-acp"), emptyList(), "npx @agentclientprotocol/claude-agent-acp",
+    )
+
     @Test
     fun handshakeRequiresSessionIdAndIsHonestAboutMissingResponses() {
-        val spec = ACP_AGENT_SPECS.first()
+        val spec = testSpec
         val init = AcpInitializeInfo("Claude", "1.2", emptyList(), 1)
         val ready = handshakeInfo(spec, "/bin/x", init, null, JsonObject(mapOf("sessionId" to kotlinx.serialization.json.JsonPrimitive("s1"))), null)
         assertEquals(AcpStatus.READY, ready.status)
@@ -155,47 +159,19 @@ class AcpAgentTest {
     }
 
     @Test
-    fun findAcpExecutableOnlyChecksConfiguredCommandNames() {
-        val tmp = java.nio.file.Files.createTempDirectory("acp-test").toFile()
-        try {
-            val bin = java.io.File(tmp, "bin").apply { mkdirs() }
-            val exe = java.io.File(bin, "codex-acp").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
-            val spec = AcpAgentSpec("codex", "Codex", "d", listOf("codex-acp"), emptyList(), "install")
-            val found = findAcpExecutable(spec, env = mapOf("PATH" to bin.absolutePath), home = java.io.File(tmp, "home"))
-            assertEquals(exe.absolutePath, found?.absolutePath)
-            val missing = findAcpExecutable(
-                spec.copy(commands = listOf("not-there")),
-                env = mapOf("PATH" to bin.absolutePath),
-                home = java.io.File(tmp, "home"),
-            )
-            assertNull(missing)
-            // 非可执行文件不算检测到。
-            exe.setExecutable(false)
-            assertNull(findAcpExecutable(spec, env = mapOf("PATH" to bin.absolutePath), home = java.io.File(tmp, "home")))
-        } finally {
-            tmp.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun discoveryIsEmptyWithoutExecutablesAndUsesInjectedProbe() {
-        val tmp = java.nio.file.Files.createTempDirectory("acp-discover").toFile()
+    fun registryDiscoveryReturnsNothingWhenNoEntryExists() {
+        val tmp = java.nio.file.Files.createTempDirectory("acp-discover-empty").toFile()
         try {
             val env = mapOf("PATH" to java.io.File(tmp, "empty").apply { mkdirs() }.absolutePath)
-            val none = discoverAcpAgents(env = env, home = java.io.File(tmp, "home"))
-            assertTrue(none.isEmpty())
-            val bin = java.io.File(tmp, "bin").apply { mkdirs() }
-            val exe = java.io.File(bin, "codex-acp").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
-            val spec = AcpAgentSpec("codex", "Codex", "d", listOf("codex-acp"), emptyList(), "install")
-            val probed = discoverAcpAgents(
-                env = mapOf("PATH" to bin.absolutePath),
+            val found = discoverInstalledAcpAgents(
+                env = env,
                 home = java.io.File(tmp, "home"),
-                specs = listOf(spec),
-                probe = { s, f -> info(s.id, s.displayName, AcpStatus.READY, "probed ${f.absolutePath}").copy(executablePath = f.absolutePath) },
+                registry = AcpRegistry.load(),
+                extraPaths = emptyList(),
+                platformKeys = listOf("linux-x86_64"),
+                probe = { _, _ -> error("没有可执行入口时不应触发握手探测") },
             )
-            assertEquals(1, probed.size)
-            assertEquals(exe.absolutePath, probed.first().executablePath)
-            assertTrue(probed.first().detail.endsWith("codex-acp"))
+            assertTrue(found.isEmpty())
         } finally {
             tmp.deleteRecursively()
         }
@@ -479,7 +455,7 @@ class AcpAgentTest {
 
     @Test
     fun authFailureCarriesAuthMethodHint() {
-        val spec = ACP_AGENT_SPECS.first()
+        val spec = testSpec
         val init = AcpInitializeInfo("Codex", "2.16.1", listOf("chatgpt"), 1, authNames = listOf("Login with ChatGPT"))
         val info = handshakeInfo(
             spec, "/bin/codex-acp", init, null, null,

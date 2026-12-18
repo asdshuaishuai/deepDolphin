@@ -55,7 +55,6 @@ import canopy.agent.AgentRackEntry
 import canopy.agent.BUILTIN_AGENT_ID
 import canopy.agent.buildAgentRack
 import canopy.agent.discoverInstalledAcpAgents
-import canopy.agent.hostPlatformKeys
 import canopy.agent.installHints
 import canopy.agent.migrateLegacyAgentSelection
 import canopy.agent.permissionKey
@@ -72,6 +71,7 @@ import canopy.ui.L10n
 import canopy.ui.MarkdownText
 import canopy.ui.Material
 import canopy.ui.Motion
+import canopy.ui.SchedulePane
 import canopy.ui.Palette
 import canopy.ui.Radius
 import canopy.ui.Skin
@@ -177,13 +177,13 @@ fun DesktopPrefsOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(L10n.t(tab.titleKey), style = Type.title, modifier = Modifier.weight(1f))
-                    D4ToolButton(FluentIcon.Dismiss, onClick = onDismiss)
+                    D4ToolButton(FluentIcon.Dismiss, onClick = onDismiss, description = L10n.t("common.close"))
                 }
                 ThemeAccentBar(Modifier.padding(horizontal = Space.lg))
                 when (tab) {
                     PrefsTab.AGENT -> AgentPrefsPane(model)
                     PrefsTab.APPEARANCE -> AppearancePrefsPane()
-                    PrefsTab.GENERAL -> GeneralPrefsPane()
+                    PrefsTab.GENERAL -> GeneralPrefsPane(model)
                     PrefsTab.CREDITS -> CreditsPrefsPane()
                 }
             }
@@ -292,7 +292,7 @@ private fun AgentPrefsPane(model: AppModel) {
                 D4ToolButton(FluentIcon.ArrowSync, onClick = {
                     detected = null
                     reloadTick++
-                }, enabled = true)
+                }, enabled = true, description = L10n.t("toolbar.refresh"))
             }
         }
         when {
@@ -632,7 +632,7 @@ private fun ThemeMaterialCard(skin: Skin, selected: Boolean, modifier: Modifier,
 // ══════════════════ 通用 ══════════════════
 
 @Composable
-private fun GeneralPrefsPane() {
+private fun GeneralPrefsPane(model: AppModel) {
     val language = L10n.language
     var langMessage by remember { mutableStateOf<String?>(null) }
     var motionMessage by remember { mutableStateOf<String?>(null) }
@@ -685,6 +685,8 @@ private fun GeneralPrefsPane() {
             }
         }
         AutostartCardV4()
+        // 定时浅/深更新（复用旧设置里的 SchedulePane：同一 AutoUpdateSettings / 定时器接线）。
+        SchedulePane(model)
         // 引擎 / 数据说明
         D4Card(Modifier.fillMaxWidth()) {
             Text("Cambium 引擎", style = Type.section)

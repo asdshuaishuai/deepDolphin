@@ -502,7 +502,7 @@ internal fun autostartEntry(): String? {
  * （runScheduledUpdate 固定 deep: false）——差异如实写进卡片说明，不冒充同款。
  */
 @Composable
-private fun SchedulePane(model: AppModel) {
+internal fun SchedulePane(model: AppModel) {
     var cfg by remember { mutableStateOf<AutoUpdateSettings?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { cfg = withContext(Dispatchers.IO) { model.autoUpdateSettings() } }

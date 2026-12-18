@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 2.0.3**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **472 项，471 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **477 项，476 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
@@ -30,6 +30,14 @@
   session/request_permission 权限（只读默认 / 每次询问在画布确认 / 允许写操作）。14 套主题走令牌 + 皮肤签名
   （Y2K/Aero 铬面饰条、粗野硬投影、玻璃光泽、画布底纹等）；减少动效覆盖应用开关与系统偏好（`SystemMotion`）。
   旧 UI 文件与源文本守卫保留、新根在 `Main.kt` 就绪分支接入；详见 PLAN.md「v0.4 跨平台客户端重构」。
+- **v0.4 完成度审计补缺（2026-12-18）**：补齐批量浅/深更新入口（操作菜单，走既有确认与结果面板）、
+  定时更新设置（偏好通用页复用 `SchedulePane`）、Git 五操作（画布页头菜单：pull/push/fetch/stash/unstash +
+  提交单）、文档正文阅读（文档堆点开原生 Markdown sheet）、分支/合并建议（仓库脉搏物件）、项目群 AI 说明；
+  AWT 快捷键桥接新外壳（Ctrl+1/2/3/4/7/8 导航、Ctrl+, 偏好、Ctrl+F 聚焦侧栏搜索），画布改为拖动/无修饰
+  滚轮平移 + Ctrl/⌘ 滚轮光标锚点缩放（纯函数几何 + 绘制期动画）；移除死代码与重复 ACP 探测函数；活点脉冲 /
+  卡片悬停 / 彩纸都改为绘制期读动画值且减少动效完全静止。图谱 `GraphPages / GraphEmbed / HtmlWebView`
+  相对基线零改动、沿用原整页 GraphPage 接线与 confidence/patchcheck 初始模式。禁用缓存全量
+  **477 项，476 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
 - 历史发行包（上一阶段）：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
   `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装与冒烟；
   本分支尚未重打安装包。

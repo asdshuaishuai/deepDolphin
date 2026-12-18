@@ -111,7 +111,10 @@ import canopy.ui.SidebarStatusStrip
 import canopy.ui.Space
 import canopy.ui.Type
 import canopy.ui.WorkBar
+import canopy.ui.desktop.DesktopBridge
 import canopy.ui.desktop.DesktopV4App
+import canopy.ui.desktop.PrefsTab
+import canopy.ui.ShortcutMap
 import canopy.sysint.SystemMotion
 import kotlinx.coroutines.launch
 
@@ -148,8 +151,18 @@ fun App(
             // 弹出的菜单/对话框还是图谱页的 WebView 里都一致生效（不再挂在 Compose 的焦点链上）
             model?.let { m ->
                 AppShortcuts.install { action, source ->
-                    m.runShortcut(action) { SidebarSearchFocus.request(source) }
-                    true
+                    when {
+                        // 导航型快捷键与设置由 v0.4 外壳接管（AWT 线程 → DesktopBridge → Compose 状态）；
+                        // 旧外壳（兼容路径）未挂桥时回退 runShortcut。
+                        action == ShortcutMap.Action.FOCUS_SEARCH -> SidebarSearchFocus.request(source)
+                        action == ShortcutMap.Action.SETTINGS && DesktopBridge.active -> {
+                            DesktopBridge.requestPrefs(PrefsTab.AGENT); true
+                        }
+                        DesktopBridge.isNavigation(action) && DesktopBridge.active -> {
+                            DesktopBridge.emit(action); true
+                        }
+                        else -> m.runShortcut(action) { SidebarSearchFocus.request(source) }
+                    }
                 }
             }
             model?.refreshAll()

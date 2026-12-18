@@ -10,10 +10,10 @@ package canopy.ui.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,31 +29,35 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import canopy.agent.AcpPermissionCenter
-import canopy.agent.AcpStatus
-import canopy.agent.buildAgentRack
 import canopy.ai.AiOperationStatus
 import canopy.engine.Project
 import canopy.engine.UpdateReceipt
 import canopy.ui.AppModel
-import canopy.ui.FluentButton
 import canopy.ui.FluentIcon
 import canopy.ui.GraphKind
 import canopy.ui.IconBox
 import canopy.ui.L10n
+import canopy.ui.DropdownMenu
+import canopy.ui.DropdownMenuItem
 import canopy.ui.Liveness
+import canopy.ui.MarkdownText
 import canopy.ui.Material
 import canopy.ui.Motion
 import canopy.ui.Palette
 import canopy.ui.Radius
+import canopy.ui.SheetPresence
+import canopy.ui.SheetSurface
 import canopy.ui.Space
+import canopy.ui.retainLast
 import canopy.ui.Type
 import canopy.ui.briefTask
 import canopy.ui.livenessOf
@@ -92,7 +96,9 @@ fun DesktopCanvasPage(
     val graphRendering by model.graphRendering.collectAsState()
     val aiEntries by model.aiOperations.entries.collectAsState()
     val pendingPermission by AcpPermissionCenter.pending.collectAsState()
+    val gitFeedback by model.gitFeedback.collectAsState()
     val liveness = liveProject?.let { livenessOf(it) } ?: Liveness.UNKNOWN
+    var openDoc by remember(repoName) { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         // ── 页头：仓库标题 + 状态 + 返回 / 刷新 / 日志 ──
@@ -129,6 +135,12 @@ fun DesktopCanvasPage(
             D4ToolButton(FluentIcon.ArrowSync, onClick = { model.refreshAll() }, enabled = !refreshing, label = L10n.t("toolbar.refresh"))
             Spacer(Modifier.width(Space.xs))
             D4ToolButton(FluentIcon.History, onClick = { model.openAiLog() }, label = L10n.t("cmp.ai.logTitle"))
+            Spacer(Modifier.width(Space.xs))
+            CanvasGitMenu(
+                enabled = liveProject?.isGit == true && !busy,
+                onCommit = { model.openCommitSheet(repoName) },
+                onOp = { op -> model.gitOp(op, repoName) },
+            )
         }
         (lastError ?: detailError)?.let { err ->
             D4Inset(
@@ -137,6 +149,17 @@ fun DesktopCanvasPage(
                 IconBox(FluentIcon.Warning, size = 16.dp, tint = Palette.AmberText)
                 Spacer(Modifier.width(Space.sm))
                 Text(err, style = Type.label, color = Palette.AmberText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        gitFeedback?.takeIf { it.project == repoName }?.let { fb ->
+            D4Inset(Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.sm)) {
+                IconBox(if (fb.ok) FluentIcon.CheckmarkCircle else FluentIcon.Warning, size = 16.dp, tint = if (fb.ok) Palette.GreenText else Palette.AmberText)
+                Spacer(Modifier.width(Space.sm))
+                Text(
+                    "git ${fb.op} $repoName：${fb.text.trim().take(240).ifEmpty { if (fb.ok) "引擎无输出" else "引擎未给出原因" }}",
+                    style = Type.micro, color = if (fb.ok) Palette.TextSecondary else Palette.AmberText,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         // ── 画布视口 ──
@@ -159,7 +182,70 @@ fun DesktopCanvasPage(
             onBrief = { model.openAgent(briefTask(repoName), L10n.t("cmp.d4.canvas.brief")) },
             onOpenCommit = { model.openCommitSheet(repoName) },
             onOpenLog = { model.openAiLog() },
+            onOpenDoc = { openDoc = it },
         )
+    }
+
+    // 文档阅读器：引擎 docs 返回的原始 Markdown 经原生 MarkdownText 渲染（不起 WebView）。
+    val shownDoc = retainLast(openDoc)
+    SheetPresence(present = openDoc != null, onDismissRequest = { openDoc = null }) { motion ->
+        SheetSurface(Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.84f), motion) {
+            val file = shownDoc.orEmpty()
+            val content = docsPayload?.docs?.firstOrNull { it.file == file }
+            val unreadable = docsPayload?.unreadable.orEmpty()
+            Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(file.ifBlank { L10n.t("detail.managedDocs") }, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(repoName, style = Type.label, color = Palette.TextSecondary)
+                    }
+                    D4ToolButton(FluentIcon.Dismiss, onClick = { openDoc = null }, description = L10n.t("common.close"))
+                }
+                Spacer(Modifier.height(Space.sm))
+                if (file.isNotBlank() && file in unreadable) {
+                    D4Inset(Modifier.fillMaxWidth()) {
+                        IconBox(FluentIcon.Warning, size = 16.dp, tint = Palette.AmberText)
+                        Spacer(Modifier.width(Space.sm))
+                        Text(L10n.t("cmp.detail.docsUnreadable", file), style = Type.label, color = Palette.AmberText)
+                    }
+                } else if (content == null) {
+                    D4EmptyNote(L10n.t("cmp.detail.docsNoContent"))
+                } else if (content.content.isBlank()) {
+                    D4EmptyNote(L10n.t("cmp.detail.emptyFile"))
+                } else {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        MarkdownText(content.content, Modifier.fillMaxWidth(), style = Type.body)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 画布页头的 Git 操作菜单（C8 白名单五操作 + 提交单入口；失败原因由模型 gitFeedback 带状展示）。 */
+@Composable
+private fun CanvasGitMenu(enabled: Boolean, onCommit: () -> Unit, onOp: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        D4ToolButton(FluentIcon.BranchFork, onClick = { open = true }, label = "Git", enabled = enabled)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Palette.Popover) {
+            DropdownMenuItem(
+                text = { Text(L10n.t("gitop.commit"), style = Type.body) },
+                onClick = { open = false; onCommit() },
+            )
+            listOf(
+                "pull" to "gitop.pull",
+                "push" to "gitop.push",
+                "fetch" to "gitop.fetch",
+                "stash" to "gitop.stash",
+                "unstash" to "gitop.unstash",
+            ).forEach { (op, key) ->
+                DropdownMenuItem(
+                    text = { Text(L10n.t(key), style = Type.body) },
+                    onClick = { open = false; onOp(op) },
+                )
+            }
+        }
     }
 }
 
@@ -183,32 +269,29 @@ private fun CanvasViewport(
     onBrief: () -> Unit,
     onOpenCommit: () -> Unit,
     onOpenLog: () -> Unit,
+    onOpenDoc: (String) -> Unit,
 ) {
-    val density = LocalDensity.current
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var zoomFactor by remember(repoName) { mutableStateOf(1f) } // 相对适配缩放；1 = 适配视口
     var pan by remember(repoName) { mutableStateOf(Offset.Zero) }
     val layout = remember { canvasLayout() }
-    val vw = viewport.width.toFloat()
-    val vh = viewport.height.toFloat()
-    val base = fitScale(vw, vh)
-    val scale = (base * zoomFactor).coerceIn(0.35f, 1.6f)
-    val contentW = CANVAS_W * scale
-    val contentH = CANVAS_H * scale
-    val centeredX = (vw - contentW) / 2f
-    val centeredY = (vh - contentH) / 2f
-    val requestedX = centeredX + pan.x
-    val requestedY = centeredY + pan.y
-    val clamped = clampPan(requestedX, requestedY, contentW, contentH, vw.coerceAtLeast(1f), vh.coerceAtLeast(1f))
-    val matW = with(density) { CANVAS_W.dp.toPx() }
-    val matH = with(density) { CANVAS_H.dp.toPx() }
-
+    val geo = canvasGeometry(viewport.width.toFloat(), viewport.height.toFloat(), zoomFactor, pan.x, pan.y)
     fun fit() {
         zoomFactor = 1f
         pan = Offset.Zero
     }
+    fun zoomAt(factor: Float, anchor: Offset) {
+        val w = viewport.width.toFloat()
+        val h = viewport.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val (nextZoom, nextPan) = zoomAtPoint(w, h, zoomFactor, pan.x, pan.y, factor, anchor)
+        zoomFactor = nextZoom
+        pan = nextPan
+    }
     fun zoomBy(factor: Float) {
-        zoomFactor = (zoomFactor * factor).coerceIn(0.55f, 1.7f)
+        val w = viewport.width.toFloat()
+        val h = viewport.height.toFloat()
+        if (w > 0f && h > 0f) zoomAt(factor, Offset(w / 2f, h / 2f))
     }
 
     Column(modifier) {
@@ -220,9 +303,9 @@ private fun CanvasViewport(
         ) {
             Text(L10n.t("cmp.d4.canvas.title"), style = Type.label, color = Palette.TextSecondary)
             Spacer(Modifier.weight(1f))
-            D4ToolButton(FluentIcon.Delete, onClick = { zoomBy(0.88f) }, label = "−")
+            D4ToolButton(FluentIcon.Delete, onClick = { zoomBy(0.88f) }, label = "−", description = L10n.t("cmp.d4.canvas.zoomOut"))
             Text("${(zoomFactor * 100).roundToInt()}%", style = Type.label, color = Palette.TextSecondary, modifier = Modifier.width(48.dp))
-            D4ToolButton(FluentIcon.Add, onClick = { zoomBy(1.14f) }, label = "+")
+            D4ToolButton(FluentIcon.Add, onClick = { zoomBy(1.14f) }, label = "+", description = L10n.t("cmp.d4.canvas.zoomIn"))
             D4ToolButton(FluentIcon.Scan, onClick = { fit() }, label = L10n.t("cmp.d4.canvas.fit"))
         }
         // ── 画布 ──
@@ -240,10 +323,28 @@ private fun CanvasViewport(
                         while (true) {
                             val event = awaitPointerEvent()
                             if (event.type == PointerEventType.Scroll) {
-                                val dy = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                                if (dy != 0f) {
-                                    event.changes.forEach { it.consume() }
-                                    zoomBy(if (dy < 0f) 1.08f else 0.92f)
+                                val change = event.changes.firstOrNull() ?: continue
+                                val delta = change.scrollDelta
+                                if (delta.x == 0f && delta.y == 0f) continue
+                                event.changes.forEach { it.consume() }
+                                val w = viewport.width.toFloat()
+                                val h = viewport.height.toFloat()
+                                if (w <= 0f || h <= 0f) continue
+                                val zoomModifier = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
+                                if (zoomModifier) {
+                                    if (delta.y != 0f) {
+                                        val factor = if (delta.y < 0f) 1.08f else 0.92f
+                                        val (nextZoom, nextPan) = zoomAtPoint(w, h, zoomFactor, pan.x, pan.y, factor, change.position)
+                                        zoomFactor = nextZoom
+                                        pan = nextPan
+                                    }
+                                } else {
+                                    // 无修饰滚轮 = 平移（与设计提示「拖动平移 · Ctrl+滚轮缩放」一致）。
+                                    val g = canvasGeometry(w, h, zoomFactor, pan.x, pan.y)
+                                    val nextX = pan.x - delta.x * 48f
+                                    val nextY = pan.y - delta.y * 48f
+                                    val c = clampPan(g.centeredX + nextX, g.centeredY + nextY, g.contentW, g.contentH, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
+                                    pan = Offset(c.first - g.centeredX, c.second - g.centeredY)
                                 }
                             }
                         }
@@ -252,10 +353,14 @@ private fun CanvasViewport(
                 .pointerInput(repoName) {
                     detectDragGestures { change, drag ->
                         change.consume()
+                        val w = viewport.width.toFloat()
+                        val h = viewport.height.toFloat()
+                        if (w <= 0f || h <= 0f) return@detectDragGestures
+                        val g = canvasGeometry(w, h, zoomFactor, pan.x, pan.y)
                         val nextX = pan.x + drag.x
                         val nextY = pan.y + drag.y
-                        val c = clampPan(centeredX + nextX, centeredY + nextY, contentW, contentH, vw.coerceAtLeast(1f), vh.coerceAtLeast(1f))
-                        pan = Offset(c.first - centeredX, c.second - centeredY)
+                        val c = clampPan(g.centeredX + nextX, g.centeredY + nextY, g.contentW, g.contentH, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
+                        pan = Offset(c.first - g.centeredX, c.second - g.centeredY)
                     }
                 },
         ) {
@@ -265,10 +370,10 @@ private fun CanvasViewport(
                     .size(CANVAS_W.dp, CANVAS_H.dp)
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(0f, 0f)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = clamped.first
-                        translationY = clamped.second
+                        scaleX = geo.scale
+                        scaleY = geo.scale
+                        translationX = geo.offsetX
+                        translationY = geo.offsetY
                     },
             ) {
                 CanvasMatBackdrop(Modifier.matchParentSize())
@@ -304,7 +409,7 @@ private fun CanvasViewport(
                     )
                 }
                 CanvasObjectHost(CanvasObjectId.DOCS, layout.getValue(CanvasObjectId.DOCS)) {
-                    DocsStackObject(project, docsPayload)
+                    DocsStackObject(project, docsPayload, onOpenDoc = onOpenDoc)
                 }
                 CanvasObjectHost(CanvasObjectId.PULSE, layout.getValue(CanvasObjectId.PULSE)) {
                     PulseObject(project)
@@ -360,9 +465,10 @@ private fun UpdateRailObject(
             }
         }
         Spacer(Modifier.height(Space.sm))
+        val failedResult = lastResult?.contains("✗") == true
         Text(
             lastResult ?: lastError ?: project?.headline ?: "浅更新拉代码；深更新让 Agent 同步文档",
-            style = Type.body, color = if (lastError != null) Palette.AmberText else Palette.TextSecondary,
+            style = Type.body, color = if (lastError != null || failedResult) Palette.AmberText else Palette.TextSecondary,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(Space.sm))
@@ -500,7 +606,7 @@ private fun ThreadsObject(
             if (threads.any { it.running }) {
                 D4LiveDot(Palette.Accent, size = 8.dp)
             }
-            D4ToolButton(FluentIcon.History, onClick = onOpenLog, label = "")
+            D4ToolButton(FluentIcon.History, onClick = onOpenLog, description = L10n.t("cmp.ai.logTitle"))
         }
         Spacer(Modifier.height(Space.sm))
         if (pendingPermission != null) {
@@ -554,7 +660,7 @@ private fun ThreadRow(t: ThreadSummary) {
 }
 
 @Composable
-private fun DocsStackObject(project: Project?, payload: canopy.engine.DocsPayload?) {
+private fun DocsStackObject(project: Project?, payload: canopy.engine.DocsPayload?, onOpenDoc: (String) -> Unit) {
     val stack = docStack(project, payload)
     D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
         D4ObjectTitle(L10n.t("cmp.d4.canvas.docs"), FluentIcon.DocumentText, tint = Palette.DeepText)
@@ -565,7 +671,13 @@ private fun DocsStackObject(project: Project?, payload: canopy.engine.DocsPayloa
             else -> {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     stack.forEach { d ->
-                        D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.sm, vertical = Space.xs)) {
+                        val docInteraction = remember(d.file) { MutableInteractionSource() }
+                        D4Inset(
+                            Modifier.fillMaxWidth().clickable(
+                                interactionSource = docInteraction, indication = null,
+                            ) { onOpenDoc(d.file) },
+                            PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                        ) {
                             IconBox(
                                 if (d.exists == true) FluentIcon.DocumentCheckmark else FluentIcon.DocumentText,
                                 size = 16.dp,
@@ -606,6 +718,24 @@ private fun PulseObject(project: Project?) {
             PulseMetric("提交", facts.commits?.toString() ?: "?", Modifier.weight(1f))
             PulseMetric("文档", facts.docs?.let { "$it 份" } ?: "?", Modifier.weight(1f))
         }
+        // 引擎的分支/合并建议也在画布上披露；没有 mergeHint（当前就在默认分支）时显示分支对照。
+        if (project != null) {
+            val hint = project.mergeHint
+            val branchLine = if (hint != null) {
+                L10n.t("cmp.detail.mergeHint", hint.description, hint.ahead, hint.behind)
+            } else {
+                L10n.t(
+                    "cmp.detail.branchLine",
+                    project.currentBranch?.takeIf { it.isNotBlank() } ?: "?",
+                    project.defaultBranch?.takeIf { it.isNotBlank() } ?: "?",
+                )
+            }
+            Text(
+                branchLine, style = Type.micro,
+                color = if (hint != null) Palette.AccentText else Palette.TextTertiary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -625,7 +755,7 @@ private fun LedgerObject(project: Project?, onOpenCommit: () -> Unit) {
     val journal = project?.journal.orEmpty().takeLast(4).reversed()
     D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
         D4ObjectTitle(L10n.t("cmp.d4.canvas.ledger"), FluentIcon.History, tint = Palette.AccentText) {
-            D4ToolButton(FluentIcon.Open, onClick = onOpenCommit, label = "提交")
+            D4ToolButton(FluentIcon.Open, onClick = onOpenCommit, label = L10n.t("gitop.commit"))
         }
         Spacer(Modifier.height(Space.sm))
         if (project != null && !project.isReadable) {

@@ -1749,10 +1749,11 @@ sidecar），不提供裸 deb 作为发行路径。
     映射权限策略——只读默认只挑 reject 选项（无 reject 宁可 cancelled，绝不挑 allow）；「每次询问」挂
     `AcpPermissionCenter`，由画布线程物件或根权限卡片的「允许一次 / 拒绝」回应；仅「允许写操作」自动挑 allow。
     响应校验 optionId 属于原请求。取消/关闭会终止进程树并释放 pending。
-- 判据：新增 `DesktopV4Test`（12 条）、`AcpAgentTest`（含纯规则、注册表 46 条快照 / 平台映射 / npx 缓存与
-  PATH 别名解析 / 注入探测、真实 fake-ACP Python 子进程握手、只读拒绝与 ASK 权限桥接、authMethods 提示、
-  stderr 原因保留，共 19 条）、`SystemMotionTest`（3 条）、`DesktopV4PrefsUiTest`（外观 14 卡 / 通用 / 开源感谢
-  语义与分类切换，共 2 条，可选用 `CANOPY_V4_CAPTURE` 离屏截图）。禁用缓存全量 **472 项，471 passed / 1 skipped / 0 failed**
+- 判据：新增 `DesktopV4Test`（15 条，含画布几何/锚点缩放/快捷键桥）、`AcpAgentTest`（含纯规则、注册表 46 条快照 /
+  平台映射 / npx 缓存与 PATH 别名解析 / 注入探测、真实 fake-ACP Python 子进程握手、只读拒绝与 ASK 权限桥接、
+  authMethods 提示、stderr 原因保留，共 18 条）、`SystemMotionTest`（3 条）、`DesktopV4PrefsUiTest`（外观 14 卡 /
+  通用 / 开源感谢语义与分类切换，共 2 条，可选用 `CANOPY_V4_CAPTURE` 离屏截图）、`DesktopV4InteractionTest`
+  （仓库行菜单删除不误开画布 / 行点击 / 偏好 Esc 关闭，共 3 条）。禁用缓存全量 **477 项，476 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的 SkinContrastAudit）。负控真红后还原：①待处理排除读不出来项目
   （expected [dirty, broken] vs [dirty]）；②Agent 列表去掉内置首项（expected builtin vs claude-code）；
   ③ACP 只读权限改成自动 allow（expected reject-once vs allow-once）；④禁用注册表解析入口后
@@ -1778,3 +1779,55 @@ sidecar），不提供裸 deb 作为发行路径。
   fake-ACP 子进程覆盖 session/prompt 流式与权限路径）；注册表安装未做应用内安装器；
   扫描仓库沿用旧 `ScanSheet`（功能/主题一致，未重做 v0.4 光束定制）；旧平台目录移除后 `scripts/gen_l10n.py`
   的 mac 源不存在，脚本仅历史参考，CMP 新文案维护在 `L10nCmpKeys.kt`；旧发行包未在本分支重打。
+
+## v0.4 完成度审计与补缺（2026-12-18）
+
+- 用户口径：审计 UI 是否做完、交互是否做好、动画流畅度、性能优化、冗余代码/逻辑、引擎能力是否充分发挥、
+  两个图谱的渲染嵌入是否保持旧 CMP 逻辑。按这七项逐条查代码与运行行为，能补的真缺口本轮补齐。
+- 引擎能力补缺：
+  - 批量更新：顶栏「操作」菜单补回全部浅更新 / 全部深更新 → `requestBulkUpdate`，复用既有告知式确认框与
+    结果面板（已挂载），不再只有单仓库画布更新。
+  - 定时更新：偏好「通用」页复用 `SchedulePane`（改为 internal），恢复 AutoUpdateSettings 间隔/深浅轨写入与
+    定时器接线；不新造第二套配置。
+  - Git 操作：画布页头新增 Git 菜单（提交单 + pull / push / fetch / stash / unstash，白名单六操作）并展示
+    `gitFeedback` 输出/失败原因；此前新画布只有提交入口，五操作用户不可达。
+  - 文档正文：画布文档堆行可点开模态阅读器，引擎 `docs` Markdown 用 `MarkdownText` 原生渲染（未披露 /
+    空文件 / 不可读分开说明；不起 WebView）。
+  - 分支与合并建议：仓库脉搏物件补 `mergeHint`（无建议时显示当前/默认分支对照）；孤儿里程碑的「打开项目」
+    按在册仓库名禁用，避免落到空画布。
+  - 项目群 AI 说明：综合预览页头恢复「项目群说明」入口（`briefTask(null)` → AgentSheet）。
+  - 图谱 confidence / patchcheck：深链与 Ctrl+7/8 都会打开 GraphPage(INDEX) 且传
+    `initialConfidenceEvaluation = true`；无 `--project` 的图谱深链在仓库列表到达后选第一个可读仓库，
+    不再停在空画布。
+- 交互补缺：
+  - 快捷键桥：旧 `AppShortcuts` 直接写 `AppModel.route`，新外壳状态不跟随。新增 `DesktopBridge`：
+    AWT 线程只转交导航（Ctrl+1/2/3/4/7/8）与设置请求（Ctrl+,），刷新/深浅更新/停止仍走 `model.runShortcut`
+    （同一范围与确认口径）；`DesktopV4App` 收集后驱动新视图状态。旧外壳未挂桥时回退原逻辑。
+  - Ctrl+F：新侧栏搜索框挂了 `SidebarSearchFocus.requester`；偏好 Esc 关闭已有测试；工具按钮补
+    contentDescription（图标按钮不再无语义）。
+  - 画布：无修饰滚轮改为平移、Ctrl/⌘+滚轮以光标为锚点缩放（`canvasGeometry` / `zoomAtPoint` 纯函数，
+    拖动与滚轮每次按当前状态重算几何，修掉 pointerInput 闭包捕获旧尺寸/缩放导致拖动限幅错误）；滚轮事件
+    consume 与工具栏共用同一缩放边界（`clampZoom` 不再只被测试调用）。
+- 动画与性能：
+  - `D4LiveDot`：减少动效或非活动时彻底静止；活动态脉冲值只在 graphicsLayer 绘制期读取，消除侧栏/顶栏
+    多个活点导致的逐帧重组。
+  - `D4Card`：悬停底色/描边改 `animateTone + toneFill/toneStroke` 绘制期动画，hover sheen 接成真实
+    `Animatable + drawWithContent`（不读组合期 State）；删掉原先未接线的 `D4SheenOverlay` 死代码；
+    移除未用 import / 死参数（卡片 fill 等）。
+  - 里程碑彩纸：`playing` 状态驱动、进度只在 Canvas 绘制期读，避免庆祝动画逐帧重组整页。
+  - ACP：注册表解析缓存；探测仍并行（4 线程、6s 超时 + 后代进程清理）、不联网安装；移除旧
+    `ACP_AGENT_SPECS`/`discoverAcpAgents`/`findAcpExecutable` 重复探测路径（仅保留注册表驱动一条），
+    相关测试改用显式 spec 与注册表注入探测。
+- 图谱渲染嵌入：`GraphPages.kt` / `GraphEmbed.kt` / `HtmlWebView.kt` 与本分支起点 `49481e3` 对比零改动；
+  新外壳仍以原 `GraphPage(model, kind, repo, initialConfidenceEvaluation)` 在内容区整页渲染（非弹窗），
+  「返回仓库」仍走 `model.goRoute(PROJECT)` 并回到任务画布，WebView 仍只在 GraphPages 内调用。
+  真窗口对照：同环境下旧 `SidebarShell` 与新 `DesktopV4App` 打开 vtest 图谱页均为页头正常、WebView 正文
+  未可见（vtest 当前产物为 0 files；桌面存在锁屏窗口，无法交互定位），两边行为一致，未改图谱实现。
+- 判据：新增画布几何/锚点缩放/快捷键桥判据（DesktopV4Test 15 条）、`DesktopV4InteractionTest` 3 条
+  （仓库行菜单删除不触发打开、行点击打开、偏好 Esc 关闭）。禁用缓存全量 **477 项，476 passed / 1 skipped /
+  0 failed**。负控：`zoomAtPoint` 去掉锚点补偿 →「光标下的画布点缩放后应保持不动」真红；禁用注册表解析 →
+  `resolvesCachedNpxPackageAndPathAliasesWithRegistryArgs` 真红；前轮三项负控仍有效。
+- 仍属已知边界：真窗口动画流畅度只做了结构优化与语义/交互测试，未在解锁桌面上做逐帧 FPS 采样；扫描仓库
+  沿用既有 ScanSheet 视觉（功能/主题一致）；偏好是窗口内模态而非独立原生 Settings 窗口；Board 视图合并进
+  综合预览的活跃/待处理面板，不设独立页（Ctrl+2 回落到综合预览）；WebView 本体未改，锁屏环境下未做图谱
+  内交互复验；安装包未重打。

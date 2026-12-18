@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -34,15 +35,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import canopy.agent.AcpPermissionCenter
-import canopy.engine.DocsPayload
 import canopy.engine.Milestone
-import canopy.engine.MilestoneList
 import canopy.engine.Project
 import canopy.engine.StatusEnvelope
 import canopy.ui.AgentBulkResultSheet
 import canopy.ui.AgentSheet
 import canopy.ui.AiActivitySheet
-import canopy.ui.AppLanguage
 import canopy.ui.AppModel
 import canopy.ui.BulkUpdateConfirmDialog
 import canopy.ui.CommitSheet
@@ -60,25 +58,24 @@ import canopy.ui.GraphPage
 import canopy.ui.IconBox
 import canopy.ui.L10n
 import canopy.ui.LoadState
-import canopy.ui.MarkdownText
 import canopy.ui.Material
 import canopy.ui.MilestoneFormContent
 import canopy.ui.Motion
 import canopy.ui.Palette
 import canopy.ui.Radius
 import canopy.ui.ScanSheet
+import canopy.ui.ShortcutMap
+import canopy.ui.SidebarSearchFocus
 import canopy.ui.SheetPresence
 import canopy.ui.SheetSurface
 import canopy.ui.Space
 import canopy.ui.Type
 import canopy.ui.askMilestoneConfirm
 import canopy.ui.askRemoveProjectConfirm
+import canopy.ui.briefTask
 import canopy.ui.dashKpis
 import canopy.ui.retainLast
-import canopy.ui.skinShadow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import java.awt.Desktop
 import java.net.URI
 
@@ -107,9 +104,12 @@ fun DesktopV4App(
     val lastError by model.lastError.collectAsState()
 
     val initialKind = remember(initialSection) { graphKindOf(initialSection) }
-    var section by remember { mutableStateOf(deskSectionFor(initialSection, initialProject)) }
+    var section by remember { mutableStateOf(if (initialKind != null) DeskSection.CANVAS else deskSectionFor(initialSection, initialProject)) }
     var selectedRepo by remember { mutableStateOf(initialProject?.takeIf { it.isNotBlank() }) }
     var graphKind by remember { mutableStateOf(initialKind) }
+    var graphConfidence by remember {
+        mutableStateOf(initialSection?.trim()?.lowercase() in setOf("confidence", "patchcheck"))
+    }
     var prefsOpen by remember { mutableStateOf(initialSection?.trim()?.lowercase() == "settings") }
     var prefsTab by remember { mutableStateOf(PrefsTab.AGENT) }
     var search by remember { mutableStateOf("") }
@@ -118,34 +118,41 @@ fun DesktopV4App(
     LaunchedEffect(initialSection, initialProject) {
         val s = initialSection?.trim()?.lowercase().orEmpty()
         val p = initialProject?.takeIf { it.isNotBlank() }
-        if (p != null) {
-            selectedRepo = p
-            if (s == "graph" || s == "confidence" || s == "arch") {
+        val kind = graphKindOf(s)
+        when {
+            kind != null -> {
                 section = DeskSection.CANVAS
-                graphKind = graphKindOf(s)
-                model.goRoute(graphKind!!.route, p)
-            } else {
+                graphKind = kind
+                graphConfidence = s == "confidence" || s == "patchcheck"
+                if (p != null) {
+                    selectedRepo = p
+                    model.goRoute(kind.route, p)
+                }
+            }
+            p != null -> {
+                selectedRepo = p
                 section = DeskSection.CANVAS
                 graphKind = null
+                graphConfidence = false
                 model.goRoute(AppModel.Route.PROJECT, p)
             }
-        } else if (s == "milestones") {
-            section = DeskSection.MILESTONES
-            model.goRoute(AppModel.Route.MILESTONES)
-        } else if (s == "graph" || s == "confidence" || s == "arch") {
-            section = DeskSection.CANVAS
-            graphKind = graphKindOf(s)
-            legacySelected?.let { selectedRepo = it }
+            s == "milestones" -> {
+                section = DeskSection.MILESTONES
+                model.goRoute(AppModel.Route.MILESTONES)
+            }
         }
     }
-    // graph 深链未带 project：引擎选中的第一个可读仓库落地后补进状态。
-    LaunchedEffect(legacySelected, graphKind) {
-        if (graphKind != null && selectedRepo == null && legacySelected != null) selectedRepo = legacySelected
+    // graph 深链未带 project：优先取 model 已选中的仓库，否则等仓库列表到达后取第一个可读仓库。
+    LaunchedEffect(legacySelected, graphKind, projects) {
+        if (graphKind != null && selectedRepo == null) {
+            selectedRepo = legacySelected ?: projects.firstOrNull { it.isReadable }?.name ?: projects.firstOrNull()?.name
+        }
     }
     // 图谱页「返回仓库」走 model.goRoute(PROJECT, name)：清掉图谱覆盖层，回到任务画布。
     LaunchedEffect(legacyRoute) {
         if (graphKind != null && (legacyRoute == AppModel.Route.PROJECT)) {
             graphKind = null
+            graphConfidence = false
             section = DeskSection.CANVAS
             selectedRepo = legacySelected ?: selectedRepo
         }
@@ -154,11 +161,13 @@ fun DesktopV4App(
     fun openOverview() {
         section = DeskSection.OVERVIEW
         graphKind = null
+        graphConfidence = false
         model.goRoute(AppModel.Route.DASHBOARD)
     }
     fun openMilestones() {
         section = DeskSection.MILESTONES
         graphKind = null
+        graphConfidence = false
         model.goRoute(AppModel.Route.MILESTONES)
     }
     fun openRepo(name: String) {
@@ -166,16 +175,55 @@ fun DesktopV4App(
         selectedRepo = name
         section = DeskSection.CANVAS
         graphKind = null
+        graphConfidence = false
         model.goRoute(AppModel.Route.PROJECT, name)
     }
-    fun openGraph(kind: GraphKind) {
-        val repo = selectedRepo ?: return
+    fun openGraph(kind: GraphKind, confidence: Boolean = false) {
+        val repo = selectedRepo
+            ?: projects.firstOrNull { it.isReadable }?.name
+            ?: projects.firstOrNull()?.name
+            ?: return
+        selectedRepo = repo
+        section = DeskSection.CANVAS
         graphKind = kind
+        graphConfidence = confidence
         model.goRoute(kind.route, repo)
     }
     fun openPrefs(tab: PrefsTab) {
         prefsTab = tab
         prefsOpen = true
+    }
+
+    // AWT 快捷键桥：导航 / 设置动作落到新外壳状态（刷新、深浅更新、停止仍走 model.runShortcut）。
+    DisposableEffect(Unit) {
+        DesktopBridge.active = true
+        onDispose { DesktopBridge.active = false }
+    }
+    LaunchedEffect(Unit) {
+        DesktopBridge.commands.collect { action ->
+            when (action) {
+                ShortcutMap.Action.DASHBOARD, ShortcutMap.Action.BOARD -> openOverview()
+                ShortcutMap.Action.MILESTONES -> openMilestones()
+                ShortcutMap.Action.CURRENT_PROJECT -> {
+                    if (section != DeskSection.CANVAS || selectedRepo == null) {
+                        val first = projects.firstOrNull { it.isReadable } ?: projects.firstOrNull()
+                        first?.let { openRepo(it.name) }
+                    }
+                }
+                ShortcutMap.Action.CONFIDENCE, ShortcutMap.Action.PATCHCHECK ->
+                    openGraph(GraphKind.INDEX, confidence = true)
+                else -> Unit
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        DesktopBridge.prefsRequests.collect { tab ->
+            if (tab != null) {
+                prefsTab = tab
+                prefsOpen = true
+                DesktopBridge.consumePrefs()
+            }
+        }
     }
 
     val currentTitle = when {
@@ -224,7 +272,7 @@ fun DesktopV4App(
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when {
-                                graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!)
+                                graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!, initialConfidenceEvaluation = graphConfidence)
                                 section == DeskSection.OVERVIEW -> OverviewPage(
                                     model = model,
                                     status = status,
@@ -244,7 +292,7 @@ fun DesktopV4App(
                                     repoName = selectedRepo,
                                     projects = projects,
                                     onBack = ::openOverview,
-                                    onOpenGraph = ::openGraph,
+                                    onOpenGraph = { openGraph(it, confidence = false) },
                                 )
                             }
                         }
@@ -388,6 +436,14 @@ private fun DesktopTopBar(
                     onClick = { close(); model.refreshAll() },
                 )
                 DropdownMenuItem(
+                    text = { Text(L10n.t("update.shallowAll"), style = Type.body) },
+                    onClick = { close(); model.requestBulkUpdate(deep = false) },
+                )
+                DropdownMenuItem(
+                    text = { Text(L10n.t("update.deepAll"), style = Type.body) },
+                    onClick = { close(); model.requestBulkUpdate(deep = true) },
+                )
+                DropdownMenuItem(
                     text = { Text(L10n.t("cmp.ai.logTitle"), style = Type.body) },
                     onClick = { close(); model.openAiLog() },
                 )
@@ -490,7 +546,7 @@ private fun DesktopSidebar(
             D4TextField(
                 value = search,
                 onValueChange = onSearch,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(SidebarSearchFocus.requester),
                 placeholder = L10n.t("cmp.d4.search"),
             )
         }
@@ -539,7 +595,7 @@ private fun DesktopSidebar(
                 Text(if (refreshing) "刷新中…" else L10n.t("cmp.d4.status.connected"), style = Type.micro, color = Palette.TextSecondary, maxLines = 1)
                 Text(lastRefreshed?.let { "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}" } ?: "—", style = Type.micro, color = Palette.TextTertiary)
             }
-            D4ToolButton(FluentIcon.ArrowSync, onClick = { model.refreshAll() }, enabled = !refreshing)
+            D4ToolButton(FluentIcon.ArrowSync, onClick = { model.refreshAll() }, enabled = !refreshing, description = L10n.t("toolbar.refresh"))
         }
     }
 }
@@ -594,7 +650,7 @@ private fun SideNavItem(
 }
 
 @Composable
-private fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
+internal fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
     var menuOpen by remember(project.name) { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -659,6 +715,7 @@ private fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, on
                     FluentIcon.MoreVertical,
                     onClick = { menuOpen = true },
                     tint = Palette.TextSecondary,
+                    description = L10n.t("cmp.repo.actions"),
                 )
             }
             DropdownMenu(
@@ -716,6 +773,12 @@ private fun OverviewPage(
                     Spacer(Modifier.height(Space.xs))
                     Text(L10n.t("cmp.d4.overview.sub"), style = Type.label, color = Palette.TextSecondary)
                 }
+                D4MiniButton(
+                    L10n.t("brief.button"),
+                    { model.openAgent(briefTask(null), L10n.t("brief.button")) },
+                    icon = FluentIcon.Sparkle,
+                )
+                Spacer(Modifier.width(Space.sm))
                 D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
             }
         }
@@ -743,7 +806,13 @@ private fun OverviewPage(
                             Spacer(Modifier.height(Space.xs))
                             Text(L10n.t("cmp.dash.heroEmptyBody"), style = Type.label, color = Palette.TextSecondary)
                         }
-                        D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
+                        D4MiniButton(
+                    L10n.t("brief.button"),
+                    { model.openAgent(briefTask(null), L10n.t("brief.button")) },
+                    icon = FluentIcon.Sparkle,
+                )
+                Spacer(Modifier.width(Space.sm))
+                D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Scan)
                     }
                 }
             }
@@ -834,7 +903,7 @@ private fun OverviewPage(
                         D4Card(Modifier.fillMaxWidth()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(L10n.t("cmp.d4.preview.threads"), style = Type.section, modifier = Modifier.weight(1f))
-                                D4ToolButton(FluentIcon.History, onClick = { model.openAiLog() })
+                                D4ToolButton(FluentIcon.History, onClick = { model.openAiLog() }, description = L10n.t("cmp.ai.logTitle"))
                             }
                             Spacer(Modifier.height(Space.sm))
                             if (threads.isEmpty()) {
@@ -1100,6 +1169,7 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
     val filtered = remember(all, projectFilter, bucket, query) { filterMilestones(all, projectFilter, bucket, query) }
     val selected = filtered.firstOrNull { it.id == selectedId } ?: filtered.firstOrNull()
     val tally = remember(filtered) { DashMilestoneScope.tally(filtered) }
+    val knownProjectNames = remember(projects) { projects.map { it.name }.toSet() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = Space.xl, vertical = Space.lg)) {
@@ -1175,6 +1245,7 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
                         filtered = filtered,
                         selected = selected,
                         projectFilter = projectFilter,
+                        knownProjects = knownProjectNames,
                         busy = busyAction,
                         onSelect = { selectedId = it.id },
                         onOpenRepo = onOpenRepo,
@@ -1212,6 +1283,7 @@ private fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onOp
                             filtered = filtered,
                             selected = selected,
                             projectFilter = projectFilter,
+                            knownProjects = knownProjectNames,
                             busy = busyAction,
                             onSelect = { selectedId = it.id },
                             onOpenRepo = onOpenRepo,
@@ -1274,6 +1346,7 @@ private fun MilestonePanes(
     filtered: List<Milestone>,
     selected: Milestone?,
     projectFilter: String?,
+    knownProjects: Set<String>,
     busy: Boolean,
     onSelect: (Milestone) -> Unit,
     onOpenRepo: (String) -> Unit,
@@ -1384,7 +1457,7 @@ private fun MilestonePanes(
                             D4MiniButton(L10n.t("ms.action.drop"), { onDrop(m) }, enabled = !busy, icon = FluentIcon.FlagOff)
                         }
                         Spacer(Modifier.weight(1f))
-                        D4MiniButton(L10n.t("ms.action.openProject"), { onOpenRepo(m.projectName) }, enabled = m.projectName.isNotBlank(), icon = FluentIcon.Open)
+                        D4MiniButton(L10n.t("ms.action.openProject"), { onOpenRepo(m.projectName) }, enabled = m.projectName in knownProjects, icon = FluentIcon.Open)
                         D4MiniButton(L10n.t("ms.row.delete"), { onRemove(m) }, enabled = !busy, icon = FluentIcon.Delete, container = Palette.Red.copy(alpha = 0.16f), onContainer = Palette.RedText)
                     }
                 }
@@ -1403,16 +1476,23 @@ private fun DetailLine(label: String, value: String) {
 
 @Composable
 private fun MilestoneConfetti(tick: Int, modifier: Modifier = Modifier) {
+    // 动画进度只在 Canvas 绘制期读取；playing 切换由协程驱动，逐帧不重组里程碑页。
     val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    var playing by remember { mutableStateOf(false) }
     LaunchedEffect(tick) {
-        if (tick <= 0) return@LaunchedEffect
-        if (Motion.reducedMotion) return@LaunchedEffect
+        if (tick <= 0 || Motion.reducedMotion) {
+            playing = false
+            progress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        playing = true
         progress.snapTo(0f)
-        progress.animateTo(1f, androidx.compose.animation.core.tween(1100, easing = Motion.easeOut))
+        progress.animateTo(1f, androidx.compose.animation.core.tween(Motion.duration(1100), easing = Motion.easeOut))
+        playing = false
     }
-    if (tick > 0 && !Motion.reducedMotion && progress.value > 0f && progress.value < 1f) {
-        val p = progress.value
+    if (playing) {
         androidx.compose.foundation.Canvas(modifier) {
+            val p = progress.value
             val colors = Composition12
             val cx = size.width * 0.5f
             val cy = size.height * 0.42f

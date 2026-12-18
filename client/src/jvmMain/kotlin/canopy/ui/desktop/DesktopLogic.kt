@@ -9,11 +9,11 @@ import canopy.ai.AiLogEntry
 import canopy.ai.AiOperationKind
 import canopy.ai.AiOperationStatus
 import canopy.engine.CommitTypeCount
-import canopy.engine.DocEntry
 import canopy.engine.DocsPayload
 import canopy.engine.LangCount
 import canopy.engine.Milestone
 import canopy.engine.Project
+import androidx.compose.ui.geometry.Offset
 import canopy.ui.DashSpan
 import canopy.ui.Liveness
 import canopy.ui.daysSinceLastCommit
@@ -314,3 +314,61 @@ fun activeWithin(projects: List<Project>, span: DashSpan): List<Project> =
 
 fun commitMixWithin(projects: List<Project>, span: DashSpan, limit: Int = 5): List<CommitTypeCount> =
     aggregateCommitTypes(activeWithin(projects, span)).take(limit)
+
+/** 画布某一帧的几何：内容缩放、居中后的偏移、被 clampPan 限幅后的可见偏移。 */
+data class CanvasGeometry(
+    val scale: Float,
+    val offsetX: Float,
+    val offsetY: Float,
+    val centeredX: Float,
+    val centeredY: Float,
+    val contentW: Float,
+    val contentH: Float,
+)
+
+fun canvasGeometry(
+    viewportW: Float,
+    viewportH: Float,
+    zoomFactor: Float,
+    panX: Float,
+    panY: Float,
+): CanvasGeometry {
+    val base = fitScale(viewportW, viewportH)
+    val scale = (base * zoomFactor).coerceIn(0.35f, 1.6f)
+    val contentW = CANVAS_W * scale
+    val contentH = CANVAS_H * scale
+    val centeredX = (viewportW - contentW) / 2f
+    val centeredY = (viewportH - contentH) / 2f
+    val (dx, dy) = clampPan(
+        centeredX + panX, centeredY + panY,
+        contentW, contentH,
+        viewportW.coerceAtLeast(1f), viewportH.coerceAtLeast(1f),
+    )
+    return CanvasGeometry(scale, dx, dy, centeredX, centeredY, contentW, contentH)
+}
+
+/** 以 anchor 为锚点缩放（光标下的画布点保持不动）；返回 (新 zoomFactor, 新 pan)。 */
+fun zoomAtPoint(
+    viewportW: Float,
+    viewportH: Float,
+    oldZoomFactor: Float,
+    panX: Float,
+    panY: Float,
+    factor: Float,
+    anchor: Offset,
+): Pair<Float, Offset> {
+    val old = canvasGeometry(viewportW, viewportH, oldZoomFactor, panX, panY)
+    val newZoom = clampZoom(oldZoomFactor * factor)
+    val base = fitScale(viewportW, viewportH)
+    val newScale = (base * newZoom).coerceIn(0.35f, 1.6f)
+    val contentX = (anchor.x - old.offsetX) / old.scale
+    val contentY = (anchor.y - old.offsetY) / old.scale
+    val newW = CANVAS_W * newScale
+    val newH = CANVAS_H * newScale
+    val newCenteredX = (viewportW - newW) / 2f
+    val newCenteredY = (viewportH - newH) / 2f
+    val rawPanX = anchor.x - contentX * newScale - newCenteredX
+    val rawPanY = anchor.y - contentY * newScale - newCenteredY
+    val checked = canvasGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY)
+    return newZoom to Offset(checked.offsetX - newCenteredX, checked.offsetY - newCenteredY)
+}

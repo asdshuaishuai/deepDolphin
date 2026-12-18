@@ -19,7 +19,6 @@ import canopy.agent.AcpPermissionOption
 import canopy.agent.AcpStatus
 import canopy.agent.PendingPermission
 import canopy.agent.choosePermissionOption
-import canopy.agent.sessionErrorStatus
 import canopy.engine.Engine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

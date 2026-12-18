@@ -13,6 +13,8 @@ import canopy.engine.DocsPayload
 import canopy.engine.Milestone
 import canopy.engine.Project
 import canopy.engine.UpdateReceipt
+import canopy.ui.ShortcutMap
+import androidx.compose.ui.geometry.Offset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -200,4 +202,56 @@ class DesktopV4Test {
         assertTrue(repoCardSummary(p).contains("路径不存在或卷未挂载"))
         assertEquals("读不出来", repoStatusLabel(p))
     }
+
+    @Test
+    fun canvasGeometryCentersAndClamps() {
+        val g = canvasGeometry(1000f, 600f, 1f, 0f, 0f)
+        assertTrue(g.scale > 0f)
+        assertTrue(g.offsetX >= 0f, "适配后的画布应在视口内")
+        assertTrue(g.offsetY >= 0f, "适配后的画布应在视口内")
+        assertEquals((1000f - g.contentW) / 2f, g.offsetX, 0.01f)
+        assertEquals((600f - g.contentH) / 2f, g.offsetY, 0.01f)
+    }
+
+    @Test
+    fun zoomAtPointKeepsAnchorContentFixedAndRespectsZoomBounds() {
+        val vw = 1000f
+        val vh = 620f
+        val zoom = 1f
+        val pan = Offset(12f, -16f)
+        val anchor = Offset(430f, 280f)
+        val old = canvasGeometry(vw, vh, zoom, pan.x, pan.y)
+        val contentX = (anchor.x - old.offsetX) / old.scale
+        val contentY = (anchor.y - old.offsetY) / old.scale
+        val (newZoom, newPan) = zoomAtPoint(vw, vh, zoom, pan.x, pan.y, 1.25f, anchor)
+        assertTrue(newZoom > zoom)
+        val next = canvasGeometry(vw, vh, newZoom, newPan.x, newPan.y)
+        assertEquals(contentX, (anchor.x - next.offsetX) / next.scale, 1.5f, "光标下的画布点缩放后应保持不动")
+        assertEquals(contentY, (anchor.y - next.offsetY) / next.scale, 1.5f, "光标下的画布点缩放后应保持不动")
+        val (maxZoom, _) = zoomAtPoint(vw, vh, zoom, pan.x, pan.y, 99f, anchor)
+        assertEquals(CANVAS_MAX_ZOOM, maxZoom)
+        val (minZoom, _) = zoomAtPoint(vw, vh, zoom, pan.x, pan.y, 0.001f, anchor)
+        assertEquals(CANVAS_MIN_ZOOM, minZoom)
+        // 工具条按钮等价于以视口中心为锚点
+        val centerOld = canvasGeometry(vw, vh, zoom, pan.x, pan.y)
+        val centerAnchor = Offset(vw / 2f, vh / 2f)
+        val cx = (centerAnchor.x - centerOld.offsetX) / centerOld.scale
+        val (cz, cp) = zoomAtPoint(vw, vh, zoom, pan.x, pan.y, 0.9f, centerAnchor)
+        val centerNew = canvasGeometry(vw, vh, cz, cp.x, cp.y)
+        assertEquals(cx, (centerAnchor.x - centerNew.offsetX) / centerNew.scale, 1.5f)
+    }
+
+
+    @Test
+    fun desktopBridgeOnlyRoutesNavigationActions() {
+        listOf(
+            ShortcutMap.Action.DASHBOARD, ShortcutMap.Action.BOARD, ShortcutMap.Action.MILESTONES,
+            ShortcutMap.Action.CONFIDENCE, ShortcutMap.Action.PATCHCHECK, ShortcutMap.Action.CURRENT_PROJECT,
+        ).forEach { assertTrue(DesktopBridge.isNavigation(it), "$it 应走桌面导航桥") }
+        listOf(
+            ShortcutMap.Action.SETTINGS, ShortcutMap.Action.REFRESH, ShortcutMap.Action.SHALLOW_UPDATE,
+            ShortcutMap.Action.DEEP_UPDATE, ShortcutMap.Action.STOP_UPDATE, ShortcutMap.Action.FOCUS_SEARCH,
+        ).forEach { assertFalse(DesktopBridge.isNavigation(it), "$it 不应被导航桥吞掉") }
+    }
+
 }

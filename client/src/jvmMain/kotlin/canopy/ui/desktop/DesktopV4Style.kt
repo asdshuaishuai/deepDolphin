@@ -41,14 +41,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -56,11 +55,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import canopy.ui.Badge
+import canopy.ui.animateTone
 import canopy.ui.Emphasis
 import canopy.ui.FluentButton
 import canopy.ui.FluentIcon
@@ -77,6 +79,8 @@ import canopy.ui.readableOn
 import canopy.ui.skinGloss
 import canopy.ui.skinShadow
 import canopy.ui.standardTween
+import canopy.ui.toneFill
+import canopy.ui.toneStroke
 import canopy.ui.quickTween
 import kotlin.math.roundToLong
 
@@ -131,7 +135,6 @@ fun D4Card(
     onClick: (() -> Unit)? = null,
     padding: PaddingValues = PaddingValues(Space.lg),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
-    fill: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interactive = onClick != null
@@ -139,45 +142,75 @@ fun D4Card(
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(Radius.card)
-    val bg by androidx.compose.animation.animateColorAsState(
+    // 底色 / 描边走绘制期动画（animateTone + toneFill/toneStroke）：悬停提亮时只重绘这张卡，不重组内容。
+    val bg = animateTone(
         when {
             interactive && pressed -> Palette.CardPressed
             interactive && hovered -> Palette.CardHover
-            fill -> Palette.Card
             else -> Palette.Card
         },
-        quickTween(), label = "d4CardBg",
+        label = "d4CardBg",
     )
-    val stroke by androidx.compose.animation.animateColorAsState(
+    val stroke = animateTone(
         if (interactive && hovered) Palette.StrokeHover else Palette.Stroke,
-        quickTween(), label = "d4CardStroke",
+        label = "d4CardStroke",
     )
-    val lift by animateFloatAsState(
+    // lift / press 只在 graphicsLayer 绘制期读取，避免逐帧重组卡片。
+    val lift = animateFloatAsState(
         targetValue = if (interactive && hovered && !Motion.reducedMotion) 1f else 0f,
         animationSpec = standardTween(), label = "d4CardLift",
     )
-    val press by animateFloatAsState(
+    val press = animateFloatAsState(
         targetValue = if (interactive && pressed && !Motion.reducedMotion) 1f else 0f,
         animationSpec = quickTween(), label = "d4CardPress",
     )
+    // 悬停光扫：悬停一次扫一遍；减少动效时归零不画。进度在绘制期读取。
+    val sheen = remember { Animatable(0f) }
+    LaunchedEffect(interactive, hovered, Motion.reducedMotion) {
+        if (!interactive || !hovered || Motion.reducedMotion) {
+            sheen.snapTo(0f)
+        } else {
+            sheen.snapTo(0f)
+            sheen.animateTo(1f, tween(Motion.duration(650), easing = Motion.easeOut))
+        }
+    }
     val flavor = d4SkinFlavor()
     val hard = flavor == D4SkinFlavor.BRUTAL || flavor == D4SkinFlavor.Y2K
     Column(
         modifier
             .focusRing(enabled = interactive, radius = Radius.card)
             .graphicsLayer {
-                val liftPx = 3.dp.toPx() * lift - 1.dp.toPx() * press
-                translationY = liftPx
-                scaleX = 1f + 0.006f * lift
-                scaleY = 1f + 0.006f * lift
+                val liftValue = lift.value
+                val pressValue = press.value
+                translationY = 3.dp.toPx() * liftValue - 1.dp.toPx() * pressValue
+                scaleX = 1f + 0.006f * liftValue
+                scaleY = 1f + 0.006f * liftValue
             }
             .skinShadow(Radius.card, pressedAt = pressed)
-            .clip(shape)
-            .background(bg)
             .then(
-                if (hard) Modifier.border(Material.borderWidth.coerceAtLeast(2.dp), stroke, shape)
-                else Modifier.skinGloss(Radius.card).border(Material.borderWidth, stroke, shape)
+                if (hard) Modifier
+                    .toneFill(bg, Radius.card)
+                    .toneStroke(stroke, Material.borderWidth.coerceAtLeast(2.dp), Radius.card)
+                else Modifier
+                    .toneFill(bg, Radius.card)
+                    .skinGloss(Radius.card)
+                    .toneStroke(stroke, Material.borderWidth, Radius.card)
             )
+            .drawWithContent {
+                drawContent()
+                val p = sheen.value
+                if (p > 0.001f && p < 0.999f) {
+                    val w = size.width
+                    val x = -w * 0.35f + p * w * 1.35f
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            listOf(Color.Transparent, Skins.current.accentAlt.copy(alpha = 0.16f), Color.Transparent),
+                            startX = x,
+                            endX = x + w * 0.42f,
+                        ),
+                    )
+                }
+            }
             .hoverable(interaction, enabled = interactive)
             .then(
                 if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -254,25 +287,28 @@ fun D4ToolButton(
     active: Boolean = false,
     modifier: Modifier = Modifier,
     tint: Color = Palette.TextSecondary,
+    description: String = label,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val bg by androidx.compose.animation.animateColorAsState(
+    val bg = animateTone(
         when {
             active -> Palette.Accent.copy(alpha = 0.20f)
             pressed -> Palette.CardPressed
             hovered -> Palette.CardHover
             else -> Color.Transparent
         },
-        quickTween(), label = "d4ToolBg",
+        label = "d4ToolBg",
     )
-    val shape = RoundedCornerShape(Radius.control)
     Row(
         modifier
             .focusRing(enabled = enabled)
-            .clip(shape)
-            .background(bg)
+            .then(
+                if (description.isNotBlank()) Modifier.semantics { contentDescription = description }
+                else Modifier
+            )
+            .toneFill(bg, Radius.control)
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = if (label.isBlank()) Space.sm else Space.md, vertical = Space.sm),
@@ -355,29 +391,46 @@ fun D4ProgressRing(
     }
 }
 
-/** 活着的光点：运行中的 Agent / 引擎在线状态的小脉冲。 */
+/** 活着的光点：运行中的 Agent / 引擎在线状态的小脉冲。减少动效或非活动态完全静止。 */
 @Composable
 fun D4LiveDot(color: Color = Palette.Green, size: Dp = 8.dp, active: Boolean = true) {
+    if (!active || Motion.reducedMotion) {
+        Box(
+            Modifier.size(size).clip(RoundedCornerShape(999.dp))
+                .background(color.copy(alpha = if (active) 1f else 0.6f)),
+        )
+        return
+    }
+    // 动画值只在 graphicsLayer 绘制期读取：脉冲不触发逐帧重组（侧栏/顶栏可同时有多个活点）。
     val pulse = rememberInfiniteTransition(label = "d4Live")
-    val alpha by pulse.animateFloat(
-        initialValue = 0.35f,
+    val alphaState = pulse.animateFloat(
+        initialValue = 0.45f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (Motion.reducedMotion) 1 else 900),
+            animation = tween(900),
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
         ),
         label = "d4LiveAlpha",
     )
-    val scale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (Motion.reducedMotion || !active) 1f else 1.5f,
+    val scaleState = pulse.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.25f,
         animationSpec = infiniteRepeatable(
             animation = tween(900),
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
         ),
         label = "d4LiveScale",
     )
-    Box(Modifier.size(size * scale).clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = if (active) alpha else 0.6f)))
+    Box(
+        Modifier.size(size)
+            .graphicsLayer {
+                scaleX = scaleState.value
+                scaleY = scaleState.value
+                alpha = alphaState.value
+            }
+            .clip(RoundedCornerShape(999.dp))
+            .background(color),
+    )
 }
 
 /** 渐变描边的主操作按钮（FluentButton + 主题化包裹），保留统一按压层。 */
@@ -488,29 +541,6 @@ fun D4Inset(
     )
 }
 
-/** 画布物件上的“轻量 shimmer”悬停光扫：指针悬停时一条柔光从左到右。 */
-@Composable
-fun D4SheenOverlay(hovered: Boolean, modifier: Modifier = Modifier) {
-    val sweep by animateFloatAsState(
-        targetValue = if (hovered && !Motion.reducedMotion) 1f else 0f,
-        animationSpec = tween(Motion.duration(700), easing = Motion.easeInOut),
-        label = "d4Sheen",
-    )
-    if (sweep > 0.001f && sweep < 0.999f) {
-        Canvas(modifier) {
-            val w = size.width
-            val x = -w * 0.4f + sweep * w * 1.4f
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, Skins.current.accentAlt.copy(alpha = 0.20f), Color.Transparent),
-                    startX = x,
-                    endX = x + w * 0.45f,
-                ),
-            )
-        }
-    }
-}
-
 /** 圆角描边小按钮（画布物件上的即时动作，如“允许一次/拒绝”）。 */
 @Composable
 fun D4MiniButton(
@@ -529,20 +559,19 @@ fun D4MiniButton(
     val shape = RoundedCornerShape(Radius.control)
     val idle = container ?: Palette.Inlay
     val fg = onContainer ?: Palette.TextSecondary
-    val bg by androidx.compose.animation.animateColorAsState(
+    val bg = animateTone(
         when {
             !enabled -> idle.copy(alpha = 0.5f)
             pressed -> Palette.CardPressed
-            hovered -> if (container != null) Palette.CardHover else Palette.CardHover
+            hovered -> Palette.CardHover
             else -> idle
         },
-        quickTween(), label = "d4MiniBg",
+        label = "d4MiniBg",
     )
     Row(
         modifier
             .focusRing(enabled = enabled)
-            .clip(shape)
-            .background(bg)
+            .toneFill(bg, Radius.control)
             .border(Material.borderWidth, if (hovered) Palette.StrokeHover else Palette.Stroke, shape)
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
