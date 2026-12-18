@@ -80,6 +80,12 @@ object Palette {
     var CardPressed by mutableStateOf(Color(0xFF262626))
     /** 卡内凹槽（披露条 / 疑点行 / 信号 chip 的底）：比卡再退一档。不在这里改 Card 的透明度——见 Skin.kt wellOf。 */
     var Well by mutableStateOf(Color(0xFF232323))
+    /** v0.4 面板底（综合预览卡 / 偏好窗口内容底）：底与卡之间的中间层；换肤时由 Skins.apply 派生。 */
+    var Panel by mutableStateOf(Color(0xFF252525))
+    /** v0.4 嵌套凹槽（卡内行 / 输入框 / 权限文件行）：比 Panel 再退一档。 */
+    var Inset by mutableStateOf(Color(0xFF232323))
+    /** v0.4 抬升行底（画布物件内行动条 / 选中的“卡片里的卡片”）。 */
+    var RowSurface by mutableStateOf(Color(0xFF343434))
     /**
      * 浮层底（菜单、弹窗、提示）：**必须不透明**——它盖在任意内容上。不透明皮肤的卡片本来就是实底（= 卡片色）；
      * 半透明卡片的皮肤（玻璃 / Aero）取「卡片落在底色上的样子」，否则菜单里的字压在底下页面的内容上。
@@ -196,6 +202,12 @@ object Radius {
     var chip by mutableStateOf(4.dp)
     var control by mutableStateOf(4.dp)
     var card by mutableStateOf(8.dp)
+    /** v0.4 面板圆角：设计稿 Fluent 卡片读作 10dp；换肤时由 Skins.apply 从皮肤派生。 */
+    var panel by mutableStateOf(10.dp)
+    /** v0.4 模态圆角（偏好窗口 / 对话框）：Fluent 16dp。 */
+    var overlay by mutableStateOf(16.dp)
+    /** v0.4 胶囊控件圆角（内容条按钮 / 输入框）：Fluent 8dp。 */
+    var controlLg by mutableStateOf(8.dp)
 }
 
 /**

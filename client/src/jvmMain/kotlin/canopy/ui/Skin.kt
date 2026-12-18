@@ -129,7 +129,7 @@ private fun C(hex: Long) = Color(hex)
 object Skins {
     private val fluent = Skin(
         id = "fluent", titleZh = "Fluent 暗色", titleEn = "Fluent Dark",
-        bgBase = C(0xFF1F1F1F), sidebar = C(0xFF191919), card = C(0xFF292929), cardHover = C(0xFF303030),
+        bgBase = C(0xFF1F1F1F), sidebar = C(0xFF191919), card = C(0xFF292929), cardHover = C(0xFF343434),
         cardPressed = C(0xFF262626), stroke = C(0x14FFFFFF), strokeHover = C(0x24FFFFFF), barTrack = C(0xFF303030),
         textPrimary = C(0xFFFFFFFF), textSecondary = C(0xA8FFFFFF), textTertiary = C(0x87FFFFFF),
         accent = C(0xFF60CDFF), onAccent = C(0xFF1B1B1B), accentHover = C(0xFF48BDF2),
@@ -377,6 +377,15 @@ object Skins {
         Palette.Popover = if (glassy) skin.card.compositeOver(skin.bgBase) else skin.card
         Palette.PopoverRaised = if (glassy) skin.cardHover.compositeOver(skin.bgBase) else skin.cardHover
         Palette.Inlay = if (glassy) Color.Transparent else skin.card
+        // v0.4 派生层（设计稿层级：页面底 → Panel → Card → RowSurface → Inset）：
+        // 透光皮肤保留卡片自身的 alpha，让窗口壁纸透出来；不透明皮肤在底与卡之间混出中间层。
+        Palette.Panel = if (glassy) skin.card else skin.card.copy(alpha = 1f).let { c ->
+            androidx.compose.ui.graphics.lerp(skin.bgBase, c, 0.62f)
+        }
+        Palette.Inset = if (glassy) skin.cardPressed else skin.card.copy(alpha = 1f).let { c ->
+            androidx.compose.ui.graphics.lerp(c, skin.bgBase, 0.58f)
+        }
+        Palette.RowSurface = if (glassy) skin.cardHover else skin.cardHover.copy(alpha = 1f)
         normalizeContrast()
         Composition12 = Composition12Base.map { ensureContrast(it, compositionSurfaces(skin), 3.0f) }
         Type.display = Type.display.copy(color = Palette.TextPrimary)
@@ -389,6 +398,14 @@ object Skins {
         Radius.chip = skin.radiusChip
         Radius.control = skin.radiusControl
         Radius.card = skin.radiusCard
+        val square = skin.radiusCard == 0.dp
+        Radius.panel = when {
+            square -> 0.dp
+            skin.id == "fluent" -> 10.dp
+            else -> skin.radiusCard
+        }
+        Radius.overlay = if (square) 0.dp else (skin.radiusCard + 8.dp).coerceAtMost(20.dp).let { if (skin.id == "fluent") 16.dp else it }
+        Radius.controlLg = if (square) 0.dp else if (skin.id == "fluent") 8.dp else skin.radiusControl + 2.dp
         Material.borderWidth = skin.borderWidth
         Material.shadow = skin.shadow
         Material.shadowDark = skin.shadowDark

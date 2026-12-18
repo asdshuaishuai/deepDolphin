@@ -1,0 +1,843 @@
+// DesktopV4Overview.kt —— 综合预览页：页头 / 四张 KPI / 仓库预览双列卡 / 右栏三卡 / 底部语言与活跃图。
+//
+// 【布局契约】1440×950 设计稿：左列宽 = 内容宽 - 2×16 - 292（右栏） - 12；仓库卡两列 174dp 高；
+// 右栏三张卡固定 292dp 宽；<900dp 内容宽切紧凑（单列、KPI 2×2、右栏顺排）。
+// 【数据纪律】chips / 迷你白板 / 语言 / 活跃柱 / 待办全部来自 DesktopLogic 纯函数 + AppModel 事实；
+// 缺字段呈现「?」或空态，不回落 0。
+
+package canopy.ui.desktop
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.State
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import canopy.agent.PendingPermission
+import canopy.ai.AiOperationStatus
+import canopy.engine.DocEntry
+import canopy.engine.LangCount
+import canopy.engine.Milestone
+import canopy.engine.MilestoneList
+import canopy.engine.Project
+import canopy.engine.StatusEnvelope
+import canopy.ui.AppModel
+import canopy.ui.Composition12
+import canopy.ui.DashKpi
+import canopy.ui.DashKpiKind as UiDashKpiKind
+import canopy.ui.DashSpan
+import canopy.ui.FluentIcon
+import canopy.ui.IconBox
+import canopy.ui.L10n
+import canopy.ui.Liveness
+import canopy.ui.LoadState
+import canopy.ui.Material
+import canopy.ui.Motion
+import canopy.ui.Palette
+import canopy.ui.Radius
+import canopy.ui.Space
+import canopy.ui.Type
+import canopy.ui.dashKpis
+import canopy.ui.livenessOf
+import kotlin.math.max
+import kotlin.math.roundToLong
+
+/** 画布任务色板 → 当前皮肤的语义色。 */
+private fun taskColor(tone: TaskTone): Color = when (tone) {
+    TaskTone.GREEN -> Palette.Shallow
+    TaskTone.PURPLE -> Palette.Deep
+    TaskTone.CYAN -> Palette.Ai
+    TaskTone.AMBER -> Palette.Amber
+    TaskTone.RED -> Palette.Red
+    TaskTone.BLUE -> Palette.Accent
+    TaskTone.NEUTRAL -> Palette.TextTertiary
+}
+
+private fun taskInk(tone: TaskTone): Color = when (tone) {
+    TaskTone.GREEN -> Palette.ShallowText
+    TaskTone.PURPLE -> Palette.DeepText
+    TaskTone.CYAN -> Palette.AiText
+    TaskTone.AMBER -> Palette.AmberText
+    TaskTone.RED -> Palette.RedText
+    TaskTone.BLUE -> Palette.AccentText
+    TaskTone.NEUTRAL -> Palette.TextTertiary
+}
+
+private fun taskIcon(tone: TaskTone): FluentIcon = when (tone) {
+    TaskTone.GREEN -> FluentIcon.ArrowSync
+    TaskTone.PURPLE -> FluentIcon.DocumentText
+    TaskTone.CYAN -> FluentIcon.Bot
+    TaskTone.AMBER -> FluentIcon.Key
+    TaskTone.RED -> FluentIcon.Warning
+    TaskTone.BLUE -> FluentIcon.Flowchart
+    TaskTone.NEUTRAL -> FluentIcon.Circle
+}
+
+@Composable
+internal fun DesktopOverviewPage(
+    model: AppModel,
+    status: StatusEnvelope?,
+    statusState: LoadState,
+    projects: List<Project>,
+    milestones: MilestoneList?,
+    pendingPermission: PendingPermission?,
+    onOpenRepo: (String) -> Unit,
+    onOpenMilestones: () -> Unit,
+) {
+    val dash by model.dashboard.collectAsState()
+    val aiEntries by model.aiOperations.entries.collectAsState()
+    val refreshing by model.refreshing.collectAsState()
+    var span by remember { mutableStateOf(DashSpan.ALL) }
+    val kpis = remember(dash, projects, L10n.language) { dash?.let { dashKpis(it, projects) }.orEmpty() }
+    val needs = remember(projects) { needsAttentionProjects(projects) }
+    val threads = remember(aiEntries) { recentThreads(aiEntries, 4) }
+    val upcoming = remember(milestones) { upcomingMilestones(milestones?.milestones.orEmpty(), 3) }
+    val languages = remember(dash) { sortedLanguages(dash?.languages.orEmpty()).take(5) }
+    val week = remember(projects, dash) { weekActivity(projects) }
+    val visible = remember(projects, span) { activeWithin(projects, span) }
+    val shown = projects
+    val summary = kpis.takeIf { it.isNotEmpty() }?.let { overviewSubtitle(projects, needs.size, pendingPermission != null) }
+        ?: L10n.t("cmp.d4.overview.sub")
+    val spanLabel = span.label
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < DesktopDims.OverviewCompactBelow.dp
+        if (compact) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.md),
+                verticalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                item(key = "header") { OverviewHeader(compact = true, summary = summary, span = span, spanLabel = spanLabel, visible = visible, refreshing = refreshing, onSpan = { span = it }, onReindex = { model.refreshAll() }, onScan = { model.openScanSheet(false) }) }
+                item(key = "kpis") { OverviewKpis(kpis, statusState, compact = true, dash = dash, projects = projects, pending = pendingPermission) }
+                if (projects.isEmpty() && status != null) item(key = "empty") { OverviewEmpty(model) }
+                if (projects.isNotEmpty()) {
+                    item(key = "repo-header") { RepoHeader(shown.size, shown.count { it.isReadable }) }
+                    items(shown.chunked(1), key = { "c-" + it.joinToString("|") { p -> p.name } }) { row ->
+                        row.forEach { p ->
+                            RepoPreviewCard(p, threads = repoThreads(aiEntries, p.name), pending = pendingPermission, openMilestones = openMilestonesFor(milestones, p.name), modifier = Modifier.fillMaxWidth(), onClick = { onOpenRepo(p.name) })
+                        }
+                    }
+                    item(key = "analytics") { OverviewAnalytics(languages, week) }
+                    item(key = "rail") { OverviewRail(model, projects = projects, needs = needs, threads = threads, upcoming = upcoming, pending = pendingPermission, onOpenRepo = onOpenRepo, onOpenMilestones = onOpenMilestones) }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(start = Space.lg, end = Space.lg, top = Space.md)) {
+                    OverviewHeader(compact = false, summary = summary, span = span, spanLabel = spanLabel, visible = visible, refreshing = refreshing, onSpan = { span = it }, onReindex = { model.refreshAll() }, onScan = { model.openScanSheet(false) })
+                }
+                Spacer(Modifier.height(Space.lg))
+                Box(Modifier.padding(horizontal = Space.lg)) {
+                    OverviewKpis(kpis, statusState, compact = false, dash = dash, projects = projects, pending = pendingPermission)
+                }
+                Spacer(Modifier.height(Space.md))
+                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs)) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (projects.isEmpty() && status != null) {
+                            OverviewEmpty(model)
+                        } else {
+                            RepoHeader(shown.size, shown.count { it.isReadable })
+                            Spacer(Modifier.height(Space.xs))
+                            LazyColumn(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(Space.sm),
+                            ) {
+                                items(shown.chunked(2), key = { row -> row.joinToString("|") { it.name.ifBlank { it.path } } }) { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                                        row.forEach { p ->
+                                            RepoPreviewCard(
+                                                p,
+                                                threads = repoThreads(aiEntries, p.name),
+                                                pending = pendingPermission,
+                                                openMilestones = openMilestonesFor(milestones, p.name),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { onOpenRepo(p.name) },
+                                            )
+                                        }
+                                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                                if (projects.isNotEmpty()) {
+                                    item(key = "analytics") {
+                                        Spacer(Modifier.height(Space.sm))
+                                        OverviewAnalytics(languages, week)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(Space.md))
+                    Column(
+                        Modifier.width(DesktopDims.OverviewRail.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        OverviewRail(model, projects = projects, needs = needs, threads = threads, upcoming = upcoming, pending = pendingPermission, onOpenRepo = onOpenRepo, onOpenMilestones = onOpenMilestones)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun openMilestonesFor(ms: MilestoneList?, repo: String): Int =
+    ms?.milestones.orEmpty().count { it.status == "open" && (it.projectName == repo || it.projectId == repo) }
+
+@Composable
+private fun OverviewHeader(
+    compact: Boolean,
+    summary: String,
+    span: DashSpan,
+    spanLabel: String,
+    visible: List<Project>,
+    refreshing: Boolean,
+    onSpan: (DashSpan) -> Unit,
+    onReindex: () -> Unit,
+    onScan: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                D4Eyebrow(L10n.t("cmp.d4.eyebrow.overview"))
+                Spacer(Modifier.height(2.dp))
+                Text(L10n.t("cmp.d4.nav.overview"), style = Type.title.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(2.dp))
+                Text(summary, style = Type.label, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (!compact) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    SpanTabs(span, onSpan)
+                    D4PillButton(L10n.t("cmp.d4.reindex"), onReindex, enabled = !refreshing, icon = FluentIcon.ArrowSync)
+                    D4PrimaryButton(L10n.t("cmp.d4.addScan"), onScan, icon = FluentIcon.Add)
+                }
+            }
+        }
+        if (compact) {
+            Spacer(Modifier.height(Space.sm))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SpanTabs(span, onSpan)
+                Spacer(Modifier.weight(1f))
+                D4ToolButton(FluentIcon.ArrowSync, onClick = onReindex, enabled = !refreshing, description = L10n.t("cmp.d4.reindex"), bordered = true)
+                D4PrimaryButton(L10n.t("cmp.d4.addScan"), onScan, icon = FluentIcon.Add)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpanTabs(span: DashSpan, onSpan: (DashSpan) -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
+            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DashSpan.entries.forEach { s ->
+            val selected = s == span
+            val interaction = remember(s) { MutableInteractionSource() }
+            val hovered by interaction.collectIsHoveredAsState()
+            val bg by animateToneColor(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
+            Box(
+                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.control)).background(bg)
+                    .hoverable(interaction)
+                    .clickable(interactionSource = interaction, indication = null) { onSpan(s) }
+                    .padding(horizontal = Space.sm),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(s.label, style = Type.label.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = if (selected) Palette.TextPrimary else Palette.TextSecondary, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun animateToneColor(target: Color): State<Color> = animateColorAsState(target, tween(120), label = "d4Tone")
+
+@Composable
+private fun OverviewKpis(
+    kpis: List<DashKpi>,
+    statusState: LoadState,
+    compact: Boolean,
+    dash: canopy.engine.DashboardData?,
+    projects: List<Project>,
+    pending: PendingPermission?,
+) {
+    when {
+        statusState is LoadState.Failed -> D4EmptyNote("综合预览读不出来：${statusState.reason}")
+        kpis.isEmpty() -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            repeat(if (compact) 2 else 4) { Box(Modifier.weight(1f).height(DesktopDims.KpiCardHeight.dp).clip(RoundedCornerShape(Radius.panel)).background(Palette.Panel)) }
+        }
+        compact -> Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            kpis.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    pair.forEach { kpi -> KpiCard(kpi, dash, projects, pending, Modifier.weight(1f)) }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            kpis.forEach { kpi -> KpiCard(kpi, dash, projects, pending, Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun KpiCard(kpi: DashKpi, dash: canopy.engine.DashboardData?, projects: List<Project>, pending: PendingPermission?, modifier: Modifier) {
+    val caption = remember(kpi, dash, projects, L10n.language, pending) { kpiCaption(kpi, dash, projects, pending) }
+    D4Card(modifier.height(DesktopDims.KpiCardHeight.dp), padding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
+        Text(kpi.title, style = Type.label.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        if (kpi.kind == UiDashKpiKind.MILESTONES) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.fillMaxWidth()) {
+                    val shown = rememberCountUp(kpi.value)
+                    Text(
+                        "$shown%",
+                        style = Type.display.copy(fontSize = 26.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
+                        color = Palette.TextPrimary,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(caption, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs)) {
+                    D4ProgressRing(progress = kpi.progress, size = 34.dp, stroke = 4.dp, showText = false)
+                }
+            }
+        } else {
+            val shown = rememberCountUp(kpi.value)
+            Text(
+                "$shown",
+                style = Type.display.copy(fontSize = 26.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
+                color = if (kpi.needsAttention) Palette.AmberText else Palette.TextPrimary,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(caption, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private fun kpiCaption(kpi: DashKpi, dash: canopy.engine.DashboardData?, projects: List<Project>, pending: PendingPermission?): String {
+    val d = dash ?: return kpi.caption
+    return when (kpi.kind) {
+        UiDashKpiKind.PROJECTS -> L10n.t("cmp.d4.kpi.projCap", d.projects.total, d.projects.listed, d.projects.active30d) + if (d.projects.failed > 0) L10n.t("cmp.kpi.failedSuffix", d.projects.failed) else ""
+        UiDashKpiKind.MILESTONES -> {
+            val c = d.milestones.counts
+            val total = c.open + c.done + c.dropped + c.unknown
+            L10n.t("cmp.d4.kpi.msCap", c.open, c.done, total) + if (c.unknown > 0) L10n.t("cmp.kpi.msUnknown", c.unknown) else ""
+        }
+        UiDashKpiKind.ATTENTION -> L10n.t("cmp.d4.kpi.attnCap", d.projects.dirty, if (pending != null) 1 else 0)
+        UiDashKpiKind.REACH -> {
+            val realBranches = projects.sumOf { (it.repoBranchCount ?: -1).coerceAtLeast(0) }
+            val unreadable = projects.count { (it.repoBranchCount ?: -1) < 0 }
+            L10n.t("cmp.d4.kpi.reachCap", realBranches, d.work.untrackedFiles, d.work.stashes) + if (unreadable > 0) L10n.t("cmp.kpi.unreadableBranches", unreadable) else ""
+        }
+    }
+}
+
+@Composable
+private fun OverviewEmpty(model: AppModel) {
+    D4Card(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            D4Avatar("canopy", size = 34.dp)
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text(L10n.t("cmp.dash.heroEmpty"), style = Type.section)
+                Spacer(Modifier.height(Space.xs))
+                Text(L10n.t("cmp.dash.heroEmptyBody"), style = Type.label, color = Palette.TextSecondary)
+            }
+            D4PrimaryButton(L10n.t("cmp.d4.addScan"), { model.openScanSheet(false) }, icon = FluentIcon.Add)
+        }
+    }
+}
+
+@Composable
+private fun RepoHeader(total: Int, readable: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f)) {
+            Text(L10n.t("cmp.d4.preview.repos"), style = Type.section.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold))
+            Text(L10n.t("cmp.d4.preview.reposHint"), style = Type.label, color = Palette.TextTertiary, maxLines = 1)
+        }
+        Text(L10n.t("cmp.d4.repos.total", total), style = Type.label, color = Palette.TextTertiary, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun RepoPreviewCard(
+    project: Project,
+    threads: List<ThreadSummary>,
+    pending: PendingPermission?,
+    openMilestones: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val live = livenessOf(project)
+    val running = threads.firstOrNull { it.running }
+    val statusText: String
+    val statusColor: Color
+    when {
+        !project.isReadable -> { statusText = L10n.t("cmp.d4.repoUnreadable"); statusColor = Palette.Red }
+        pending != null -> { statusText = L10n.t("cmp.d4.status.needsYou"); statusColor = Palette.Amber }
+        running != null -> { statusText = L10n.t("cmp.d4.thread.running"); statusColor = Palette.Ai }
+        live == Liveness.RECENT -> { statusText = L10n.t("cmp.d4.status.quiet"); statusColor = Palette.Green }
+        live == Liveness.NEEDS_ACTION -> { statusText = L10n.t("cmp.d4.status.needsYou"); statusColor = Palette.Amber }
+        else -> { statusText = L10n.t("cmp.d4.status.quiet"); statusColor = Palette.Green }
+    }
+    val tiles = remember(project, threads, pending, openMilestones) {
+        repoTileTones(project, threads, pending, openMilestones)
+    }
+    val meta = remember(project, L10n.language) {
+        listOfNotNull(
+            project.currentBranch?.takeIf { it.isNotBlank() } ?: project.path.takeIf { it.isNotBlank() },
+            repoLivenessWord(project),
+            when {
+                !project.isReadable -> null
+                project.userDirtyCount == null || project.userDirtyCount < 0 -> L10n.t("cmp.d4.dirtyUnknown")
+                project.userDirtyCount == 0L -> L10n.t("cmp.d4.dirtyClean")
+                else -> L10n.t("cmp.d4.dirtyCount", project.userDirtyCount)
+            },
+        ).joinToString(" · ")
+    }
+    BoxWithConstraints(modifier.height(DesktopDims.RepoCardHeight.dp)) {
+        val compactChips = maxWidth < 360.dp
+        val tasks = remember(project, threads, pending, openMilestones, L10n.language, compactChips) {
+            repoTasks(project, threads, pending, openMilestones, max = 4, compact = compactChips)
+        }
+        D4Card(
+            Modifier.fillMaxSize(),
+            onClick = onClick,
+            padding = PaddingValues(Space.md),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                D4Avatar(project.name.ifBlank { project.path }, size = 32.dp, dimmed = !project.isReadable)
+                Spacer(Modifier.width(Space.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        project.name.ifBlank { project.path },
+                        style = Type.card.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
+                        color = if (project.isReadable) Palette.TextPrimary else Palette.RedText,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(meta, style = Type.label.copy(lineHeight = 16.sp), color = if (!project.isReadable) Palette.RedText else Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                D4Tag(statusText, statusColor, dot = running != null && pending == null)
+            }
+            Spacer(Modifier.height(Space.sm))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                tasks.forEach { t ->
+                    Row(
+                        Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Inset)
+                            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconBox(taskIcon(t.tone), size = 11.dp, tint = taskInk(t.tone))
+                        Spacer(Modifier.width(2.dp))
+                        Text(t.label, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (tasks.isEmpty()) Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(Space.xs))
+            Row(
+                Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(Radius.controlLg))
+                    .background(Palette.Inset).border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
+                    .padding(Space.xs),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                tiles.forEach { tone ->
+                    val base = taskColor(tone)
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.control))
+                            .background(if (tone == TaskTone.NEUTRAL) Palette.Panel else base.copy(alpha = 0.20f))
+                            .border(Material.borderWidth, if (tone == TaskTone.NEUTRAL) Palette.StrokeHover else base.copy(alpha = 0.58f), RoundedCornerShape(Radius.control)),
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val footer = remember(project, L10n.language) { repoFooterLine(project) }
+                Text(
+                    footer,
+                    style = Type.label.copy(lineHeight = 16.sp),
+                    color = if (!project.isReadable) Palette.RedText else Palette.TextTertiary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Space.sm))
+                Text(L10n.t("cmp.d4.card.openCanvas"), style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = Palette.AccentText, maxLines = 1)
+                Spacer(Modifier.width(2.dp))
+                IconBox(FluentIcon.ArrowRight, size = 12.dp, tint = Palette.AccentText)
+            }
+        }
+    }
+}
+
+// ── 右栏三卡：需要处理 / Agent 线程 / 里程碑 ──
+
+
+@Composable
+private fun OverviewRail(
+    model: AppModel,
+    projects: List<Project>,
+    needs: List<Project>,
+    threads: List<ThreadSummary>,
+    upcoming: List<Milestone>,
+    pending: PendingPermission?,
+    onOpenRepo: (String) -> Unit,
+    onOpenMilestones: () -> Unit,
+) {
+    val ms by model.milestones.collectAsState()
+    val hasProject = projects.isNotEmpty()
+    // 需要处理：权限等待 / 里程碑 / 脏仓库 / 不可读仓库（都来自引擎或 ACP 事实）。
+    data class NeedUi(val title: String, val subtitle: String, val tone: TaskTone, val icon: FluentIcon, val onClick: () -> Unit)
+    val needItems = buildList {
+        if (pending != null) {
+            add(
+                NeedUi(
+                    title = pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.permission") } + " □ " + L10n.t("cmp.d4.need.permSuffix"),
+                    subtitle = pending.agentName + " · ACP",
+                    tone = TaskTone.AMBER,
+                    icon = FluentIcon.Key,
+                    onClick = { pendingRepo(projects, pending)?.let { onOpenRepo(it) } ?: onOpenMilestones() },
+                )
+            )
+        }
+        upcoming.take(2).forEach { m ->
+            val days = when {
+                m.overdue -> L10n.t("ms.overdue")
+                m.daysToTarget >= 0 -> L10n.t("cmp.ms.daysLeft", m.daysToTarget)
+                else -> L10n.t("cmp.d4.ms.noDate")
+            }
+            add(
+                NeedUi(
+                    title = L10n.t("cmp.d4.need.msTitle", m.name, days),
+                    subtitle = listOfNotNull(
+                        m.projectName.ifBlank { m.projectId }.takeIf { it.isNotBlank() },
+                        L10n.t("ms.filter.open"),
+                        m.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
+                    ).joinToString(" · "),
+                    tone = TaskTone.PURPLE,
+                    icon = FluentIcon.Target,
+                    onClick = onOpenMilestones,
+                )
+            )
+        }
+        needs.filter { it != projects.firstOrNull { p -> p.name == (pendingRepo(projects, pending) ?: "") } }.take(3).forEach { p ->
+            val tone = if (!p.isReadable) TaskTone.RED else TaskTone.AMBER
+            val title = if (!p.isReadable) L10n.t("cmp.d4.need.unreadable", p.name.ifBlank { p.path })
+            else L10n.t("cmp.d4.need.dirty", p.userDirtyCount ?: 1)
+            val sub = if (!p.isReadable) (p.error ?: L10n.t("cmp.d4.repoUnreadable"))
+            else listOfNotNull(p.name, p.currentBranch?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            add(NeedUi(title, sub, tone, if (!p.isReadable) FluentIcon.Warning else FluentIcon.Folder, { onOpenRepo(p.name) }))
+        }
+    }.take(3)
+
+    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(L10n.t("cmp.d4.preview.needs"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+            CountBubble(needItems.size, Palette.Amber)
+        }
+        Spacer(Modifier.height(Space.sm))
+        if (needItems.isEmpty()) {
+            Text(L10n.t("cmp.d4.overview.needsNone"), style = Type.label, color = Palette.TextSecondary, modifier = Modifier.padding(vertical = Space.sm))
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                needItems.forEach { item ->
+                    NeedCardRow(item.title, item.subtitle, taskColor(item.tone), taskInk(item.tone), item.icon, item.onClick)
+                }
+            }
+        }
+    }
+
+    // Agent 线程
+    val threadRows: List<Triple<String, String, TaskTone>> = buildList {
+        if (pending != null) {
+            add(Triple(pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.permission") }, pending.agentName + " · " + L10n.t("cmp.d4.thread.waitingPermission"), TaskTone.AMBER))
+        }
+        threads.take(3).forEach { t ->
+            val tone = when (t.status) {
+                AiOperationStatus.RUNNING -> TaskTone.CYAN
+                AiOperationStatus.SUCCEEDED -> TaskTone.GREEN
+                AiOperationStatus.FAILED -> TaskTone.RED
+                AiOperationStatus.DEGRADED -> TaskTone.AMBER
+                else -> TaskTone.NEUTRAL
+            }
+            add(Triple(t.title, listOfNotNull(t.backend?.takeIf { it.isNotBlank() }, t.latestMessage.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "-" }, tone))
+        }
+    }.take(3)
+    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(L10n.t("cmp.d4.preview.threads"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+            CountBubble(threadRows.size, Palette.Ai)
+        }
+        Spacer(Modifier.height(Space.sm))
+        if (threadRows.isEmpty()) {
+            Text(L10n.t("cmp.d4.overview.threadsNone"), style = Type.label, color = Palette.TextSecondary, modifier = Modifier.padding(vertical = Space.sm))
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                threadRows.forEach { (title, sub, tone) ->
+                    D4Inset(
+                        Modifier.fillMaxWidth().clickable { model.openAiLog() },
+                        PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                    ) {
+                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(taskColor(tone)))
+                        Spacer(Modifier.width(Space.sm))
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(sub, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(Space.xs))
+                        D4Tag(
+                            when (tone) {
+                                TaskTone.AMBER -> L10n.t("cmp.d4.thread.waitingPermission")
+                                TaskTone.CYAN -> L10n.t("cmp.d4.thread.running")
+                                TaskTone.GREEN -> L10n.t("cmp.d4.thread.done")
+                                TaskTone.RED -> L10n.t("cmp.d4.thread.failed")
+                                else -> L10n.t("cmp.d4.thread.idle")
+                            },
+                            taskColor(tone),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 里程碑
+    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(L10n.t("ms.page.title"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+            val linkInteraction = remember { MutableInteractionSource() }
+            val linkHovered by linkInteraction.collectIsHoveredAsState()
+            Row(
+                Modifier.clip(RoundedCornerShape(Radius.control)).hoverable(linkInteraction)
+                    .clickable(interactionSource = linkInteraction, indication = null, onClick = onOpenMilestones)
+                    .padding(horizontal = Space.xs, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(L10n.t("cmp.d4.ms.viewAll"), style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = if (linkHovered) Palette.AccentText else Palette.AccentText.copy(alpha = 0.9f), maxLines = 1)
+                Spacer(Modifier.width(2.dp))
+                IconBox(FluentIcon.ArrowRight, size = 12.dp, tint = Palette.AccentText)
+            }
+        }
+        Spacer(Modifier.height(Space.sm))
+        if (upcoming.isEmpty()) {
+            Text(if (hasProject) L10n.t("cmp.d4.ms.noneUpcoming") else L10n.t("cmp.d4.ms.noneUpcoming"), style = Type.label, color = Palette.TextSecondary, modifier = Modifier.padding(vertical = Space.sm))
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                upcoming.take(2).forEach { m ->
+                    D4Inset(
+                        Modifier.fillMaxWidth().clickable { onOpenMilestones() },
+                        PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(m.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(Space.xs))
+                                Text(
+                                    when {
+                                        m.overdue -> L10n.t("ms.overdue")
+                                        m.daysToTarget >= 0 -> L10n.t("cmp.ms.daysLeft", m.daysToTarget)
+                                        else -> L10n.t("cmp.d4.ms.noDate")
+                                    },
+                                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                    color = if (m.overdue) Palette.AmberText else Palette.AmberText.copy(alpha = 0.9f),
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                listOfNotNull(
+                                    m.projectName.ifBlank { m.projectId }.takeIf { it.isNotBlank() },
+                                    if (m.status == "open") L10n.t("ms.filter.open") else L10n.t("cmp.rest"),
+                                    m.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
+                                ).joinToString(" · "),
+                                style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(Space.xs))
+                            D4ProgressBar(
+                                progress = if (m.status == "done" || m.tagReached) 1f else null,
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 2.dp,
+                                color = Palette.Deep,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun pendingRepo(projects: List<Project>, pending: PendingPermission?): String? {
+    if (pending == null) return null
+    val tool = pending.toolTitle.lowercase()
+    val raw = pending.toolTitle
+    val found = projects.firstOrNull { p -> p.name.isNotBlank() && (tool.contains(p.name.lowercase()) || raw.contains(p.path)) }
+    return found?.name
+}
+
+@Composable
+private fun CountBubble(count: Int, color: Color) {
+    Box(
+        Modifier.size(18.dp).clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.16f))
+            .border(Material.borderWidth, color.copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("$count", style = Type.label.copy(fontWeight = FontWeight.Bold, lineHeight = 16.sp), color = inkOrText(color), maxLines = 1)
+    }
+}
+
+private fun inkOrText(color: Color): Color = when (color) {
+    Palette.Amber -> Palette.AmberText
+    Palette.Ai -> Palette.AiText
+    Palette.Red -> Palette.RedText
+    Palette.Green -> Palette.GreenText
+    Palette.Accent -> Palette.AccentText
+    else -> Palette.TextSecondary
+}
+
+@Composable
+private fun NeedCardRow(title: String, subtitle: String, tint: Color, ink: Color, icon: FluentIcon, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.controlLg))
+            .background(if (hovered) Palette.RowSurface else Palette.Inset)
+            .border(Material.borderWidth, if (hovered) Palette.StrokeHover else Palette.Stroke, RoundedCornerShape(Radius.controlLg))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = Space.sm, vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(26.dp).clip(RoundedCornerShape(Radius.control)).background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) { IconBox(icon, size = 14.dp, tint = ink) }
+        Spacer(Modifier.width(Space.sm))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(Space.xs))
+        IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = Palette.TextTertiary)
+    }
+}
+
+// ── 底部两张分析卡：语言分布 / 近 7 天活跃 ──
+
+@Composable
+private fun OverviewAnalytics(languages: List<LangCount>, week: List<Long>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        D4Card(Modifier.weight(1f).height(154.dp), padding = PaddingValues(Space.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.d4.preview.languages"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                Text(L10n.t("cmp.d4.analytics.trackedFiles"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary)
+            }
+            Spacer(Modifier.height(Space.sm))
+            if (languages.isEmpty()) {
+                Text(L10n.t("cmp.d4.analytics.noLanguages"), style = Type.label, color = Palette.TextSecondary)
+            } else {
+                SegmentBar(languages.map { it.count }, languages.indices.map { Composition12[it % Composition12.size] })
+                Spacer(Modifier.height(Space.sm))
+                val total = languages.sumOf { it.count }.coerceAtLeast(1L)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    languages.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                            row.forEachIndexed { idx, l ->
+                                val i = languages.indexOf(l)
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(Composition12[i % Composition12.size]))
+                                    Spacer(Modifier.width(Space.xs))
+                                    Text("${l.language} ${(l.count * 100 / total)}%", style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (row.size < 3) { repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } }
+                        }
+                    }
+                }
+            }
+        }
+        D4Card(Modifier.weight(1.15f).height(154.dp), padding = PaddingValues(Space.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.d4.analytics.week"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                Text(L10n.t("cmp.d4.analytics.commits"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary)
+            }
+            Spacer(Modifier.height(Space.sm))
+            WeekBars(week, Modifier.fillMaxWidth().weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun WeekBars(values: List<Long>, modifier: Modifier = Modifier) {
+    val maxV = values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(values) {
+        if (Motion.reducedMotion) { grow.snapTo(1f); return@LaunchedEffect }
+        grow.snapTo(0f)
+        grow.animateTo(1f, tween(Motion.duration(650), easing = Motion.easeOut))
+    }
+    Canvas(modifier) {
+        val n = max(1, values.size)
+        val gap = 8.dp.toPx()
+        val barW = (size.width - gap * (n - 1)) / n
+        val baseY = size.height - 4.dp.toPx()
+        val maxH = (size.height - 12.dp.toPx()).coerceAtLeast(1f)
+        val p = grow.value
+        values.forEachIndexed { i, v ->
+            val h = (maxH * (v.toFloat() / maxV.toFloat()) * p).coerceAtLeast(2.dp.toPx())
+            val x = i * (barW + gap)
+            val color = if (i == values.lastIndex) Palette.Accent else Palette.Deep
+            drawRoundRect(
+                color = color.copy(alpha = if (v > 0) 0.85f else 0.28f),
+                topLeft = Offset(x, baseY - h),
+                size = Size(barW, h),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            )
+        }
+        drawLine(Palette.Stroke, Offset(0f, baseY + 2.dp.toPx()), Offset(size.width, baseY + 2.dp.toPx()), strokeWidth = 1f)
+    }
+}
+
+@Composable
+private fun SegmentBar(counts: List<Long>, colors: List<Color>) {
+    val total = counts.sum().coerceAtLeast(1L)
+    Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)).background(Palette.BarTrack)) {
+        counts.forEachIndexed { i, c ->
+            if (c > 0) {
+                Box(Modifier.weight(c.toFloat() / total.toFloat()).fillMaxHeight().background(colors.getOrElse(i) { Palette.Accent }))
+            }
+        }
+    }
+}

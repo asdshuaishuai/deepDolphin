@@ -1891,7 +1891,7 @@ sidecar），不提供裸 deb 作为发行路径。
   （未合并语义树时把背景也算成前景），不属前景问题，已在审计口径中明确。
 - 真窗口实拍：`docs/ui-cmp/2026-12-18-canopy-v4/` 的 overview / canvas / milestones / prefs 已按最终样式重拍；
   14 主题离屏样张在 `theme-samples/`。仍因桌面存在可视图层 `dde-lock` 未发键鼠，未做交互点击/FPS 采样。
-- 与设计稿的有意偏差（后续者不要当 bug 修）：
+- 上一轮记录的设计稿偏差（已被下一节「v0.4 内部逐页对齐设计稿」取代，以新节为准）：
   - 窗口装饰沿用 OS 原生标题栏，不做假红绿灯（不自绘非原生窗口控制）；顶部菜单栏仍是原生应用菜单。
   - 内置 `Canopy Agent` 详情沿用既有 AI 配置面板（密钥存储/模型/技能等引擎契约控件），不另造第二套配置。
   - 里程碑卡不画进度条：引擎 `milestones --json` 当前没有进度比例字段，按「缺字段不回落 0」只显示
@@ -1899,3 +1899,84 @@ sidecar），不提供裸 deb 作为发行路径。
   - 偏好是窗口内模态而非独立原生 Settings 窗口；Agent 注册表只探测与复制安装命令，不自动安装。
 - 判据：禁用缓存全量 **480 项，479 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的
   `SkinContrastAudit`）；`DesktopV4Test` 17 条含尺寸钉死与主题签名覆盖。
+
+## v0.4 内部逐页对齐设计稿（2026-12-18 第二轮）
+
+用户要求：「标题栏无所谓，内部必须一样；流畅度、性能、设计、动画特效、主题、组件布局尺寸、代码可读性」。
+本轮把 v0.4 外壳与全部页面内部按设计稿截图逐项重做（**本节尺寸/布局取代上一轮「设计稿对齐检查」的
+36/46/188 与旧画布物件布局**）；设计稿视觉为 Fluent 暗色（1440×950、内容窗口 1364×772）。
+
+- 外壳尺寸契约（`DesktopDims`，判据重钉）：顶栏 38dp；内容条 48dp；侧栏 232dp（<1080dp 收窄 176dp）；
+  偏好模态 866×610 + 左栏 180dp；综合预览右栏 292dp、KPI 卡 86dp、仓库卡 174dp；里程碑卡 100dp、
+  详情 292dp；画布世界 900×620。
+- 令牌扩展（单一来源仍是 `ui/Design.kt` + `ui/Skin.kt`）：`Palette.Panel`（底与卡之间层，Fluent #252525）、
+  `Palette.Inset`（嵌套凹槽）、`Palette.RowSurface`（抬升行底，Fluent cardHover 调为 #343434 并供 hover）；
+  `Radius.panel/overlay/controlLg` 由 `Skins.apply` 派生（Fluent 10/16/8，直角皮肤保持 0）。14 套
+  `D4SkinFlavor` 拆成互不相同 14 值（旧代码合并 neobrutal/brutal、frutiger/aqua），判据钉住 14 签名全覆盖
+  与 `ThemePreview` 覆盖 14 套皮肤。
+- 顶栏 / 内容条 / 侧栏（`DesktopV4App.kt`）：BrandMark 树徽记（Canvas 绘制，不引第二份位图）+ Canopy +
+  文件/操作/帮助（项目群说明入口保留在「操作」菜单）；中心 `Canopy — 视图`；右侧引擎在线 · HH:mm 已同步 +
+  齿轮（28dp 图标钮）。内容条：`Canopy / 视图 摘要` + 搜索图标/键帽「跳转 / 操作 Ctrl/⌘+K」+ Bot 图标块 +
+  「默认」徽标 + 箭头 Agent 胶囊 + 30dp 描边刷新方钮。侧栏：品牌 + 副标题、内嵌放大镜 + 键帽搜索框、
+  工作台、综合预览/里程碑（30dp、2dp accent 竖条、选中描边、纯数字徽标）、仓库区「仓库 / 可读计数」、
+  仓库行 44dp（D4Avatar 首尾字母按名哈希在 Accent/Ai/Deep/Shallow 间着色、branch · 活跃/安静/读不出来、
+  状态点、需处理琥珀计数 pill、悬停显形三点菜单且语义节点常驻以守删除交互）、底部状态条（空闲/动作中 +
+  等待权限 + 同步时间）。
+- 综合预览（`DesktopV4Overview.kt`）：eyebrow + 22sp 标题 + 汇总（有 pending 权限时追加等待线程数）+
+  时间窗分段（Panel 容器内选中 RowSurface）/ 重新索引 / 添加扫描；4 KPI（里程碑百分比左、进度环右置
+  无内嵌字，标题/数字/说明层级按设计稿）；宽屏左列 `LazyColumn` 两列仓库卡 + 右栏 292dp 三卡；紧凑
+  <900dp 单列顺排、KPI 2×2。仓库卡 174dp：32dp 头像、名称/分支·状态·脏度、状态胶囊（安静/需要你/运行中/
+  读不出来）、4 枚任务 chip（`repoTasks`，始终四枚：浅更新/深更新/Agent 或运行线程/图谱/里程碑，卡宽
+  <360dp 自动用短文案避免省略号，≥360dp 用完整设计文案，四语言键）、5 格任务白板条（`repoTileTones`）、
+  页脚最近 journal 亮点 + 「打开任务画布 →」。右栏需要处理（pending 权限、里程碑、脏仓库/不可读去重）、
+  Agent 线程（pending 合成等待行 + 最近线程，状态胶囊）、里程碑（查看全部 + 截止/状态/标签 + 进度轨
+  只在 done/tagReached 填满）。底部语言分布（SegmentBar 8dp + 图例百分比）与近 7 天活跃柱（`weekActivity`
+  按 journal.commitCount 聚合，绘制期生长，不造假数据）。
+- 里程碑（`DesktopV4Milestones.kt`）：eyebrow/标题/计数副说明/添加里程碑；全部/进行中/达成分段桶（带计数）+
+  「仓库」下拉（D4PillButton + DropdownMenu）；左列表 100dp 卡（头像、标题、项目 · tag/tagName、状态胶囊、
+  `milestoneMetaLine` 截止 + 创建以来提交、tag 达成文字、3dp 进度轨按 done/tagReached、打开画布链接、
+  可标记达成/已归档文案、accent 选中描边）；右详情 292dp（标题 + 项目 · 状态、元信息凹槽：仓库+打开任务画布、
+  标签、截止、提交以来、达成时间，描述，未核验警告，标记达成/重新打开/放弃/删除，全部走引擎 CLI）；新建
+  表单复用 `DesktopMilestoneForm` + `DashMilestoneScope.formIssue`。引擎无完成项比例：不写假 N/N。
+- 画布（`DesktopV4Canvas.kt`）：900×620 世界坐标新布局 `canvasLayout()`：
+  UPDATE(28,90,260,200)、GRAPH_PORTAL(28,300,260,132)、BRIEF(28,442,260,88)、STAMP(28,542,260,58)、
+  THREADS(304,90,280,372)、THREADS_SECOND(600,90,262,372)、DOCS(304,476,168,124)、
+  PULSE(488,476,182,124)、LEDGER(686,476,178,124)；白板内页头（头像、名称、branch · 状态 · 脏度、里程碑
+  chip、需要你胶囊）。物件：RAIL（浅/深更新行动条 + 执行者 Canopy Agent 默认胶囊，点击更新/打开偏好、
+  忙碌显示停止）；PORTAL（装饰性迷你热力格由提交构成/名字派生 + 代码图谱/架构图两个独立页链接）；
+  NOTE（暖色便签、悬停微倾、生成说明）；STAMP（回执标签 + 状态色横条）；双 AGENT THREAD 卡（步骤时间线、
+  状态胶囊、不确定进度条、停止；pending 权限内联橙色权限盒：请求写入权限标题/单行等宽 toolTitle/
+  允许一次/始终允许/拒绝，按钮走 AcpPermissionCenter；空线程显示设计空态）；STACK（大写字文件名 + 最新/
+  缺失/? 胶囊，点开原生 Markdown 阅读器）；PULSE（2×2 分支/近期提交/未提交/覆盖率，`docCoveragePercent`
+  未披露 ?）；LEDGER（3 条 journal 亮点时间 + 文本 + 可点 git 胶囊菜单 commit/pull/push/fetch/stash/unstash）。
+  页头 50dp 卡：头像/名称/状态/元信息 + 「任务白板 − 百分比 + 适应 整理」工具条（百分比显示 `geo.scale`
+  有效缩放）+ 独立刷新方钮；底部提示居中。修掉窄窗白板被父约束压到 814dp 截断的 bug（世界 `requiredSize`）；
+  `fitScale` 留白调 0.895。translucent 皮肤：画布面板/白板底用 `Palette.BgBase.copy(alpha=0.45/0.38)`
+  压暗保留壁纸透出，D4Object 去 skinGloss——修复 glass/liquid/aero project 162 条冲突与 0 留白。
+- 偏好（`DesktopV4Prefs.kt` + `DesktopV4ThemePreview.kt`）：模态 `min(maxW*0.94, 866) × min(maxH*0.86, 610)`；
+  打开时底层外壳 `blur(8dp)` + scrim + clearAndSetSemantics（glass/liquid/aero 模态/侧栏用 `Popover`，
+  内容底用 `BgBase`，消除玻璃皮肤模态前景低对比）。Agent 主视图：头部浏览 ACP 注册表（46）…/重新检测；
+  内置 Canopy Agent 展开卡（RadioDot、图标块、默认实底徽标、可连接、描述、能力标签、默认执行者、2 列
+  元信息网格 + 模型渠道与密钥子页入口、只读（默认）/允许工作区写入两块权限瓦片写
+  `ai.systemAgentAllowWrites`、底部说明）；检测到的 ACP 列表卡（RadioDot、状态色图标块、ACP 胶囊、来源/
+  版本/detail、session/prompt·permission 等标签、状态胶囊 + 点击设为默认，选中展开三档权限瓦片写
+  `permissionKey`）；注册表子页（搜索、46 条、状态、安装提示、复制安装命令、打开官网、不自动安装）；
+  模型渠道与密钥子页复用 AiSettingsPane（隐藏旧系统 Agent 卡）。外观：4 列 14 张材质卡 + ThemePreview
+  逐主题重画桌布/面板/强调条（14 种分支），选中 2dp accent 描边、悬停轻放大。通用：语言/减少动效/自启动/
+  SchedulePane/引擎说明 D4 排版。开源感谢：2 列 10 张许可卡（标题 + 许可 2 行说明 + 许可胶囊），
+  「查看完整许可」与卡片进入完整 Markdown 子页，底部说明不混入 Agent 列表。
+- 文本/本地化：12sp 行高统一 14→16，修掉 KPI 说明与胶囊文字被裁切；新增 160+ `cmp.d4.*` 四语言键
+  （四表一致 L10nTest 绿）；只读/允许写入标签按设计稿。
+- 性能/动效/可读性：进度环/进度条/便签倾角/主题卡悬停改为 State 对象在绘制期读 `.value`；卡片 hover 仍
+  animateTone + toneFill/toneStroke；活点/扫描光束/彩纸保持绘制期读值；列表虚拟化；blur 只在 prefsOpen
+  时挂载；清理未用参数（onBack/lastResult/onOpenLog/onAdd 等）并拆出 ThemePreview/Overview/Milestones 文件。
+- 判据与验证：禁用缓存全量 **484 项，483 passed / 1 skipped / 0 failed**（DesktopV4Test 20 条 + 权限卡
+  内联 UI 判据 1 条）；负控：TopBar 临时改 36 → designDraftDimensionsStayPinned 真红后恢复 38
+  （另有四像素网格判据真实拦下 5dp/3dp 间距并修复）；14 主题体检最终 56 张、3388 段文字 **冲突 0**、
+  93 段 3.0–4.5（三级小字边界）；glassy project 与 glassy settings 模态复检 0 冲突/0 低对比；
+  真窗口 Fluent 实拍（隔离 XDG_CONFIG_HOME、1270×830、按窗口 ID，无键鼠）与离屏偏好截图、14 主题
+  dashboard/project 样张归档于 docs/ui-cmp/2026-12-18-canopy-v4/；旧 prefs-registry.png 已删。
+- 已知边界：锁屏 dde-lock 下未做交互/FPS/图谱页内点击实测；标题栏按用户要求保持 OS 原生；扫描对话框沿用
+  既有 D4 组件；引擎无完成项比例/单仓库图谱快照/线程进度字段，按诚实原则显示真实字段或不确定态；
+  发行包未重打。
+

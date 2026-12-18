@@ -1,17 +1,16 @@
-// DesktopV4Prefs.kt —— 原生风格的偏好设置窗口（窗口内模态，不占主导航；侧栏没有设置入口）。
+// DesktopV4Prefs.kt —— 偏好设置窗口（窗口内模态；四分类：Agent 与执行 / 外观 / 通用 / 开源感谢）。
 //
-// 【四个分类】Agent 与执行 / 外观 / 通用 / 开源感谢。
-// · Agent 与执行：只有一个 Agent 列表——内置默认 Canopy Agent 永远第一，其后是本机 ACP 探测结果；
-//   不再出现「自动 / 内置 / 系统」下拉或框架名。旧 ai.* 键迁移到 agent.default。内置 Agent 需要的
-//   provider / API Key 配置复用 AiSettingsPane（隐藏旧系统 Agent 卡，API Key 仍只进平台安全存储）。
-// · 外观：14 套主题材质卡片，点击即 Skins.select 全量换令牌（色板 / 圆角 / 阴影 / 光泽 / 材质）。
-// · 通用：四语言、减少动效、自启动（与旧设置页共享同一 conf 键与平台实现）。
-// · 开源感谢：L10n.doc(OPEN_SOURCE) 原生 Markdown 渲染（Koog 只在这里做许可证归属，不进 Agent 列表）。
+// 【视觉契约】866×610 设计稿模态、180dp 左分类栏、四列 14 主题材质缩略图、Agent 单列表（内置默认永远第一）、
+// 开源感谢 2 列 10 张许可卡 + 查看完整许可。主题/字体/圆角/材质全部走令牌；不手写固定色值。
+// 【数据纪律】Agent 探测仍走 AcpRegistry + discoverInstalledAcpAgents（只探测，不自动安装）；API Key 只进
+// 平台安全存储（AiSettingsPane 原位复用）；ConfStore 只写配置键；所有失败（写盘/注册表）如实提示。
 
 package canopy.ui.desktop
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -45,7 +47,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import canopy.agent.ACP_REGISTRY_URL
 import canopy.agent.AcpAgentInfo
 import canopy.agent.AcpPermissionMode
@@ -71,9 +75,9 @@ import canopy.ui.L10n
 import canopy.ui.MarkdownText
 import canopy.ui.Material
 import canopy.ui.Motion
-import canopy.ui.SchedulePane
 import canopy.ui.Palette
 import canopy.ui.Radius
+import canopy.ui.SchedulePane
 import canopy.ui.Skin
 import canopy.ui.Skins
 import canopy.ui.Space
@@ -92,6 +96,12 @@ enum class PrefsTab(val titleKey: String, val icon: FluentIcon) {
     APPEARANCE("cmp.d4.prefs.appearance", FluentIcon.Sparkle),
     GENERAL("settings.general", FluentIcon.Settings),
     CREDITS("settings.openSource", FluentIcon.ChatHelp),
+}
+
+/** 当前默认 Agent 展示名（内置 → Canopy Agent；ACP → 注册表名）。画布 Rail 与内容条共用同一口径。 */
+internal fun currentAgentLabel(): String {
+    val id = ConfStore.readKey("agent.default") ?: BUILTIN_AGENT_ID
+    return if (id == BUILTIN_AGENT_ID) "Canopy Agent" else AcpRegistry.load().byId(id)?.name ?: id
 }
 
 private fun browseUrl(url: String) {
@@ -116,7 +126,7 @@ fun DesktopPrefsOverlay(
         if (Motion.reducedMotion) appear.snapTo(1f) else appear.animateTo(1f, tween(Motion.duration(260), easing = Motion.easeOut))
     }
     val scrimInteraction = remember { MutableInteractionSource() }
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { e ->
@@ -127,44 +137,43 @@ fun DesktopPrefsOverlay(
             .focusRequester(focus)
             .focusable(),
     ) {
-        // 遮罩（点击关闭）在面板之下；面板自己吞掉点击，避免穿透到遮罩。
+        val modalW = minOf(maxWidth * 0.94f, DesktopDims.PrefsWidthMax.dp)
+        val modalH = minOf(maxHeight * 0.86f, DesktopDims.PrefsHeightMax.dp)
         Box(
             Modifier.fillMaxSize().background(Palette.Scrim)
                 .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         )
-        val shape = RoundedCornerShape(Radius.card)
+        val shape = RoundedCornerShape(Radius.overlay)
+        val glassy = d4SkinFlavor().isGlassy()
         Row(
             Modifier
                 .align(Alignment.Center)
-                .fillMaxWidth(0.86f)
-                .fillMaxHeight(0.88f)
+                .width(modalW)
+                .height(modalH)
                 .graphicsLayer {
                     alpha = appear.value
                     val s = 0.96f + 0.04f * appear.value
                     scaleX = s; scaleY = s
                 }
                 .pointerInput(Unit) { detectTapGestures { } }
-                .skinShadow(Radius.card)
+                .skinShadow(Radius.overlay)
                 .clip(shape)
-                .background(Palette.Popover)
-                .skinGloss(Radius.card)
+                .background(if (glassy) Palette.Popover else Palette.Panel)
+                .skinGloss(Radius.overlay)
                 .border(Material.borderWidth, Palette.StrokeHover, shape),
         ) {
-            // ── 左侧分类栏 ──
+            // ── 左分类栏（180dp）──
             Column(
-                Modifier.width(DesktopDims.PrefsRail.dp).fillMaxHeight().background(Palette.Sidebar)
+                Modifier.width(DesktopDims.PrefsRail.dp).fillMaxHeight().background(if (glassy) Palette.Popover else Palette.Panel)
                     .padding(horizontal = Space.md, vertical = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Accent.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center,
-                    ) { IconBox(FluentIcon.Settings, size = 18.dp, tint = Palette.AccentText) }
+                    BrandMark(size = 18.dp)
                     Spacer(Modifier.width(Space.sm))
                     Column(Modifier.weight(1f)) {
-                        Text(L10n.t("cmp.d4.prefs.title"), style = Type.card.copy(fontWeight = FontWeight.SemiBold))
-                        Text("Canopy", style = Type.micro, color = Palette.TextTertiary)
+                        Text(L10n.t("cmp.d4.prefs.title"), style = Type.label.copy(fontWeight = FontWeight.Bold, lineHeight = 16.sp))
+                        Text(L10n.t("cmp.d4.prefs.subtitle"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(Space.md))
@@ -172,18 +181,17 @@ fun DesktopPrefsOverlay(
                     PrefsTabItem(item, selected = tab == item, onClick = { tab = item })
                 }
                 Spacer(Modifier.weight(1f))
-                Text("Sylva · Cambium", style = Type.micro, color = Palette.TextTertiary)
+                Text("Sylva · Cambium", style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary)
             }
-            // ── 右侧内容 ──
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Stroke))
+            Column(Modifier.weight(1f).fillMaxHeight().background(if (glassy) Palette.BgBase else Color.Transparent)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md),
+                    Modifier.fillMaxWidth().height(36.dp).padding(horizontal = Space.sm),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Text(L10n.t(tab.titleKey), style = Type.title, modifier = Modifier.weight(1f))
-                    D4ToolButton(FluentIcon.Dismiss, onClick = onDismiss, description = L10n.t("common.close"))
+                    D4ToolButton(FluentIcon.Dismiss, onClick = onDismiss, description = L10n.t("common.close"), size = 28.dp)
                 }
-                ThemeAccentBar(Modifier.padding(horizontal = Space.lg))
                 when (tab) {
                     PrefsTab.AGENT -> AgentPrefsPane(model)
                     PrefsTab.APPEARANCE -> AppearancePrefsPane()
@@ -199,39 +207,59 @@ fun DesktopPrefsOverlay(
 private fun PrefsTabItem(tab: PrefsTab, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Radius.control)
+    val shape = RoundedCornerShape(Radius.controlLg)
     val bg = when {
-        selected -> Palette.Accent.copy(alpha = 0.18f)
-        hovered -> Palette.CardHover
-        else -> androidx.compose.ui.graphics.Color.Transparent
+        selected -> Palette.Accent.copy(alpha = 0.16f)
+        hovered -> Palette.RowSurface
+        else -> Color.Transparent
     }
     Row(
         Modifier
             .fillMaxWidth()
+            .height(30.dp)
             .clip(shape)
             .background(bg)
+            .then(if (selected) Modifier.border(Material.borderWidth, Palette.Accent.copy(alpha = 0.32f), shape) else Modifier)
             .semantics(mergeDescendants = true) {
                 role = Role.Tab
                 this.selected = selected
             }
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = Space.md, vertical = Space.sm),
+            .padding(horizontal = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBox(tab.icon, size = 18.dp, tint = if (selected) Palette.AccentText else Palette.TextSecondary)
+        IconBox(tab.icon, size = 15.dp, tint = if (selected) Palette.AccentText else Palette.TextSecondary)
         Spacer(Modifier.width(Space.sm))
         Text(
             L10n.t(tab.titleKey),
-            style = Type.body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            style = Type.label.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             color = if (selected) Palette.TextPrimary else Palette.TextSecondary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-private fun browse(url: String) = browseUrl(url)
+/** 单选圆点（设计稿用真正的 radio 圆环而非勾形）。 */
+@Composable
+internal fun RadioDot(selected: Boolean, enabled: Boolean = true, size: Dp = 16.dp) {
+    val col = when {
+        !enabled -> Palette.TextTertiary.copy(alpha = 0.5f)
+        selected -> Palette.Accent
+        else -> Palette.TextTertiary
+    }
+    Canvas(Modifier.size(size)) {
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val r = this.size.width / 2f - 1.dp.toPx()
+        drawCircle(col, radius = r, center = Offset(cx, cy), style = Stroke(1.5.dp.toPx()))
+        if (selected) drawCircle(col, radius = r * 0.48f, center = Offset(cx, cy))
+    }
+}
 
 // ══════════════════ Agent 与执行 ══════════════════
+
+private enum class AgentSubView { MAIN, REGISTRY, MODEL_CONFIG }
 
 @Composable
 private fun AgentPrefsPane(model: AppModel) {
@@ -239,7 +267,7 @@ private fun AgentPrefsPane(model: AppModel) {
     var registry by remember { mutableStateOf<AcpRegistry?>(null) }
     var selectedId by remember { mutableStateOf(BUILTIN_AGENT_ID) }
     var reloadTick by remember { mutableStateOf(0) }
-    var showRegistry by remember { mutableStateOf(false) }
+    var view by remember { mutableStateOf(AgentSubView.MAIN) }
     var registryQuery by remember { mutableStateOf("") }
     var copiedId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -265,309 +293,442 @@ private fun AgentPrefsPane(model: AppModel) {
     }
     val rack = remember(detected) { buildAgentRack(detected.orEmpty()) }
     val selected = resolveSelectedAgent(rack, selectedId)
-    val selectedAcsInfo = detected?.firstOrNull { it.id == selected.id }
-    val selectedDetected = detected.orEmpty()
-    val readyCount = selectedDetected.count { it.status == AcpStatus.READY }
+    val readyCount = detected.orEmpty().count { it.status == AcpStatus.READY }
+    fun setDefault(id: String) {
+        selectedId = id
+        scope.launch(Dispatchers.IO) { ConfStore.writeKey("agent.default", id) }
+    }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        Text(L10n.t("cmp.d4.agent.defaultLabel"), style = Type.section)
-        MarkdownText(L10n.t("cmp.d4.agent.acpNote"), style = Type.micro.copy(color = Palette.TextSecondary))
-        Spacer(Modifier.height(Space.xs))
-
-        // 第一项永远是内置默认（不显示框架名）。
-        AgentEntryCard(
-            entry = rack.first(),
-            selected = selected.id == BUILTIN_AGENT_ID,
-            onSelect = {
-                selectedId = BUILTIN_AGENT_ID
-                scope.launch(Dispatchers.IO) { ConfStore.writeKey("agent.default", BUILTIN_AGENT_ID) }
+    when (view) {
+        AgentSubView.REGISTRY -> AgentRegistryView(
+            registry = registry,
+            detected = detected.orEmpty(),
+            query = registryQuery,
+            onQuery = { registryQuery = it },
+            copiedId = copiedId,
+            onCopy = { hints ->
+                if (copyText(hints.first())) copiedId = hints.first()
             },
+            onBack = { view = AgentSubView.MAIN },
+            onReload = { detected = null; reloadTick++ },
         )
-
-        Spacer(Modifier.height(Space.xs))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(L10n.t("cmp.d4.agent.acpDetected"), style = Type.section, modifier = Modifier.weight(1f))
-            if (detected == null) {
-                D4LiveDot(Palette.Accent, size = 6.dp)
-                Spacer(Modifier.width(Space.xs))
-                Text(L10n.t("cmp.d4.agent.probing"), style = Type.micro, color = Palette.TextSecondary)
-            } else {
-                Text("${L10n.t("cmp.d4.agent.ready")} $readyCount / ${detected!!.size}", style = Type.label, color = Palette.TextTertiary)
-                Spacer(Modifier.width(Space.sm))
-                D4ToolButton(FluentIcon.ArrowSync, onClick = {
-                    detected = null
-                    reloadTick++
-                }, enabled = true, description = L10n.t("toolbar.refresh"))
-            }
-        }
-        when {
-            detected == null -> D4EmptyNote(L10n.t("cmp.d4.agent.probing"))
-            detected!!.isEmpty() -> D4EmptyNote(L10n.t("cmp.d4.agent.none"))
-            else -> rack.drop(1).forEach { entry ->
-                AgentEntryCard(
-                    entry = entry,
-                    selected = selected.id == entry.id,
-                    onSelect = if (entry.selectable) {
-                        {
-                            selectedId = entry.id
-                            scope.launch(Dispatchers.IO) { ConfStore.writeKey("agent.default", entry.id) }
-                        }
-                    } else null,
-                )
-            }
-        }
-
-        // ── ACP 注册表目录（46 条；只展示安装方式与检测状态，不自动安装/下载）──
-        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBox(FluentIcon.Globe, size = 18.dp, tint = Palette.AccentText)
-                Spacer(Modifier.width(Space.sm))
+        AgentSubView.MODEL_CONFIG -> AgentModelConfigView(model, onBack = { view = AgentSubView.MAIN })
+        AgentSubView.MAIN -> Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        L10n.t("cmp.d4.agent.registry") + (registry?.let { "（${it.agents.size}）" } ?: ""),
-                        style = Type.section,
+                    Text(L10n.t("cmp.d4.prefs.agent"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+                    Spacer(Modifier.height(2.dp))
+                    Text(L10n.t("cmp.d4.agent.acpNoteV4"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
+                }
+                Spacer(Modifier.width(Space.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                    D4PillButton(
+                        L10n.t("cmp.d4.agent.browseRegistry", registry?.agents?.size ?: 46),
+                        { view = AgentSubView.REGISTRY },
+                        icon = FluentIcon.Globe,
+                    )
+                    D4PillButton(
+                        L10n.t("cmp.d4.agent.reprobe"),
+                        { detected = null; reloadTick++ },
+                        icon = FluentIcon.ArrowSync,
                     )
                 }
-                D4MiniButton(L10n.t("cmp.d4.agent.registryOpen"), { browse(ACP_REGISTRY_URL) }, icon = FluentIcon.Open)
-                Spacer(Modifier.width(Space.xs))
-                D4MiniButton(
-                    if (showRegistry) L10n.t("common.close") else L10n.t("cmp.d4.agent.registry"),
-                    { showRegistry = !showRegistry },
-                    icon = if (showRegistry) FluentIcon.ChevronUp else FluentIcon.ChevronDown,
-                )
             }
-            Spacer(Modifier.height(Space.sm))
-            Text(L10n.t("cmp.d4.agent.registryHint"), style = Type.label, color = Palette.TextSecondary)
-            if (showRegistry) {
-                val reg = registry
-                if (reg == null) {
-                    Spacer(Modifier.height(Space.sm))
-                    D4EmptyNote(L10n.t("cmp.d4.agent.probing"))
-                } else {
-                    Spacer(Modifier.height(Space.sm))
-                    D4TextField(
-                        value = registryQuery,
-                        onValueChange = { registryQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = L10n.t("cmp.d4.agent.registrySearch"),
-                    )
-                    Spacer(Modifier.height(Space.sm))
-                    val q = registryQuery.trim().lowercase()
-                    val detectedById = selectedDetected.associateBy { it.registryId ?: it.id }
-                    val entries = reg.agents.filter { a ->
-                        q.isEmpty() || a.name.lowercase().contains(q) || a.id.lowercase().contains(q) ||
-                            a.description.lowercase().contains(q) || a.npx?.packageName?.lowercase()?.contains(q) == true
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        entries.forEach { a ->
-                            val info = detectedById[a.id]
-                            val status = info?.status
-                            D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.sm, vertical = Space.sm)) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(a.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                                        Spacer(Modifier.width(Space.xs))
-                                        D4Tag("v${a.version}", Palette.Inlay)
-                                        Spacer(Modifier.width(Space.xs))
-                                        when (status) {
-                                            AcpStatus.READY -> D4Tag(L10n.t("cmp.d4.agent.ready"), Palette.Green, dot = true)
-                                            AcpStatus.NEEDS_AUTH -> D4Tag(L10n.t("cmp.d4.agent.needsAuth"), Palette.Amber)
-                                            AcpStatus.UNAVAILABLE -> D4Tag(L10n.t("cmp.d4.agent.unavailable"), Palette.Red)
-                                            else -> D4Tag(L10n.t("cmp.d4.agent.notInstalled"), Palette.Inlay)
-                                        }
-                                    }
-                                    Text("${a.id} · ${a.description}", style = Type.micro, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val hints = a.installHints()
-                                    if (hints.isNotEmpty()) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                hints.joinToString("   ·   "),
-                                                style = Type.micro, color = Palette.TextTertiary,
-                                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Spacer(Modifier.width(Space.xs))
-                                            D4MiniButton(
-                                                if (copiedId == a.id) L10n.t("cmp.d4.agent.copied") else L10n.t("cmp.d4.agent.copyInstall"),
-                                                onClick = {
-                                                    if (copyText(hints.first())) copiedId = a.id
-                                                },
-                                                icon = FluentIcon.Copy,
-                                            )
-                                        }
-                                    }
-                                    if (info != null) {
-                                        val own = listOfNotNull(
-                                            info.source.takeIf { it.isNotBlank() },
-                                            info.version.takeIf { it.isNotBlank() }?.let { "本机 $it" },
-                                            info.detail.takeIf { it.isNotBlank() },
-                                        ).joinToString(" · ")
-                                        if (own.isNotBlank()) {
-                                            Text(own, style = Type.micro, color = if (status == AcpStatus.UNAVAILABLE) Palette.RedText else Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (entries.isEmpty()) {
-                            D4EmptyNote("注册表里没有匹配「$registryQuery」的 Agent")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 选中项的具体配置：内置 → AI provider/Key 配置；ACP → 权限策略。
-        if (selected.builtin) {
             Spacer(Modifier.height(Space.xs))
-            Text(selected.descriptionKey?.let { L10n.t(it) } ?: selected.description, style = Type.label, color = Palette.TextSecondary)
-            // 复用既有 AI 配置（provider / 模型 / 安全存储 API Key / 连通性测试）——
-            // 隐藏旧的「系统 Agent / 后端模式」卡，避免与新单列表重复。
-            AiSettingsPane(model, showLegacyAgentCard = false)
-        } else {
-            PermissionCard(selected, selectedAcsInfo)
+
+            BuiltinAgentCard(
+                selected = selected.id == BUILTIN_AGENT_ID,
+                onSelect = { setDefault(BUILTIN_AGENT_ID) },
+                onOpenModelConfig = { view = AgentSubView.MODEL_CONFIG },
+            )
+
+            Spacer(Modifier.height(Space.xs))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(L10n.t("cmp.d4.agent.acpDetectedV4"), style = Type.card.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
+                Spacer(Modifier.weight(1f))
+                if (detected == null) {
+                    D4LiveDot(Palette.Accent, size = 6.dp, active = true)
+                    Spacer(Modifier.width(Space.xs))
+                    Text(L10n.t("cmp.d4.agent.probing"), style = Type.label, color = Palette.TextSecondary)
+                } else {
+                    Text("${L10n.t("cmp.d4.agent.ready")} $readyCount / ${detected!!.size}", style = Type.label, color = Palette.TextTertiary)
+                }
+            }
+            when {
+                detected == null -> D4EmptyNote(L10n.t("cmp.d4.agent.probing"))
+                detected!!.isEmpty() -> D4EmptyNote(L10n.t("cmp.d4.agent.none"))
+                else -> rack.drop(1).forEach { entry ->
+                    AcpAgentCard(
+                        entry = entry,
+                        selected = selected.id == entry.id,
+                        onSelect = if (entry.selectable) ({ setDefault(entry.id) }) else null,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun AgentEntryCard(
+private fun BuiltinAgentCard(
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onOpenModelConfig: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var allowWrites by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        allowWrites = withContext(Dispatchers.IO) { ConfStore.readKey("ai.systemAgentAllowWrites") == "true" }
+    }
+    fun pickWrites(v: Boolean) {
+        allowWrites = v
+        scope.launch(Dispatchers.IO) { ConfStore.writeKey("ai.systemAgentAllowWrites", v.toString()) }
+    }
+    D4Card(
+        Modifier.fillMaxWidth(),
+        onClick = onSelect,
+        padding = PaddingValues(Space.md),
+        highlighted = selected,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            RadioDot(selected = selected)
+            Spacer(Modifier.width(Space.sm))
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) { IconBox(FluentIcon.Bot, size = 18.dp, tint = Palette.AccentText) }
+            Spacer(Modifier.width(Space.sm))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Canopy Agent", style = Type.card.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Spacer(Modifier.width(Space.sm))
+                    D4Tag(L10n.t("cmp.d4.agent.defaultTag"), Palette.Accent, solid = true)
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(Palette.Green))
+                    Spacer(Modifier.width(Space.xs))
+                    Text(L10n.t("cmp.d4.agent.connectable"), style = Type.label.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp), color = Palette.GreenText)
+                }
+                Text(L10n.t("cmp.d4.agent.builtinDescV4"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp), color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(Space.xs))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("Cambium MCP", L10n.t("cmp.d4.agent.chipDocs"), L10n.t("cmp.d4.agent.chipGraph")).forEach { tag ->
+                        D4Tag(tag, Palette.Inlay)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (selected) {
+                        IconBox(FluentIcon.CheckmarkCircle, size = 14.dp, tint = Palette.AccentText)
+                        Spacer(Modifier.width(Space.xs))
+                        Text(L10n.t("cmp.d4.agent.defaultExecutor"), style = Type.label.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp), color = Palette.AccentText, maxLines = 1)
+                    }
+                }
+            }
+        }
+        if (!selected) return@D4Card
+        Spacer(Modifier.height(Space.sm))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
+        Spacer(Modifier.height(Space.sm))
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                DetailMeta(L10n.t("cmp.d4.agent.metaType"), L10n.t("cmp.d4.agent.metaTypeValue"), Modifier.weight(1f))
+                DetailMeta(L10n.t("cmp.d4.agent.metaSource"), L10n.t("cmp.d4.agent.metaSourceValue"), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                DetailMeta(L10n.t("cmp.d4.agent.metaConn"), L10n.t("cmp.d4.agent.metaConnValue"), Modifier.weight(1f))
+                DetailMeta(L10n.t("cmp.d4.agent.metaCap"), "Cambium MCP · " + L10n.t("cmp.d4.agent.chipDocs") + " · " + L10n.t("cmp.d4.agent.chipGraph"), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                DetailMeta(L10n.t("cmp.d4.agent.metaDist"), L10n.t("cmp.d4.agent.metaDistValue"), Modifier.weight(1f))
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    D4MiniButton(L10n.t("cmp.d4.agent.configModels"), onOpenModelConfig, icon = FluentIcon.Key, height = 24.dp)
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            BuiltinPermTile(
+                Modifier.weight(1f),
+                title = L10n.t("cmp.d4.agent.permReadOnly"),
+                hint = L10n.t("cmp.d4.agent.permReadOnlyHint"),
+                selected = !allowWrites,
+                onClick = { pickWrites(false) },
+            )
+            BuiltinPermTile(
+                Modifier.weight(1f),
+                title = L10n.t("cmp.d4.agent.permAllow"),
+                hint = L10n.t("cmp.d4.agent.permAllowHint"),
+                selected = allowWrites,
+                onClick = { pickWrites(true) },
+            )
+        }
+        Spacer(Modifier.height(Space.sm))
+        Text(L10n.t("cmp.d4.agent.builtinFooter"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary)
+    }
+}
+
+@Composable
+private fun DetailMeta(label: String, value: String, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.Top) {
+        Text(label, style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp), color = Palette.TextTertiary, modifier = Modifier.width(48.dp))
+        Spacer(Modifier.width(Space.sm))
+        Text(value, style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp), color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun BuiltinPermTile(modifier: Modifier, title: String, hint: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(Radius.controlLg)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier.height(46.dp).clip(shape)
+            .background(if (selected) Palette.Accent.copy(alpha = 0.14f) else if (hovered) Palette.RowSurface else Palette.Inset)
+            .border(Material.borderWidth, if (selected) Palette.Accent.copy(alpha = 0.65f) else Palette.Stroke, shape)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioDot(selected = selected)
+        Spacer(Modifier.width(Space.sm))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp), color = Palette.TextPrimary, maxLines = 1)
+            Text(hint, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun AcpAgentCard(
     entry: AgentRackEntry,
     selected: Boolean,
     onSelect: (() -> Unit)?,
 ) {
-    val shape = RoundedCornerShape(Radius.card)
-    val modifier = Modifier.fillMaxWidth().then(
-        if (selected) Modifier.border(Material.borderWidth.coerceAtLeast(2.dp), Palette.Accent.copy(alpha = 0.85f), shape) else Modifier
-    )
-    D4Card(
-        modifier = modifier,
-        onClick = onSelect,
-        padding = PaddingValues(Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.xs),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(Radius.control))
-                    .background(if (entry.builtin) Palette.Accent.copy(alpha = 0.18f) else Palette.Inlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                IconBox(if (entry.builtin) FluentIcon.Sparkle else FluentIcon.Bot, size = 20.dp, tint = if (entry.builtin) Palette.AccentText else Palette.AiText)
-            }
-            Spacer(Modifier.width(Space.md))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(entry.name, style = Type.card.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Spacer(Modifier.width(Space.sm))
-                    when {
-                        entry.builtin -> D4Tag(L10n.t("cmp.d4.agent.defaultTag"), Palette.Accent)
-                        entry.status == AcpStatus.READY -> D4Tag(L10n.t("cmp.d4.agent.ready"), Palette.Green, dot = true)
-                        entry.status == AcpStatus.NEEDS_AUTH -> D4Tag(L10n.t("cmp.d4.agent.needsAuth"), Palette.Amber)
-                        else -> D4Tag(L10n.t("cmp.d4.agent.unavailable"), Palette.Red)
-                    }
-                    if (!entry.builtin) {
-                        Spacer(Modifier.width(Space.xs))
-                        D4Tag("ACP", Palette.Inlay)
-                    }
-                }
-                val desc = if (entry.builtin) (entry.descriptionKey?.let { L10n.t(it) } ?: entry.description) else entry.description
-                Text(desc, style = Type.label, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (selected) {
-                IconBox(FluentIcon.CheckmarkCircle, size = 20.dp, tint = Palette.AccentText)
-            }
-        }
-        if (!entry.builtin) {
-            val meta = listOfNotNull(
-                entry.source.takeIf { it.isNotBlank() },
-                entry.version?.let { "v$it" },
-                entry.registryVersion?.takeIf { it.isNotBlank() && it != entry.version }?.let { "注册表 v$it" },
-            ).joinToString(" · ")
-            if (meta.isNotBlank()) {
-                Text(meta, style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (!entry.detail.isNullOrBlank()) {
-                Text(
-                    entry.detail,
-                    style = Type.micro,
-                    color = when (entry.status) {
-                        AcpStatus.UNAVAILABLE -> Palette.RedText
-                        AcpStatus.NEEDS_AUTH -> Palette.AmberText
-                        else -> Palette.TextSecondary
-                    },
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PermissionCard(entry: AgentRackEntry, info: AcpAgentInfo?) {
     var mode by remember(entry.id) { mutableStateOf(AcpPermissionMode.READ_ONLY) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(entry.id) {
         mode = withContext(Dispatchers.IO) { AcpPermissionMode.fromWire(ConfStore.readKey(permissionKey(entry.id))) }
     }
-    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
-        Text(L10n.t("cmp.d4.agent.permission"), style = Type.section)
-        Spacer(Modifier.height(Space.xs))
-        if (info != null) {
-            val line = listOfNotNull(
-                info.source.takeIf { it.isNotBlank() },
-                info.version.takeIf { it.isNotBlank() }?.let { "v$it" },
-                info.executablePath?.takeIf { it.isNotBlank() },
-                info.launchArgs.takeIf { it.isNotEmpty() }?.joinToString(" "),
-            ).joinToString(" · ")
-            if (line.isNotBlank()) {
-                Text(line, style = Type.micro, color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(Space.sm))
+    val color = when (entry.status) {
+        AcpStatus.READY -> Palette.Green
+        AcpStatus.NEEDS_AUTH -> Palette.Amber
+        else -> Palette.Red
+    }
+    val ink = when (entry.status) {
+        AcpStatus.READY -> Palette.GreenText
+        AcpStatus.NEEDS_AUTH -> Palette.AmberText
+        else -> Palette.RedText
+    }
+    val statusText = when (entry.status) {
+        AcpStatus.READY -> L10n.t("cmp.d4.agent.connected")
+        AcpStatus.NEEDS_AUTH -> L10n.t("cmp.d4.agent.needsAuth")
+        else -> L10n.t("cmp.d4.agent.unavailable")
+    }
+    val desc = buildList {
+        entry.source.takeIf { it.isNotBlank() }?.let { add(it) }
+        entry.version?.takeIf { it.isNotBlank() }?.let { add("v$it") }
+        entry.registryVersion?.takeIf { it.isNotBlank() && it != entry.version }?.let { add(L10n.t("cmp.d4.agent.registryVersion", it)) }
+        entry.detail?.takeIf { it.isNotBlank() }?.let { add(it.take(90)) }
+    }.joinToString(" · ").ifBlank { entry.description.take(90) }
+    D4Card(
+        Modifier.fillMaxWidth(),
+        onClick = onSelect,
+        padding = PaddingValues(Space.md),
+        highlighted = selected,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            RadioDot(selected = selected, enabled = entry.selectable)
+            Spacer(Modifier.width(Space.sm))
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(Radius.controlLg)).background(color.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { IconBox(FluentIcon.Bot, size = 16.dp, tint = ink) }
+            Spacer(Modifier.width(Space.sm))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(entry.name, style = Type.card.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(Space.xs))
+                    D4Tag("ACP", Palette.Inlay)
+                }
+                Text(desc, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = if (entry.status == AcpStatus.UNAVAILABLE) Palette.RedText else Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(Space.xs))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                    D4Tag("session/prompt", Palette.Inlay)
+                    D4Tag("permission", Palette.Inlay)
+                    if (entry.authMethods.isNotEmpty()) D4Tag(entry.authMethods.first(), Palette.Inlay)
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.width(Space.sm))
+            Column(horizontalAlignment = Alignment.End) {
+                D4Tag(statusText, color)
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    when {
+                        selected -> L10n.t("cmp.d4.agent.defaultExecutor")
+                        entry.selectable -> L10n.t("cmp.d4.agent.clickToDefault")
+                        else -> if (entry.status == AcpStatus.NEEDS_AUTH) L10n.t("cmp.d4.agent.needsAuth") else L10n.t("cmp.d4.agent.unavailable")
+                    },
+                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                    color = if (selected) Palette.AccentText else Palette.TextTertiary,
+                    maxLines = 1,
+                )
             }
         }
-        PermissionChoices(mode) { next ->
-            mode = next
-            scope.launch(Dispatchers.IO) { ConfStore.writeKey(permissionKey(entry.id), next.wire) }
-        }
-        if (entry.status == AcpStatus.NEEDS_AUTH) {
+        if (selected && !entry.builtin) {
             Spacer(Modifier.height(Space.sm))
-            Text(L10n.t("cmp.d4.agent.needsAuth") + "：${entry.detail.orEmpty()}", style = Type.micro, color = Palette.AmberText)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
+            Spacer(Modifier.height(Space.sm))
+            Text(L10n.t("cmp.d4.agent.permission"), style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp), color = Palette.TextSecondary)
+            Spacer(Modifier.height(Space.xs))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                AcpPermissionMode.entries.forEach { option ->
+                    val labelKey = when (option) {
+                        AcpPermissionMode.READ_ONLY -> "cmp.d4.agent.permReadOnly"
+                        AcpPermissionMode.ASK -> "cmp.d4.agent.permAsk"
+                        AcpPermissionMode.ALLOW_WRITES -> "cmp.d4.agent.permAllow"
+                    }
+                    val hintKey = when (option) {
+                        AcpPermissionMode.READ_ONLY -> "cmp.d4.agent.permReadOnlyHint"
+                        AcpPermissionMode.ASK -> "cmp.d4.agent.permAskHint"
+                        AcpPermissionMode.ALLOW_WRITES -> "cmp.d4.agent.permAllowHint"
+                    }
+                    val i = remember { MutableInteractionSource() }
+                    val hov by i.collectIsHoveredAsState()
+                    val sh = RoundedCornerShape(Radius.controlLg)
+                    val on = option == mode
+                    Column(
+                        Modifier.weight(1f).height(48.dp).clip(sh)
+                            .background(if (on) Palette.Accent.copy(alpha = 0.14f) else if (hov) Palette.RowSurface else Palette.Inset)
+                            .border(Material.borderWidth, if (on) Palette.Accent.copy(alpha = 0.65f) else Palette.Stroke, sh)
+                            .hoverable(i)
+                            .clickable(interactionSource = i, indication = null) {
+                                mode = option
+                                scope.launch(Dispatchers.IO) { ConfStore.writeKey(permissionKey(entry.id), option.wire) }
+                            }
+                            .padding(horizontal = Space.sm, vertical = Space.xs),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioDot(selected = on, size = 14.dp)
+                            Spacer(Modifier.width(Space.xs))
+                            Text(L10n.t(labelKey), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1)
+                        }
+                        Text(L10n.t(hintKey), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PermissionChoices(mode: AcpPermissionMode, onPick: (AcpPermissionMode) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        AcpPermissionMode.entries.forEach { option ->
-            val labelKey = when (option) {
-                AcpPermissionMode.READ_ONLY -> "cmp.d4.agent.permReadOnly"
-                AcpPermissionMode.ASK -> "cmp.d4.agent.permAsk"
-                AcpPermissionMode.ALLOW_WRITES -> "cmp.d4.agent.permAllow"
+private fun AgentRegistryView(
+    registry: AcpRegistry?,
+    detected: List<AcpAgentInfo>,
+    query: String,
+    onQuery: (String) -> Unit,
+    copiedId: String?,
+    onCopy: (List<String>) -> Unit,
+    onBack: () -> Unit,
+    onReload: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.xxl, end = Space.xxl), verticalAlignment = Alignment.CenterVertically) {
+            D4MiniButton(L10n.t("cmp.d4.agent.backList"), onBack, icon = FluentIcon.ArrowLeft, height = 28.dp)
+            Spacer(Modifier.width(Space.sm))
+            Column(Modifier.weight(1f)) {
+                Text(L10n.t("cmp.d4.agent.registry") + (registry?.let { "（${it.agents.size}）" } ?: ""), style = Type.section.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold))
+                Text(L10n.t("cmp.d4.agent.registryHintV4"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            val hintKey = when (option) {
-                AcpPermissionMode.READ_ONLY -> "cmp.d4.agent.permReadOnlyHint"
-                AcpPermissionMode.ASK -> "cmp.d4.agent.permAskHint"
-                AcpPermissionMode.ALLOW_WRITES -> "cmp.d4.agent.permAllowHint"
+            D4MiniButton(L10n.t("toolbar.refresh"), onReload, icon = FluentIcon.ArrowSync, height = 28.dp)
+            Spacer(Modifier.width(Space.xs))
+            D4MiniButton(L10n.t("cmp.d4.agent.registryOpen"), { browseUrl(ACP_REGISTRY_URL) }, icon = FluentIcon.Open, height = 28.dp)
+        }
+        Spacer(Modifier.height(Space.sm))
+        D4TextField(
+            value = query, onValueChange = onQuery,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xxl),
+            placeholder = L10n.t("cmp.d4.agent.registrySearch"),
+            leading = { IconBox(FluentIcon.Search, size = 14.dp, tint = Palette.TextTertiary) },
+        )
+        Spacer(Modifier.height(Space.sm))
+        val reg = registry
+        if (reg == null) {
+            Box(Modifier.fillMaxSize().padding(horizontal = Space.xxl)) { D4EmptyNote(L10n.t("cmp.d4.agent.probing")) }
+        } else {
+            val q = query.trim().lowercase()
+            val detectedById = detected.associateBy { it.registryId ?: it.id }
+            val entries = reg.agents.filter { a ->
+                q.isEmpty() || a.name.lowercase().contains(q) || a.id.lowercase().contains(q) ||
+                    a.description.lowercase().contains(q) || a.npx?.packageName?.lowercase()?.contains(q) == true
             }
-            val interaction = remember(option) { MutableInteractionSource() }
-            val hovered by interaction.collectIsHoveredAsState()
-            val selected = option == mode
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.control))
-                    .background(if (selected) Palette.Accent.copy(alpha = 0.16f) else if (hovered) Palette.CardHover else Palette.Inlay)
-                    .hoverable(interaction)
-                    .clickable(interactionSource = interaction, indication = null) { onPick(option) }
-                    .padding(horizontal = Space.md, vertical = Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.xxl),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                IconBox(if (selected) FluentIcon.CheckboxChecked else FluentIcon.CheckboxUnchecked, size = 18.dp, tint = if (selected) Palette.AccentText else Palette.TextTertiary)
-                Spacer(Modifier.width(Space.sm))
-                Column(Modifier.weight(1f)) {
-                    Text(L10n.t(labelKey), style = Type.card, color = Palette.TextPrimary)
-                    Text(L10n.t(hintKey), style = Type.micro, color = Palette.TextSecondary)
+                entries.forEach { a ->
+                    val info = detectedById[a.id]
+                    D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(a.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1)
+                                Spacer(Modifier.width(Space.xs))
+                                D4Tag("v${a.version}", Palette.Inlay)
+                                Spacer(Modifier.width(Space.xs))
+                                when (info?.status) {
+                                    AcpStatus.READY -> D4Tag(L10n.t("cmp.d4.agent.ready"), Palette.Green, dot = true)
+                                    AcpStatus.NEEDS_AUTH -> D4Tag(L10n.t("cmp.d4.agent.needsAuth"), Palette.Amber)
+                                    AcpStatus.UNAVAILABLE -> D4Tag(L10n.t("cmp.d4.agent.unavailable"), Palette.Red)
+                                    null -> D4Tag(L10n.t("cmp.d4.agent.notInstalled"), Palette.Inlay)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                val hints = a.installHints()
+                                if (hints.isNotEmpty()) {
+                                    D4MiniButton(
+                                        if (copiedId == hints.first()) L10n.t("cmp.d4.agent.copied") else L10n.t("cmp.d4.agent.copyInstall"),
+                                        { onCopy(hints) },
+                                        icon = FluentIcon.Copy,
+                                        height = 24.dp,
+                                    )
+                                }
+                            }
+                            Text("${a.id} · ${a.description}", style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val hints = a.installHints()
+                            Text(
+                                listOfNotNull(
+                                    hints.joinToString("   ·   ").takeIf { it.isNotBlank() },
+                                    info?.source?.takeIf { it.isNotBlank() },
+                                    info?.version?.takeIf { it.isNotBlank() }?.let { "v$it" },
+                                ).joinToString(" · "),
+                                style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
+                if (entries.isEmpty()) D4EmptyNote("没有匹配「$query」的 Agent")
             }
+        }
+    }
+}
+
+@Composable
+private fun AgentModelConfigView(model: AppModel, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.xxl, end = Space.xxl), verticalAlignment = Alignment.CenterVertically) {
+            D4MiniButton(L10n.t("cmp.d4.agent.backList"), onBack, icon = FluentIcon.ArrowLeft, height = 28.dp)
+            Spacer(Modifier.width(Space.sm))
+            Column(Modifier.weight(1f)) {
+                Text(L10n.t("cmp.d4.agent.configModels"), style = Type.section.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold))
+                Text(L10n.t("cmp.d4.agent.configModelsSub"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.height(Space.sm))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.xxl, vertical = Space.sm)) {
+            AiSettingsPane(model, showLegacyAgentCard = false)
         }
     }
 }
@@ -578,19 +739,22 @@ private fun PermissionChoices(mode: AcpPermissionMode, onPick: (AcpPermissionMod
 private fun AppearancePrefsPane() {
     val current = Skins.current.id
     var message by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        Text(L10n.t("cmp.d4.appearance.title"), style = Type.section)
-        Text(L10n.t("cmp.d4.appearance.hint"), style = Type.label, color = Palette.TextSecondary)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl)) {
+        Text(L10n.t("cmp.d4.appearance.title"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+        Spacer(Modifier.height(2.dp))
+        Text(L10n.t("cmp.d4.appearance.hintV4"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
+        Spacer(Modifier.height(Space.md))
         message?.let {
             D4Inset(Modifier.fillMaxWidth()) {
-                IconBox(FluentIcon.Warning, size = 16.dp, tint = Palette.AmberText)
+                IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
                 Spacer(Modifier.width(Space.xs))
-                Text(it, style = Type.micro, color = Palette.AmberText)
+                Text(it, style = Type.label, color = Palette.AmberText)
             }
+            Spacer(Modifier.height(Space.sm))
         }
-        Skins.all.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                pair.forEach { skin ->
+        Skins.all.chunked(4).forEach { rowSkins ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                rowSkins.forEach { skin ->
                     ThemeMaterialCard(
                         skin = skin,
                         selected = skin.id == current,
@@ -598,54 +762,57 @@ private fun AppearancePrefsPane() {
                         onClick = { message = Skins.select(skin.id) },
                     )
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                repeat(4 - rowSkins.size) { Spacer(Modifier.weight(1f)) }
             }
+            Spacer(Modifier.height(Space.sm))
         }
+        Spacer(Modifier.height(Space.xs))
+        Text(L10n.t("cmp.d4.appearance.footerV4"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary)
     }
 }
 
 @Composable
 private fun ThemeMaterialCard(skin: Skin, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(skin.radiusCard)
-    Box(
-        modifier.then(
-            if (selected) Modifier.border(Material.borderWidth.coerceAtLeast(2.dp), Palette.Accent, RoundedCornerShape(Radius.card)) else Modifier
-        ),
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift = animateFloatAsState(if (hovered && !Motion.reducedMotion) 1f else 0f, canopy.ui.quickTween(), label = "themeCardLift")
+    val previewShape = RoundedCornerShape(Radius.controlLg)
+    Column(
+        modifier
+            .graphicsLayer {
+                val s = 1f + 0.02f * lift.value
+                scaleX = s; scaleY = s
+            }
+            .clip(RoundedCornerShape(Radius.controlLg))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                role = Role.RadioButton
+                this.selected = selected
+            },
     ) {
-        D4Card(modifier = Modifier.fillMaxWidth(), onClick = onClick, padding = PaddingValues(Space.md)) {
-            // 迷你界面缩略：底 / 侧栏 / 卡 / 强调色全部来自该皮肤的真实字段，不手写色值。
-            Row(
-                Modifier.fillMaxWidth().height(64.dp).clip(shape).background(skin.bgBase).border(1.dp, skin.strokeHover, shape),
-            ) {
-                Box(Modifier.width(28.dp).fillMaxHeight().background(skin.sidebar))
-                Column(Modifier.weight(1f).padding(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        listOf(skin.card, skin.cardHover, skin.cardPressed).forEach { c ->
-                            Box(Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(skin.radiusControl)).background(c))
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(16.dp).clip(RoundedCornerShape(999.dp)).background(skin.accent))
-                        Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(999.dp)).background(skin.accentAlt))
-                        Box(Modifier.weight(0.6f).height(4.dp).clip(RoundedCornerShape(999.dp)).background(skin.textSecondary))
-                    }
-                }
-            }
-            Spacer(Modifier.height(Space.sm))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (L10n.language == AppLanguage.EN) skin.titleEn else skin.titleZh,
-                        style = Type.card.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${skin.titleEn} · R${skin.radiusCard.value.toInt()} · ${skin.shadow.name.lowercase()}${if (skin.gloss) " · gloss" else ""}",
-                        style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (selected) D4Tag(L10n.t("cmp.d4.appearance.current"), Palette.Accent)
-            }
+        Box(
+            Modifier.fillMaxWidth().height(64.dp).clip(previewShape)
+                .border(
+                    if (selected) 2.dp else Material.borderWidth,
+                    when {
+                        selected -> Palette.Accent
+                        hovered -> Palette.StrokeHover
+                        else -> Palette.Stroke
+                    },
+                    previewShape,
+                ),
+        ) {
+            ThemePreview(skin, Modifier.matchParentSize().padding(2.dp).clip(previewShape))
         }
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            if (L10n.language == AppLanguage.ZH_CN || L10n.language == AppLanguage.ZH_TW) skin.titleZh else skin.titleEn,
+            style = Type.label.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+            color = if (selected) Palette.TextPrimary else Palette.TextSecondary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
     }
 }
 
@@ -657,10 +824,14 @@ private fun GeneralPrefsPane(model: AppModel) {
     var langMessage by remember { mutableStateOf<String?>(null) }
     var motionMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        // 语言
-        D4Card(Modifier.fillMaxWidth()) {
-            Text(L10n.t("settings.language"), style = Type.section)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Column {
+            Text(L10n.t("settings.general"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+            Spacer(Modifier.height(2.dp))
+            Text(L10n.t("cmp.d4.general.sub"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
+        }
+        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+            Text(L10n.t("settings.language"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
             Spacer(Modifier.height(Space.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AppLanguage.entries.forEach { lang ->
@@ -670,22 +841,21 @@ private fun GeneralPrefsPane(model: AppModel) {
                             val err = L10n.setLanguage(lang)
                             langMessage = err?.let { L10n.t("cmp.settings.languageWriteFailed", it) }
                         },
-                        container = if (lang == language) Palette.Accent else Palette.Inlay,
-                        onContainer = if (lang == language) Palette.OnAccent else Palette.TextSecondary,
+                        primary = lang == language,
+                        height = 28.dp,
                     )
                 }
             }
             langMessage?.let {
                 Spacer(Modifier.height(Space.sm))
-                Text(it, style = Type.micro, color = Palette.AmberText)
+                Text(it, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.AmberText)
             }
         }
-        // 减少动效
-        D4Card(Modifier.fillMaxWidth()) {
+        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(L10n.t("cmp.settings.reducedMotion"), style = Type.section)
-                    Text(L10n.t("cmp.settings.reducedMotionHint"), style = Type.micro, color = Palette.TextSecondary)
+                    Text(L10n.t("cmp.settings.reducedMotion"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
+                    Text(L10n.t("cmp.settings.reducedMotionHint"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextSecondary)
                 }
                 Switch(
                     checked = Motion.reducedMotion,
@@ -701,19 +871,17 @@ private fun GeneralPrefsPane(model: AppModel) {
             }
             motionMessage?.let {
                 Spacer(Modifier.height(Space.sm))
-                Text(it, style = Type.micro, color = Palette.AmberText)
+                Text(it, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.AmberText)
             }
         }
         AutostartCardV4()
-        // 定时浅/深更新（复用旧设置里的 SchedulePane：同一 AutoUpdateSettings / 定时器接线）。
         SchedulePane(model)
-        // 引擎 / 数据说明
-        D4Card(Modifier.fillMaxWidth()) {
-            Text("Cambium 引擎", style = Type.section)
+        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+            Text("Cambium 引擎", style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
             Spacer(Modifier.height(Space.xs))
             Text(
-                "所有仓库状态、文档与进度写入都经引擎子进程完成；客户端只写配置与自启动条目。AI 密钥只进平台安全存储。",
-                style = Type.label, color = Palette.TextSecondary,
+                L10n.t("cmp.d4.general.engineNote"),
+                style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextSecondary,
             )
         }
     }
@@ -731,18 +899,18 @@ private fun AutostartCardV4() {
     var enabled by remember { mutableStateOf(false) }
     LaunchedEffect(probe) { probe?.let { enabled = it.second } }
     var message by remember { mutableStateOf<String?>(null) }
-    D4Card(Modifier.fillMaxWidth()) {
+    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(L10n.t("cmp.settings.autostartShort"), style = Type.section)
-                Spacer(Modifier.height(Space.xs))
+                Text(L10n.t("cmp.settings.autostartShort"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     when {
                         probe == null -> L10n.t("cmp.settings.loading")
                         entry != null -> L10n.t("cmp.settings.entryPath", entry)
                         else -> L10n.t("cmp.settings.autostartDevNote")
                     },
-                    style = Type.micro, color = Palette.TextSecondary,
+                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextSecondary,
                 )
             }
             Switch(
@@ -766,19 +934,88 @@ private fun AutostartCardV4() {
         }
         message?.let {
             Spacer(Modifier.height(Space.sm))
-            Text(it, style = Type.micro, color = Palette.TextSecondary)
+            Text(it, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextSecondary)
         }
     }
 }
 
 // ══════════════════ 开源感谢 ══════════════════
 
+private data class CreditEntry(val title: String, val license: String)
+
+@Composable
+private fun creditEntries(): List<CreditEntry> = listOf(
+    CreditEntry("Kotlin Standard Library", "Apache License 2.0 · JetBrains"),
+    CreditEntry("Compose Multiplatform", "Apache License 2.0 · Desktop / Foundation / Material3 / UI"),
+    CreditEntry("Skiko (Skia for Kotlin)", "Apache License 2.0 · " + L10n.t("cmp.d4.credits.skia")),
+    CreditEntry("Koog", "Apache License 2.0 · " + L10n.t("cmp.d4.credits.koog")),
+    CreditEntry("kotlinx.coroutines · serialization", "Apache License 2.0 · " + L10n.t("cmp.d4.credits.kotlinx")),
+    CreditEntry("Ktor · OkHttp", "Apache License 2.0 · " + L10n.t("cmp.d4.credits.http")),
+    CreditEntry("Compose WebView · KCEF", "Apache 2.0 / LGPL-2.1 / BSD-3-Clause · " + L10n.t("cmp.d4.credits.webview")),
+    CreditEntry("OpenCodeReview", "Apache License 2.0 · " + L10n.t("cmp.d4.credits.ocr")),
+    CreditEntry("Fluent System Icons", "MIT License · " + L10n.t("cmp.d4.credits.icons")),
+    CreditEntry("Cambium / Dendro", L10n.t("cmp.d4.credits.engine")),
+)
+
 @Composable
 private fun CreditsPrefsPane() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        Text(L10n.t("cmp.d4.credits.sub"), style = Type.section)
-        D4Card(Modifier.fillMaxWidth()) {
-            MarkdownText(L10n.doc(DocKind.OPEN_SOURCE), Modifier.fillMaxWidth(), style = Type.body)
+    var showLicense by remember { mutableStateOf(false) }
+    if (showLicense) {
+        Column(Modifier.fillMaxSize().padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                D4MiniButton(L10n.t("cmp.d4.credits.back"), { showLicense = false }, icon = FluentIcon.ArrowLeft, height = 28.dp)
+                Spacer(Modifier.width(Space.sm))
+                Text(L10n.t("cmp.d4.credits.fullTitle"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+            }
+            Spacer(Modifier.height(Space.sm))
+            D4Card(Modifier.fillMaxWidth().weight(1f), padding = PaddingValues(Space.lg)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    MarkdownText(L10n.doc(DocKind.OPEN_SOURCE), Modifier.fillMaxWidth(), style = Type.body)
+                }
+            }
         }
+        return
+    }
+    val entries = creditEntries()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(L10n.t("settings.openSource"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(2.dp))
+                Text(L10n.t("cmp.d4.credits.subV4"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
+            }
+            Spacer(Modifier.width(Space.sm))
+            D4PillButton(L10n.t("cmp.d4.credits.viewFull"), { showLicense = true }, icon = FluentIcon.DocumentText)
+        }
+        Spacer(Modifier.height(Space.md))
+        entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                pair.forEach { entry ->
+                    D4Card(
+                        Modifier.weight(1f).height(60.dp),
+                        onClick = { showLicense = true },
+                        padding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                    ) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(26.dp).clip(RoundedCornerShape(Radius.control)).background(Palette.Accent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) { IconBox(FluentIcon.DocumentText, size = 14.dp, tint = Palette.AccentText) }
+                            Spacer(Modifier.width(Space.sm))
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.title, style = Type.label.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 15.sp), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(entry.license, style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp), color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(Space.xs))
+                            D4Tag(L10n.t("cmp.d4.credits.licenseTag"), Palette.Accent)
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(Space.sm))
+        }
+        Spacer(Modifier.height(Space.xs))
+        Text(L10n.t("cmp.d4.credits.footer"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

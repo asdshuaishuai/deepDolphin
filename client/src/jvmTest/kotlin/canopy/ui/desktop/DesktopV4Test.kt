@@ -279,18 +279,81 @@ class DesktopV4Test {
 
     @Test
     fun designDraftDimensionsStayPinned() {
-        assertEquals(36, DesktopDims.TopBar)
-        assertEquals(46, DesktopDims.ContentBar)
+        assertEquals(38, DesktopDims.TopBar)
+        assertEquals(48, DesktopDims.ContentBar)
         assertEquals(232, DesktopDims.SidebarWide)
         assertEquals(176, DesktopDims.SidebarCompact)
         assertEquals(1080, DesktopDims.RootCompactBelow)
-        assertEquals(188, DesktopDims.PrefsRail)
+        assertEquals(900, DesktopDims.OverviewCompactBelow)
+        assertEquals(180, DesktopDims.PrefsRail)
+        assertEquals(866, DesktopDims.PrefsWidthMax)
+        assertEquals(610, DesktopDims.PrefsHeightMax)
+        assertEquals(292, DesktopDims.OverviewRail)
+        assertEquals(86, DesktopDims.KpiCardHeight)
+        assertEquals(174, DesktopDims.RepoCardHeight)
+        assertEquals(100, DesktopDims.MilestoneCardHeight)
+        assertEquals(292, DesktopDims.MilestoneDetailWidth)
         assertEquals(900f, CANVAS_W)
         assertEquals(620f, CANVAS_H)
-        // 14 套皮肤都有专属签名（不允许落进 OTHER 统一处理）
-        Skins.all.forEach { skin ->
-            assertTrue(d4SkinFlavor(skin.id) != D4SkinFlavor.OTHER, "皮肤 ${skin.id} 缺主题签名映射")
-        }
+        // 14 套皮肤都有专属签名（不允许落进统一兜底；14 个映射互不相同）
+        val flavors = Skins.all.map { d4SkinFlavor(it.id) }
+        assertEquals(14, Skins.all.size)
+        assertEquals(14, flavors.distinct().size, "14 套主题必须有 14 个不同的材质签名")
+        assertTrue(flavors.containsAll(D4SkinFlavor.entries), "所有 D4SkinFlavor 都必须被真实皮肤覆盖")
+        assertEquals(Skins.all.map { it.id }, themePreviewIds(), "外观页缩略图覆盖全部 14 套主题")
     }
 
+    @Test
+    fun repoMonogramTakesFirstAndLastAndSidebarWords() {
+        assertEquals("vt", repoMonogram("vtest"))
+        assertEquals("it", repoMonogram("itest"))
+        assertEquals("v2", repoMonogram("vtest2"))
+        assertEquals("a", repoMonogram("A"))
+        assertEquals("?", repoMonogram("  "))
+        val clean = project("clean", dirty = 0)
+        val dirty = project("dirty", dirty = 2)
+        val broken = project("broken", readable = false)
+        assertEquals("活跃", repoLivenessWord(clean))
+        assertEquals("读不出来", repoLivenessWord(broken))
+        assertTrue(repoTasks(dirty).any { it.label.contains("落后") })
+        val pending = canopy.agent.PendingPermission("claude-acp", "Claude Agent", "s1", "write file", "write", emptyList())
+        val chips = repoTasks(clean, pendingPermission = pending, openMilestones = 2)
+        assertEquals(4, chips.size)
+        assertTrue(chips.any { it.label.contains("等待权限") })
+        assertEquals(5, repoTileTones(clean, pendingPermission = pending, openMilestones = 2).size)
+        assertNull(docCoveragePercent(project("a").copy(docs = null)))
+        assertEquals(50, docCoveragePercent(project("a").copy(docs = listOf(DocEntry("README.md", true), DocEntry("AGENTS.md", false)))))
+    }
+
+    @Test
+    fun weekActivityBucketsCommitsIntoLastSevenDays() {
+        val now = java.time.Instant.parse("2026-12-18T12:00:00Z")
+        val zone = java.time.ZoneId.of("UTC")
+        val p = project("atlas").copy(
+            journal = listOf(
+                canopy.engine.JournalEntryRecord(at = "2026-12-18T08:00:00Z", commitCount = 2),
+                canopy.engine.JournalEntryRecord(at = "2026-12-15T08:00:00Z", commitCount = 3),
+                canopy.engine.JournalEntryRecord(at = "2026-12-01T08:00:00Z", commitCount = 99),
+            ),
+            commitCount = 0,
+        )
+        val bars = weekActivity(listOf(p), 7, now, zone)
+        assertEquals(7, bars.size)
+        assertEquals(2L, bars[6], "今天 2 个提交")
+        assertEquals(3L, bars[3], "12-15 在 7 天窗口内（today-3）")
+        assertEquals(0L, bars[0], "窗口外提交不混入")
+    }
+
+    @Test
+    fun milestoneMetaLineAndThreadStepsStayHonest() {
+        val open = Milestone("p_a", "atlas", "v1.0", "发布", "2026-12-24", "", "open", daysToTarget = 6, commitsSince = 3, commitsSinceReadable = true)
+        assertEquals("还剩 6 天 · 自创建以来 3 次提交", milestoneMetaLine(open))
+        val done = open.copy(status = "done", commitsSinceReadable = false)
+        assertEquals("已达成 · 创建以来提交 ?", milestoneMetaLine(done))
+        val noDate = open.copy(targetDate = "", daysToTarget = -1)
+        assertEquals("无截止日期 · 自创建以来 3 次提交", milestoneMetaLine(noDate))
+        val t = ThreadSummary("op", "README 文档同步", AiOperationKind.DEEP_UPDATE, AiOperationStatus.RUNNING, "起草 README；等待确认", "Claude Agent", 10)
+        assertEquals(listOf("README 文档同步", "起草 README", "等待确认"), threadSteps(t))
+        assertEquals(emptyList(), threadSteps(null))
+    }
 }

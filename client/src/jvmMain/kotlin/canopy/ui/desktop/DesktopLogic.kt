@@ -15,6 +15,7 @@ import canopy.engine.Milestone
 import canopy.engine.Project
 import androidx.compose.ui.geometry.Offset
 import canopy.ui.DashSpan
+import canopy.ui.L10n
 import canopy.ui.Liveness
 import canopy.ui.daysSinceLastCommit
 import canopy.ui.livenessOf
@@ -24,13 +25,20 @@ import kotlin.math.min
 
 /** 设计稿 v0.4 的固定尺寸契约（dp；与 DESIGN.md 尺寸对齐，判据 DesktopV4Test 守卫）。 */
 object DesktopDims {
-    const val TopBar = 36
-    const val ContentBar = 46
+    const val TopBar = 38
+    const val ContentBar = 48
     const val SidebarWide = 232
     const val SidebarCompact = 176
     const val RootCompactBelow = 1080
     const val OverviewCompactBelow = 900
-    const val PrefsRail = 188
+    const val PrefsRail = 180
+    const val PrefsWidthMax = 866
+    const val PrefsHeightMax = 610
+    const val OverviewRail = 292
+    const val KpiCardHeight = 86
+    const val RepoCardHeight = 174
+    const val MilestoneCardHeight = 100
+    const val MilestoneDetailWidth = 292
 }
 
 /** 桌面外壳的三类视图：综合预览 / 里程碑 / 仓库任务画布。 */
@@ -82,27 +90,28 @@ const val CANVAS_MAX_ZOOM = 1.35f
 data class CanvasRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
 enum class CanvasObjectId {
-    UPDATE, GRAPH_PORTAL, BRIEF, STAMP, DOCS, PULSE, THREADS, LEDGER
+    UPDATE, GRAPH_PORTAL, BRIEF, STAMP, DOCS, PULSE, THREADS, THREADS_SECOND, LEDGER
 }
 
 /**
  * 画布物件布局（与设计稿 v0.4 的 900×620 世界坐标对齐）：
- * 上方更新轨 + 图谱入口 + 说明便签；中部印章 / Agent 线程；下方文档堆 / 脉搏 / 日志。
+ * 左列：更新轨 / 图谱入口 / 说明便签 / 回执；中右列：两条 Agent 线程；底部：文档堆 / 脉搏 / 日志。
  * 坐标与尺寸全为 4 的倍数，缩放后仍保持视觉节奏。
  */
 fun canvasLayout(): Map<CanvasObjectId, CanvasRect> = linkedMapOf(
-    CanvasObjectId.UPDATE to CanvasRect(20f, 20f, 500f, 120f),
-    CanvasObjectId.GRAPH_PORTAL to CanvasRect(536f, 20f, 344f, 120f),
-    CanvasObjectId.STAMP to CanvasRect(20f, 156f, 176f, 120f),
-    CanvasObjectId.THREADS to CanvasRect(212f, 156f, 324f, 216f),
-    CanvasObjectId.BRIEF to CanvasRect(536f, 156f, 344f, 116f),
-    CanvasObjectId.DOCS to CanvasRect(20f, 292f, 176f, 292f),
-    CanvasObjectId.PULSE to CanvasRect(536f, 288f, 344f, 132f),
-    CanvasObjectId.LEDGER to CanvasRect(212f, 388f, 324f, 196f),
+    CanvasObjectId.UPDATE to CanvasRect(28f, 90f, 260f, 200f),
+    CanvasObjectId.GRAPH_PORTAL to CanvasRect(28f, 300f, 260f, 132f),
+    CanvasObjectId.BRIEF to CanvasRect(28f, 442f, 260f, 88f),
+    CanvasObjectId.STAMP to CanvasRect(28f, 542f, 260f, 58f),
+    CanvasObjectId.THREADS to CanvasRect(304f, 90f, 280f, 372f),
+    CanvasObjectId.THREADS_SECOND to CanvasRect(600f, 90f, 262f, 372f),
+    CanvasObjectId.DOCS to CanvasRect(304f, 476f, 168f, 124f),
+    CanvasObjectId.PULSE to CanvasRect(488f, 476f, 182f, 124f),
+    CanvasObjectId.LEDGER to CanvasRect(686f, 476f, 178f, 124f),
 )
 
-/** 画布适配缩放：留 6% 边距，限制在合理视距内（视口再大也不超过 1.15）。 */
-fun fitScale(viewportW: Float, viewportH: Float, padding: Float = 0.94f): Float {
+/** 画布适配缩放：留一成边距（设计稿 1440×950 适配为 89%），限制在合理视距内（视口再大也不超过 1.15）。 */
+fun fitScale(viewportW: Float, viewportH: Float, padding: Float = 0.895f): Float {
     if (viewportW <= 0f || viewportH <= 0f) return 1f
     val raw = min(viewportW / CANVAS_W, viewportH / CANVAS_H) * padding
     return raw.coerceIn(0.45f, 1.15f)
@@ -382,4 +391,153 @@ fun zoomAtPoint(
     val rawPanY = anchor.y - contentY * newScale - newCenteredY
     val checked = canvasGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY)
     return newZoom to Offset(checked.offsetX - newCenteredX, checked.offsetY - newCenteredY)
+}
+
+/** 仓库头像字母：设计稿取首尾字符（vtest→vt、itest→it、vtest2→v2）；单字符名原样。 */
+fun repoMonogram(name: String): String {
+    val cleaned = name.trim()
+    if (cleaned.isEmpty()) return "?"
+    if (cleaned.length == 1) return cleaned.lowercase()
+    return (cleaned.first().toString() + cleaned.last().toString()).lowercase()
+}
+
+/** 侧栏 / 画布的状态动词（活跃 / 安静 / 需要处理 / 读不出来 / ?）。 */
+fun repoLivenessWord(project: Project): String = when {
+    !project.isReadable -> "读不出来"
+    livenessOf(project) == Liveness.NEEDS_ACTION -> "活跃"
+    livenessOf(project) == Liveness.RECENT -> "活跃"
+    livenessOf(project) == Liveness.ENGINE_STALE || livenessOf(project) == Liveness.QUIET -> "安静"
+    livenessOf(project) == Liveness.UNREADABLE -> "读不出来"
+    else -> "?"
+}
+
+/** 综合预览任务条的语义色。 */
+enum class TaskTone { GREEN, PURPLE, CYAN, AMBER, RED, BLUE, NEUTRAL }
+
+data class RepoTaskChip(val label: String, val tone: TaskTone)
+
+/**
+ * 仓库预览卡的四枚任务 chip（设计稿语义：浅更新 / 深更新 / Agent / 图谱 / 里程碑）：
+ * 只表达引擎已披露的事实，不伪造进度；运行中的线程优先占第一枚。
+ */
+fun repoTasks(
+    project: Project,
+    threads: List<ThreadSummary> = emptyList(),
+    pendingPermission: canopy.agent.PendingPermission? = null,
+    openMilestones: Int = 0,
+    max: Int = 4,
+    compact: Boolean = false,
+): List<RepoTaskChip> {
+    if (!project.isReadable) return listOf(RepoTaskChip("读不出来", TaskTone.RED))
+    val out = mutableListOf<RepoTaskChip>()
+    val running = threads.firstOrNull { it.running }
+    val pending = project.primaryBranch?.pendingCommits ?: -1L
+    out += if (pending > 0) {
+        RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.shallowPendingShort" else "cmp.d4.chip.shallowPendingFull", pending), TaskTone.AMBER)
+    } else {
+        RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.shallowReadyShort" else "cmp.d4.chip.shallowReadyFull"), TaskTone.GREEN)
+    }
+    val docs = project.docs
+    out += when {
+        docs == null -> RepoTaskChip(if (compact) "深更新 ?" else L10n.t("cmp.d4.chip.deepUnknown"), TaskTone.NEUTRAL)
+        docs.any { !it.exists } -> RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.deepLagShort" else "cmp.d4.chip.deepLagFull"), TaskTone.PURPLE)
+        else -> RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.deepSyncedShort" else "cmp.d4.chip.deepSyncedFull"), TaskTone.GREEN)
+    }
+    if (pendingPermission != null) out += RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.agentPendingShort" else "cmp.d4.chip.agentPendingFull"), TaskTone.AMBER)
+    else if (running != null) out += RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.agentRunningShort" else "cmp.d4.chip.agentRunningFull", running.title.take(if (compact) 3 else 8)), TaskTone.CYAN)
+    out += RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.graphShort" else "cmp.d4.chip.graphFull"), TaskTone.BLUE)
+    out += if (openMilestones > 0) RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.milestoneOpenShort" else "cmp.d4.chip.milestoneOpenFull", openMilestones), TaskTone.PURPLE)
+    else RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.milestoneNoneShort" else "cmp.d4.chip.milestoneNoneFull"), TaskTone.NEUTRAL)
+    return out.take(max)
+}
+
+/** 任务条下方的五格迷你白板缩略：与四枚 chip 同源，空位落 Inset。 */
+fun repoTileTones(project: Project, threads: List<ThreadSummary> = emptyList(), pendingPermission: canopy.agent.PendingPermission? = null, openMilestones: Int = 0): List<TaskTone> {
+    if (!project.isReadable) return listOf(TaskTone.RED, TaskTone.NEUTRAL, TaskTone.NEUTRAL, TaskTone.NEUTRAL, TaskTone.NEUTRAL)
+    val running = threads.firstOrNull { it.running }
+    val pod = project.primaryBranch?.pendingCommits ?: -1L
+    val agentTone = when {
+        pendingPermission != null -> TaskTone.AMBER
+        running != null -> TaskTone.CYAN
+        else -> TaskTone.NEUTRAL
+    }
+    val docs = project.docs
+    val deepTone = if (docs != null && docs.any { !it.exists }) TaskTone.AMBER else TaskTone.PURPLE
+    return listOf(
+        if (pod > 0) TaskTone.AMBER else TaskTone.GREEN,
+        deepTone,
+        agentTone,
+        TaskTone.BLUE,
+        if (openMilestones > 0) TaskTone.PURPLE else TaskTone.NEUTRAL,
+    )
+}
+
+/** 仓库卡页脚的一行最近动态：优先最新 journal 摘要/亮点，没有再用引擎 headline。 */
+fun repoFooterLine(project: Project): String {
+    if (!project.isReadable) return "读不出来：${project.error ?: "未知原因"}"
+    val latest = project.journal.lastOrNull()
+    val highlight = latest?.highlights?.firstOrNull { it.isNotBlank() }
+    return highlight ?: latest?.summary?.takeIf { it.isNotBlank() }?.take(64) ?: project.headline ?: project.lastCommitAgo ?: "暂无摘要"
+}
+
+/** 受管文档覆盖率（%）；docs 未披露返回 null（UI 显示 ?，不回落 0）。 */
+fun docCoveragePercent(project: Project?): Int? {
+    val docs = project?.docs ?: return null
+    if (docs.isEmpty()) return 0
+    return (docs.count { it.exists } * 100 / docs.size)
+}
+
+/** 最近 N 天的提交活跃柱（按 journal.commitCount / 最近提交回落；不可读日期不编造）。 */
+fun weekActivity(projects: List<Project>, days: Int = 7, now: java.time.Instant = java.time.Instant.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Long> {
+    val today = java.time.LocalDate.ofInstant(now, zone)
+    val buckets = LongArray(days)
+    for (p in projects) {
+        if (!p.isReadable) continue
+        var counted = false
+        for (j in p.journal) {
+            val count = j.commitCount?.takeIf { it > 0 } ?: continue
+            val at = j.at.takeIf { it.isNotBlank() } ?: continue
+            val day = runCatching { java.time.LocalDate.ofInstant(java.time.OffsetDateTime.parse(at).toInstant(), zone) }.getOrNull() ?: continue
+            val diff = java.time.temporal.ChronoUnit.DAYS.between(day, today).toInt()
+            if (diff in 0 until days) {
+                buckets[days - 1 - diff] += count
+                counted = true
+            }
+        }
+        if (!counted) {
+            val count = p.commitCount?.takeIf { it > 0 } ?: continue
+            val at = p.lastCommitAt.takeIf { it.isNotBlank() } ?: continue
+            val day = runCatching { java.time.LocalDate.ofInstant(java.time.OffsetDateTime.parse(at).toInstant(), zone) }.getOrNull() ?: continue
+            val diff = java.time.temporal.ChronoUnit.DAYS.between(day, today).toInt()
+            if (diff in 0 until days) buckets[days - 1 - diff] += count
+        }
+    }
+    return buckets.toList()
+}
+
+/** 里程碑列表页的筛选计数（保持纯函数），返回每个桶的条数。 */
+fun milestoneBucketCounts(items: List<Milestone>): Map<MsBucket, Int> =
+    MsBucket.entries.associateWith { b -> if (b == MsBucket.ALL) items.size else items.count { milestoneBucket(it) == b } }
+
+/** 线程卡上的步骤列表：把最新消息按分号 / 换行拆成可读步骤，空则单步。 */
+fun threadSteps(t: ThreadSummary?): List<String> {
+    if (t == null) return emptyList()
+    val raw = t.latestMessage.trim()
+    if (raw.isEmpty()) return listOf(t.title)
+    val parts = raw.split('\n', '；', ';').map { it.trim() }.filter { it.isNotEmpty() }
+    return (listOf(t.title) + parts).distinct().take(4)
+}
+
+
+/** 里程碑卡的一行元信息：截止天数 + 创建以来提交；缺字段如实写「?」/「读不出来」。 */
+fun milestoneMetaLine(m: Milestone): String {
+    val deadline = when {
+        m.overdue -> "已逾期"
+        m.status == "done" -> "已达成"
+        m.targetDate.isBlank() -> "无截止日期"
+        m.daysToTarget >= 0 -> "还剩 ${m.daysToTarget} 天"
+        else -> "截止 ${m.targetDate}"
+    }
+    val commits = if (m.commitsSinceReadable && m.commitsSince >= 0) "自创建以来 ${m.commitsSince} 次提交" else "创建以来提交 ?"
+    return "$deadline · $commits"
 }

@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **480 项，479 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **484 项，483 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
   增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
@@ -37,21 +37,42 @@
   滚轮平移 + Ctrl/⌘ 滚轮光标锚点缩放（纯函数几何 + 绘制期动画）；移除死代码与重复 ACP 探测函数；活点脉冲 /
   卡片悬停 / 彩纸都改为绘制期读动画值且减少动效完全静止。图谱 `GraphPages / GraphEmbed / HtmlWebView`
   相对基线零改动、沿用原整页 GraphPage 接线与 confidence/patchcheck 初始模式。禁用缓存全量
-  **480 项，479 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
+  **484 项，483 passed / 1 skipped / 0 failed**；详见 PLAN.md「v0.4 完成度审计与补缺」。
 - **v0.4 收尾（2026-12-18）**：综合预览的「添加 / 扫描仓库」改为 v0.4 定制 `DesktopScanSheet`
   （复用既有路径三态/逐项推导/聚合披露纯函数与 CMP 自绘目录选择器，扫描进行时标题下绘制期扫描光束，
   减少动效退化为静态条）；ACP 注册表目录每项新增「复制安装命令」按钮（只复制不自动安装包）。
 - **图谱嵌入回归修复（2026-12-18）**：Compose 1.13 升级把 `compose-webview-multiplatform` 升到 2.0.3 后，
   图谱页 WebView 的 `onSizeChanged` 不再触发（整页空白，旧/新外壳一致）；固定回 1.9.40 后同环境
   `webview-laid-out → graph-webview-loaded → WEBVIEW_SCALE` 正常，图谱页继续按旧 CMP 路径渲染。
-  禁用缓存全量 **480 项，479 passed / 1 skipped / 0 failed**。
-- **v0.4 设计稿对齐检查（2026-12-18）**：尺寸/形态/主题按设计稿逐项对齐并有判据钉住——
-  顶栏 36dp、内容条 46dp（面包屑 + Ctrl+K 跳转 + 默认 Agent + 刷新）、侧栏 232dp / 窗口 <1080dp 收窄 176dp、
-  偏好栏 188dp、综合预览 <900dp 双列 KPI + 单列面板 + 单列仓库卡、画布世界固定 900×620；综合预览页头
-  时间窗/重建入口/说明/扫描、仓库预览卡 156dp 带四项任务指示与自绘三点菜单、里程碑筛选计数与 D4 新建表单、
-  画布桌面物件布局与说明物件按钮；Ctrl+K 命令面板可检索动作与仓库（仓库数封顶）。14 套主题离屏体检
-  56 张截图无前景对比冲突（修掉 neo 面包屑斜杠弱对比），真实窗口实拍 `overview / canvas / milestones /
-  prefs` 已按最终样式重拍归档。禁用缓存全量 **480 项，479 passed / 1 skipped / 0 failed**。
+  禁用缓存全量 **484 项，483 passed / 1 skipped / 0 failed**。
+- **v0.4 内部逐页对齐设计稿（2026-12-18 第二轮）**：按用户「标题栏无所谓、内部必须一样」要求把外壳与
+  三个页面内部逐项对齐设计稿（上一轮 36/46/188 等旧尺寸已被取代）：顶栏 38dp、内容条 48dp（面包屑 +
+  跳转/操作胶囊 + 默认 Agent 胶囊 + 刷新）、侧栏 232dp（<1080dp 收窄 176dp，首尾字母头像 / 状态点 /
+  底部状态条）、偏好栏 180dp + 模态 866×610（开启时底层外壳 `blur(8dp)`）、综合预览右栏 292dp /
+  KPI 86dp / 仓库卡 174dp、里程碑卡 100dp + 详情 292dp、画布世界 900×620 新物件布局。综合预览重排为
+  页头 / 四 KPI（里程碑进度环右置）/ 两列仓库卡（4 枚自适应任务 chip + 5 格任务条 + 页脚）/ 右栏三卡 /
+  底部语言分布与近 7 天活跃柱；里程碑改为分段桶 + 仓库下拉 + 左卡右详情；画布重写为
+  RAIL/PORTAL/NOTE/STAMP + 双 Agent 线程（内联权限卡）+ STACK/PULSE/LEDGER；偏好重做为 4 列 14 张材质
+  缩略卡（`ThemePreview` 逐主题重画）、2 列 10 张开源许可卡、内置 Agent 展开卡 + 模型渠道子页；
+  `Panel/Inset/RowSurface` 与 `Radius.panel/overlay/controlLg` 令牌化，14 套 `D4SkinFlavor` 去重。
+  修掉 translucent 主题画布嵌套叠白导致的对比度冲突、窄窗白板被父约束截断（`requiredSize`）、12sp 行高
+  裁切。页面数据均以引擎披露为准（不伪造里程碑完成项/图谱快照/线程进度）；14 主题最终体检 3388 段文字
+  **0 冲突**（93 段 3.0–4.5 小字边界）；真窗口实拍与 14 主题样张更新到 `docs/ui-cmp/2026-12-18-canopy-v4/`。
+  禁用缓存全量 **484 项，483 passed / 1 skipped / 0 failed**（`DesktopV4Test` 20 条 + 权限卡内联 UI 交互 1 条）；
+  详见 PLAN.md「v0.4 内部逐页对齐设计稿」。
+- 与设计稿的有意偏差（后续者不要当 bug 修）：
+  - 窗口装饰沿用 OS 原生标题栏；顶部菜单栏仍是原生应用菜单（用户明确标题栏无所谓）。
+  - 缺字段遵守「不回落 0 / 不伪造」：里程碑无完成项比例 → 显示截止/创建以来提交/tag 状态，不写假 `0 / 3`；
+    图谱入口无单仓库快照时间与置信度 → 写「热力图与结构图独立全页」，不编造 68 分；线程无进度字段 →
+    不确定进度条，不写假 52%；无 Agent 线程时显示设计空态（权限卡由 pending 真实驱动并有 UI 判据）。
+  - 图谱入口保留代码图谱 / 架构图两个独立页链接（设计稿只画一个「打开全页」，两图谱都必须可达）。
+  - 内置 Canopy Agent 的模型渠道/API Key 配置收进次级子页「模型渠道与密钥」（复用 AiSettingsPane 与安全
+    存储）；写入权限瓦片写回 `ai.systemAgentAllowWrites`。
+  - 仓库卡宽 <360dp（窄窗）任务 chip 自动换短文案避免省略号，≥360dp 使用设计完整文案。
+  - 偏好是窗口内模态而非独立原生 Settings 窗口；ACP 注册表只探测与复制安装命令，不自动安装。
+  - 12sp 最小字号守卫使小字比设计稿 10–11px 略大；93 段 3.0–4.5 偏弱项均为三级小字边界，0 冲突。
+- 判据：禁用缓存全量 **484 项，483 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的
+  `SkinContrastAudit`）；`DesktopV4Test` 20 条含尺寸钉死与 14 主题签名覆盖。
 - 历史发行包（上一阶段）：`canopy_0.1.0_amd64-with-engine.deb`（109 MB，SHA-256
   `c54b79efeb7e730b42dfc194665d01aa728f8f5a9ca9829f2ce99d58faebb31d`）已在临时 HOME 完成安装与冒烟；
   本分支尚未重打安装包。

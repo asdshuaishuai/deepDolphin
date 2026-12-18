@@ -1,10 +1,10 @@
-// DesktopV4Style.kt —— v0.4 桌面外壳的共享视觉原语：卡片 / 胶囊 / KPI 数字 / 进度环 / 发光圆点 / 画布材质。
+// DesktopV4Style.kt —— v0.4 桌面外壳的共享视觉原语：卡片 / 胶囊 / 头像 / 数字 / 进度环 / 画布材质。
 //
 // 【主题深度适配】颜色、圆角、描边、阴影、光泽、窗口材质全部取自 canopy.ui 的设计令牌（Palette / Type /
-// Radius / Material / Skin），换肤时随 Skins.apply 一起变。这里只做“皮肤签名”组合（如 Y2K 的铬面饰条、
-// 粗野主义的硬投影、玻璃的透光底），不再手写固定色值——每个皮肤卡与画布物件都跟着 14 套主题走。
-// 【动效】用户批准的 v0.4 游戏感：KPI 数字滚动、进度环增长、卡片 hover 上浮、悬停光扫、按钮涟漪、
-// 扫描光束、庆祝粒子；全部受 Motion.reducedMotion 与 Motion.duration 控制（系统/设置减少动效时归零或静止）。
+// Radius / Material / Skin），换肤时随 Skins.apply 一起变。14 套主题各有独立形态签名（Fluent 细描边、
+// Glass/Liquid/Aero 透光、Neumorphism 双软阴影、Clay 鼓胀、两种粗野主义硬投影、Y2K 铬面、Frutiger 草地气泡、
+// Skeuo 皮革、Vernacular 像素、Aqua 糖果、Minimal 留白），不复制色板，也不再用 OTHER 兜底。
+// 【动效】KPI 数字滚动、进度环增长、卡片 hover 上浮与光扫、扫描光束、庆祝粒子；全部受 Motion.reducedMotion 控制。
 
 package canopy.ui.desktop
 
@@ -48,11 +48,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,10 +65,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import canopy.ui.Badge
 import canopy.ui.animateTone
 import canopy.ui.Emphasis
-import canopy.ui.FluentButton
 import canopy.ui.FluentIcon
 import canopy.ui.IconBox
 import canopy.ui.Material
@@ -76,6 +79,7 @@ import canopy.ui.Skins
 import canopy.ui.Space
 import canopy.ui.Type
 import canopy.ui.focusRing
+import canopy.ui.ink
 import canopy.ui.readableOn
 import canopy.ui.skinGloss
 import canopy.ui.skinShadow
@@ -85,8 +89,11 @@ import canopy.ui.toneStroke
 import canopy.ui.quickTween
 import kotlin.math.roundToLong
 
-/** 皮肤签名：仅用于形态 / 装饰的轻量分支，不复制色板。 */
-enum class D4SkinFlavor { FLUENT, GLASS, LIQUID, NEUMORPH, CLAY, BRUTAL, Y2K, AERO, AQUA, SKEUO, VERNACULAR, MINIMAL, OTHER }
+/** 皮肤签名：14 套主题各有独立形态分支，不共享 OTHER 兜底。 */
+enum class D4SkinFlavor {
+    FLUENT, GLASS, LIQUID, NEUMORPH, CLAY, NEOBRUTAL, BRUTAL,
+    Y2K, FRUTIGER, AQUA, AERO, SKEUO, VERNACULAR, MINIMAL,
+}
 
 fun d4SkinFlavor(id: String = Skins.current.id): D4SkinFlavor = when (id) {
     "fluent" -> D4SkinFlavor.FLUENT
@@ -94,27 +101,33 @@ fun d4SkinFlavor(id: String = Skins.current.id): D4SkinFlavor = when (id) {
     "liquid" -> D4SkinFlavor.LIQUID
     "neo" -> D4SkinFlavor.NEUMORPH
     "clay" -> D4SkinFlavor.CLAY
-    "neobrutal", "brutal" -> D4SkinFlavor.BRUTAL
+    "neobrutal" -> D4SkinFlavor.NEOBRUTAL
+    "brutal" -> D4SkinFlavor.BRUTAL
     "y2k" -> D4SkinFlavor.Y2K
-    "aero" -> D4SkinFlavor.AERO
-    "frutiger" -> D4SkinFlavor.AQUA
+    "frutiger" -> D4SkinFlavor.FRUTIGER
     "aqua" -> D4SkinFlavor.AQUA
+    "aero" -> D4SkinFlavor.AERO
     "skeuo" -> D4SkinFlavor.SKEUO
     "vernacular" -> D4SkinFlavor.VERNACULAR
     "minimal" -> D4SkinFlavor.MINIMAL
-    else -> D4SkinFlavor.OTHER
+    else -> D4SkinFlavor.FLUENT
 }
 
-/** 主题签名强调条：Y2K / Aero 走铬面渐变，粗野主义走纯色硬边，其余用双色柔和过渡。 */
+/** 粗野主义 / 铬面类的硬边皮肤：直角、粗描边、不画扫光（保持硬朗语义）。 */
+fun D4SkinFlavor.isHard(): Boolean = this == D4SkinFlavor.NEOBRUTAL || this == D4SkinFlavor.BRUTAL || this == D4SkinFlavor.VERNACULAR || this == D4SkinFlavor.Y2K
+fun D4SkinFlavor.isGlassy(): Boolean = this == D4SkinFlavor.GLASS || this == D4SkinFlavor.LIQUID || this == D4SkinFlavor.AERO
+fun D4SkinFlavor.isSoft(): Boolean = this == D4SkinFlavor.NEUMORPH || this == D4SkinFlavor.CLAY
+
+/** 主题签名强调条：Y2K / Aero / Aqua 走铬面渐变，粗野主义走纯色硬边，其余用双色柔和过渡。 */
 @Composable
 fun ThemeAccentBar(modifier: Modifier = Modifier) {
     val skin = Skins.current
     val flavor = d4SkinFlavor()
     val brush = when (flavor) {
-        D4SkinFlavor.Y2K, D4SkinFlavor.AERO, D4SkinFlavor.AQUA -> Brush.horizontalGradient(
+        D4SkinFlavor.Y2K, D4SkinFlavor.AERO, D4SkinFlavor.AQUA, D4SkinFlavor.FRUTIGER -> Brush.horizontalGradient(
             listOf(skin.accentAlt, skin.accent, skin.accentAlt, skin.accent)
         )
-        D4SkinFlavor.BRUTAL -> Brush.horizontalGradient(listOf(skin.accent, skin.accent))
+        D4SkinFlavor.NEOBRUTAL, D4SkinFlavor.BRUTAL, D4SkinFlavor.VERNACULAR -> Brush.horizontalGradient(listOf(skin.accent, skin.accent))
         else -> Brush.horizontalGradient(listOf(skin.accent, skin.accentAlt, skin.deep))
     }
     Box(
@@ -126,8 +139,79 @@ fun ThemeAccentBar(modifier: Modifier = Modifier) {
     )
 }
 
+/** 品牌树徽记：主干分两枝、顶上三圆冠（森林谱系），不引用第二份位图。 */
+@Composable
+fun BrandMark(modifier: Modifier = Modifier, size: Dp = 18.dp, tint: Color = Palette.AccentText) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.6.dp.toPx()
+        val col = tint
+        val stem = Offset(w * 0.5f, h * 0.94f)
+        val fork = Offset(w * 0.5f, h * 0.56f)
+        val left = Offset(w * 0.27f, h * 0.40f)
+        val right = Offset(w * 0.73f, h * 0.40f)
+        val top = Offset(w * 0.5f, h * 0.18f)
+        drawLine(col, stem, fork, strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(col, fork, left, strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(col, fork, right, strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(col, fork, top, strokeWidth = sw, cap = StrokeCap.Round)
+        val r = w * 0.115f
+        listOf(left, right, top).forEachIndexed { i, c ->
+            drawCircle(if (i == 2) Palette.Accent else col, radius = r, center = c)
+            drawCircle(Palette.BgBase.copy(alpha = 0.25f), radius = r * 0.42f, center = c)
+        }
+    }
+}
+
+/** 仓库头像块：设计稿用仓库名首尾字母（vtest→vt、vtest2→v2）。 */
+@Composable
+fun D4Avatar(name: String, modifier: Modifier = Modifier, size: Dp = 28.dp, dimmed: Boolean = false) {
+    val text = repoMonogram(name)
+    val seed = kotlin.math.abs(name.hashCode()) % 4
+    val base = when (seed) {
+        0 -> Palette.Accent
+        1 -> Palette.Ai
+        2 -> Palette.Deep
+        else -> Palette.Shallow
+    }
+    val tint = when {
+        dimmed -> Palette.RedText
+        seed == 1 -> Palette.AiText
+        seed == 2 -> Palette.DeepText
+        seed == 3 -> Palette.ShallowText
+        else -> Palette.AccentText
+    }
+    val shape = RoundedCornerShape(Radius.controlLg)
+    Box(
+        modifier.size(size).clip(shape)
+            .background(if (dimmed) Palette.Red.copy(alpha = 0.14f) else base.copy(alpha = 0.14f))
+            .border(Material.borderWidth, if (dimmed) Palette.Red.copy(alpha = 0.35f) else base.copy(alpha = 0.28f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = Type.label.copy(fontWeight = FontWeight.Bold, fontSize = if (size >= 30.dp) 12.sp else 11.sp, letterSpacing = 0.sp),
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 设计稿的 eyebrow：大写字母间距说明行（PROJECT GROUP PULSE · 综合预览）。 */
+@Composable
+fun D4Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Palette.TextTertiary) {
+    Text(
+        text.uppercase(),
+        modifier = modifier,
+        style = Type.micro.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.1.sp),
+        color = color,
+        maxLines = 1,
+    )
+}
+
 /**
- * 主题化卡片：阴影 / 光泽 / 描边 / 圆角跟随皮肤；可点时 hover 上浮 3dp（减少动效时不动）并提亮。
+ * 主题化面板卡：阴影 / 光泽 / 描边 / 圆角跟随皮肤；可点时 hover 上浮 3dp（减少动效时不动）并提亮。
  * 交互用 hoverable + clickable(interactionSource, indication = null)：不重新引入 Material 水波纹。
  */
 @Composable
@@ -136,27 +220,32 @@ fun D4Card(
     onClick: (() -> Unit)? = null,
     padding: PaddingValues = PaddingValues(Space.lg),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interactive = onClick != null
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(Radius.card)
+    val flavor = d4SkinFlavor()
+    val shape = RoundedCornerShape(Radius.panel)
     // 底色 / 描边走绘制期动画（animateTone + toneFill/toneStroke）：悬停提亮时只重绘这张卡，不重组内容。
     val bg = animateTone(
         when {
             interactive && pressed -> Palette.CardPressed
-            interactive && hovered -> Palette.CardHover
-            else -> Palette.Card
+            interactive && hovered -> Palette.RowSurface
+            else -> Palette.Panel
         },
         label = "d4CardBg",
     )
     val stroke = animateTone(
-        if (interactive && hovered) Palette.StrokeHover else Palette.Stroke,
+        when {
+            highlighted -> Palette.Accent.copy(alpha = 0.85f)
+            interactive && hovered -> Palette.StrokeHover
+            else -> Palette.Stroke
+        },
         label = "d4CardStroke",
     )
-    // lift / press 只在 graphicsLayer 绘制期读取，避免逐帧重组卡片。
     val lift = animateFloatAsState(
         targetValue = if (interactive && hovered && !Motion.reducedMotion) 1f else 0f,
         animationSpec = standardTween(), label = "d4CardLift",
@@ -165,21 +254,24 @@ fun D4Card(
         targetValue = if (interactive && pressed && !Motion.reducedMotion) 1f else 0f,
         animationSpec = quickTween(), label = "d4CardPress",
     )
-    // 悬停光扫：悬停一次扫一遍；减少动效时归零不画。进度在绘制期读取。
     val sheen = remember { Animatable(0f) }
     LaunchedEffect(interactive, hovered, Motion.reducedMotion) {
-        if (!interactive || !hovered || Motion.reducedMotion) {
+        if (!interactive || !hovered || Motion.reducedMotion || flavor.isHard()) {
             sheen.snapTo(0f)
         } else {
             sheen.snapTo(0f)
             sheen.animateTo(1f, tween(Motion.duration(650), easing = Motion.easeOut))
         }
     }
-    val flavor = d4SkinFlavor()
-    val hard = flavor == D4SkinFlavor.BRUTAL || flavor == D4SkinFlavor.Y2K
+    val hard = flavor.isHard()
+    val strokeWidth = when (flavor) {
+        D4SkinFlavor.NEOBRUTAL -> 2.dp
+        D4SkinFlavor.BRUTAL, D4SkinFlavor.VERNACULAR -> Material.borderWidth.coerceAtLeast(1.dp)
+        else -> Material.borderWidth
+    }
     Column(
         modifier
-            .focusRing(enabled = interactive, radius = Radius.card)
+            .focusRing(enabled = interactive, radius = Radius.panel)
             .graphicsLayer {
                 val liftValue = lift.value
                 val pressValue = press.value
@@ -187,15 +279,15 @@ fun D4Card(
                 scaleX = 1f + 0.006f * liftValue
                 scaleY = 1f + 0.006f * liftValue
             }
-            .skinShadow(Radius.card, pressedAt = pressed)
+            .skinShadow(Radius.panel, pressedAt = pressed)
             .then(
                 if (hard) Modifier
-                    .toneFill(bg, Radius.card)
-                    .toneStroke(stroke, Material.borderWidth.coerceAtLeast(2.dp), Radius.card)
+                    .toneFill(bg, Radius.panel)
+                    .toneStroke(stroke, strokeWidth, Radius.panel)
                 else Modifier
-                    .toneFill(bg, Radius.card)
-                    .skinGloss(Radius.card)
-                    .toneStroke(stroke, Material.borderWidth, Radius.card)
+                    .toneFill(bg, Radius.panel)
+                    .skinGloss(Radius.panel)
+                    .toneStroke(stroke, Material.borderWidth, Radius.panel)
             )
             .drawWithContent {
                 drawContent()
@@ -223,7 +315,7 @@ fun D4Card(
     )
 }
 
-/** 画布里的“物件”卡：比普通卡片多一圈描边强调与轻微投影，保持主题材质。 */
+/** 画布里的“物件”卡：比普通面板更亮一档（Palette.Card）、独立描边与主题阴影。 */
 @Composable
 fun D4Object(
     modifier: Modifier = Modifier,
@@ -231,21 +323,25 @@ fun D4Object(
     padding: PaddingValues = PaddingValues(Space.md),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(Radius.card)
-    val strokeColor = if (accentStroke) Palette.Accent.copy(alpha = 0.45f) else Palette.Stroke
+    val shape = RoundedCornerShape(Radius.panel)
+    val flavor = d4SkinFlavor()
+    val strokeColor = when {
+        accentStroke -> Palette.Accent.copy(alpha = 0.65f)
+        flavor == D4SkinFlavor.BRUTAL || flavor == D4SkinFlavor.NEOBRUTAL -> Palette.StrokeHover
+        else -> Palette.Stroke
+    }
     Column(
         modifier
-            .skinShadow(Radius.card)
+            .skinShadow(Radius.panel)
             .clip(shape)
             .background(Palette.Card)
-            .skinGloss(Radius.card)
-            .border(Material.borderWidth, strokeColor, shape)
+            .border(if (flavor == D4SkinFlavor.NEOBRUTAL) 2.dp else Material.borderWidth, strokeColor, shape)
             .padding(padding),
         content = content,
     )
 }
 
-/** 物件卡的小标题行：彩色图标点 + 标题 + 可选状态。 */
+/** 物件卡的小标题行：图标 + 标题 + 可选状态。 */
 @Composable
 fun D4ObjectTitle(
     title: String,
@@ -263,22 +359,140 @@ fun D4ObjectTitle(
     }
 }
 
-/** 状态胶囊：色彩来自语义色，前景走 readableOn 保底对比度。 */
+/** 状态胶囊：默认主题化描边胶囊（填充为语义色低透明度，前景用文字级语义色）；[solid] 才用实底。 */
 @Composable
-fun D4Tag(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean = false) {
+fun D4Tag(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean = false, solid: Boolean = false) {
+    val neutral = color == Palette.Inlay || color == Palette.Card || color == Palette.Panel || color == Palette.Inset
+    val fg = when {
+        solid -> readableOn(color)
+        neutral -> Palette.TextSecondary
+        else -> ink(color)
+    }
+    val bg = when {
+        solid -> color
+        neutral -> Palette.RowSurface.copy(alpha = 0.65f)
+        else -> color.copy(alpha = 0.10f)
+    }
+    val border = when {
+        solid || neutral -> Color.Transparent
+        else -> color.copy(alpha = 0.42f)
+    }
     Row(
-        modifier.clip(Badge.pillShape).background(color).padding(horizontal = Badge.pillPadH, vertical = Badge.pillPadV),
+        modifier
+            .clip(Badge.pillShape)
+            .background(bg)
+            .then(if (border != Color.Transparent) Modifier.border(Material.borderWidth, border, Badge.pillShape) else Modifier)
+            .padding(horizontal = Badge.pillPadH, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot) {
-            Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(readableOn(color)))
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(if (solid) readableOn(color) else if (neutral) Palette.TextSecondary else color))
             Spacer(Modifier.width(Space.xs))
         }
-        Text(text, style = Type.micro.copy(fontWeight = FontWeight.SemiBold), color = readableOn(color), maxLines = 1)
+        Text(text, style = Type.micro.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = fg, maxLines = 1)
     }
 }
 
-/** 可点击的小工具条按钮（画布工具栏 / 图标钮）。 */
+/**
+ * v0.4 内容条 / 页头胶囊按钮：高 30dp、圆角 controlLg、细描边；[primary] 走实底 accent。
+ * 支持尾部徽标 / 箭头 / 键帽，保持设计稿的“控件内分组”。
+ */
+@Composable
+fun D4PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    icon: FluentIcon? = null,
+    iconTint: Color? = null,
+    iconTile: Boolean = false,
+    badge: String? = null,
+    badgeColor: Color = Palette.Accent,
+    chevron: Boolean = false,
+    keycap: String? = null,
+    height: Dp = 30.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(Radius.controlLg)
+    val idle = if (primary) Palette.Accent else Palette.Panel
+    val fgIdle = if (primary) Palette.OnAccent else Palette.TextPrimary
+    val bg = animateTone(
+        when {
+            !enabled -> idle.copy(alpha = 0.45f)
+            primary && pressed -> Palette.AccentHover
+            primary && hovered -> Palette.AccentHover
+            pressed -> Palette.CardPressed
+            hovered -> Palette.RowSurface
+            else -> idle
+        },
+        label = "d4PillBg",
+    )
+    Row(
+        modifier
+            .height(height)
+            .focusRing(enabled = enabled, radius = Radius.controlLg)
+            .toneFill(bg, Radius.controlLg)
+            .then(
+                if (!primary && enabled) Modifier.border(
+                    Material.borderWidth,
+                    if (hovered) Palette.StrokeHover else Palette.Stroke,
+                    shape,
+                ) else Modifier
+            )
+            .hoverable(interaction, enabled = enabled)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        if (icon != null) {
+            val tint = if (enabled) (iconTint ?: if (primary) Palette.OnAccent else Palette.TextSecondary) else Palette.TextTertiary
+            if (iconTile) {
+                Box(
+                    Modifier.size(20.dp).clip(RoundedCornerShape(Radius.control))
+                        .background(if (primary) Palette.OnAccent.copy(alpha = 0.16f) else Palette.Accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) { IconBox(icon, size = 13.dp, tint = tint) }
+            } else {
+                IconBox(icon, size = 15.dp, tint = tint)
+            }
+        }
+        Text(
+            text,
+            style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp),
+            color = if (enabled) fgIdle else Palette.TextTertiary,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (badge != null) {
+            Box(
+                Modifier.clip(Badge.pillShape).background(badgeColor.copy(alpha = if (primary) 0.25f else 1f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    badge,
+                    style = Type.label.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp),
+                    color = if (primary) Palette.OnAccent else readableOn(badgeColor),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (chevron) IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = if (enabled) (if (primary) Palette.OnAccent else Palette.TextSecondary) else Palette.TextTertiary)
+        if (keycap != null) {
+            Box(
+                Modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Inset)
+                    .padding(horizontal = Space.xs, vertical = 1.dp),
+            ) {
+                Text(keycap, style = Type.micro.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 方形图标按钮：内容条刷新 / 顶栏齿轮 / 画布工具条；[bordered] 时画设计稿的细描边方钮。 */
 @Composable
 fun D4ToolButton(
     icon: FluentIcon,
@@ -289,6 +503,8 @@ fun D4ToolButton(
     modifier: Modifier = Modifier,
     tint: Color = Palette.TextSecondary,
     description: String = label,
+    bordered: Boolean = false,
+    size: Dp = 30.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -297,22 +513,21 @@ fun D4ToolButton(
         when {
             active -> Palette.Accent.copy(alpha = 0.20f)
             pressed -> Palette.CardPressed
-            hovered -> Palette.CardHover
-            else -> Color.Transparent
+            hovered -> Palette.RowSurface
+            else -> if (bordered) Palette.Panel else Color.Transparent
         },
         label = "d4ToolBg",
     )
     Row(
         modifier
-            .focusRing(enabled = enabled)
-            .then(
-                if (description.isNotBlank()) Modifier.semantics { contentDescription = description }
-                else Modifier
-            )
-            .toneFill(bg, Radius.control)
+            .height(size)
+            .focusRing(enabled = enabled, radius = Radius.controlLg)
+            .then(if (description.isNotBlank()) Modifier.semantics { contentDescription = description } else Modifier)
+            .toneFill(bg, Radius.controlLg)
+            .then(if (bordered) Modifier.border(Material.borderWidth, if (hovered) Palette.StrokeHover else Palette.Stroke, RoundedCornerShape(Radius.controlLg)) else Modifier)
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (label.isBlank()) Space.sm else Space.md, vertical = Space.sm),
+            .padding(horizontal = if (label.isBlank()) Space.sm else Space.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
@@ -343,17 +558,19 @@ fun rememberCountUp(target: Long, durationMs: Int = 700): Long {
     return shown
 }
 
-/** KPI 进度环：animated sweep，中心显示整数百分比。 */
+/** KPI 进度环：animated sweep（设计稿环内不压字，百分比直接读 KPI 大数字；[showText] 仅旧调用保留）。 */
 @Composable
 fun D4ProgressRing(
     progress: Float?,
     modifier: Modifier = Modifier,
-    size: Dp = 84.dp,
-    stroke: Dp = 8.dp,
+    size: Dp = 36.dp,
+    stroke: Dp = 4.dp,
     color: Color = Palette.Accent,
+    track: Color = Palette.BarTrack,
+    showText: Boolean = false,
 ) {
     val target = (progress ?: 0f).coerceIn(0f, 1f)
-    val sweep by animateFloatAsState(
+    val sweep = animateFloatAsState(
         targetValue = target,
         animationSpec = tween(Motion.duration(700), easing = Motion.easeInOut),
         label = "d4RingSweep",
@@ -364,7 +581,7 @@ fun D4ProgressRing(
             val inset = sw / 2f
             val arcSize = Size(this.size.width - sw, this.size.height - sw)
             drawArc(
-                color = Palette.BarTrack,
+                color = track,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -372,11 +589,12 @@ fun D4ProgressRing(
                 size = arcSize,
                 style = Stroke(width = sw, cap = StrokeCap.Round),
             )
-            if (sweep > 0.001f) {
+            val swv = sweep.value
+            if (swv > 0.001f) {
                 drawArc(
                     brush = Brush.sweepGradient(listOf(color, Skins.current.accentAlt, color)),
                     startAngle = -90f,
-                    sweepAngle = 360f * sweep,
+                    sweepAngle = 360f * swv,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = arcSize,
@@ -384,11 +602,13 @@ fun D4ProgressRing(
                 )
             }
         }
-        Text(
-            if (progress == null) "?" else "${(sweep * 100).roundToLong()}%",
-            style = Type.section.copy(fontWeight = FontWeight.SemiBold),
-            color = Palette.TextPrimary,
-        )
+        if (showText) {
+            Text(
+                if (progress == null) "?" else "${(sweep.value * 100).roundToLong()}%",
+                style = Type.section.copy(fontWeight = FontWeight.SemiBold),
+                color = Palette.TextPrimary,
+            )
+        }
     }
 }
 
@@ -402,7 +622,6 @@ fun D4LiveDot(color: Color = Palette.Green, size: Dp = 8.dp, active: Boolean = t
         )
         return
     }
-    // 动画值只在 graphicsLayer 绘制期读取：脉冲不触发逐帧重组（侧栏/顶栏可同时有多个活点）。
     val pulse = rememberInfiniteTransition(label = "d4Live")
     val alphaState = pulse.animateFloat(
         initialValue = 0.45f,
@@ -434,7 +653,7 @@ fun D4LiveDot(color: Color = Palette.Green, size: Dp = 8.dp, active: Boolean = t
     )
 }
 
-/** 渐变描边的主操作按钮（FluentButton + 主题化包裹），保留统一按压层。 */
+/** 主操作按钮（设计稿 30dp 胶囊，accent 实底 + 近黑字，可带图标）。 */
 @Composable
 fun D4PrimaryButton(
     text: String,
@@ -443,98 +662,148 @@ fun D4PrimaryButton(
     icon: FluentIcon? = null,
     enabled: Boolean = true,
 ) {
-    FluentButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        icon = icon,
-        emphasis = Emphasis.Primary,
-        enabled = enabled,
-    )
+    D4PillButton(text, onClick, modifier, primary = true, enabled = enabled, icon = icon, iconTint = Palette.OnAccent)
 }
 
-/** 画布底纹：主题签名背景（网格 / 扫描线 / 铬面反光 / 纸张斑点），颜色只从 Palette 取。 */
+/** 画布底纹：设计稿是细点阵，再按 14 套主题签名叠材质（铬面 / 气泡 / 皮革 / 像素 / 纸张）。 */
 @Composable
 fun CanvasMatBackdrop(modifier: Modifier = Modifier) {
     val skin = Skins.current
     val flavor = d4SkinFlavor()
-    val grid = when (flavor) {
-        D4SkinFlavor.BRUTAL, D4SkinFlavor.NEUMORPH, D4SkinFlavor.CLAY -> Palette.StrokeHover
-        else -> Palette.Stroke
-    }
     Canvas(modifier) {
-        // 主网格（96px 一格，随皮肤强调色）。
-        val step = 96f
-        var x = 0f
-        while (x <= size.width) {
-            drawLine(grid, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-            x += step
+        // 细点阵（22dp 间距；透明皮肤只留很浅的点，避免盖住壁纸）。
+        val step = 22.dp.toPx()
+        val dotColor = when (flavor) {
+            D4SkinFlavor.NEOBRUTAL, D4SkinFlavor.BRUTAL, D4SkinFlavor.VERNACULAR -> Palette.StrokeHover
+            D4SkinFlavor.GLASS, D4SkinFlavor.LIQUID, D4SkinFlavor.AERO -> skin.textPrimary.copy(alpha = 0.10f)
+            else -> Palette.Stroke
         }
-        var y = 0f
-        while (y <= size.height) {
-            drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-            y += step
-        }
-        // 点阵交点。
-        val dot = skin.accent.copy(alpha = 0.22f)
-        var gx = 0f
+        var gx = step / 2f
         while (gx <= size.width) {
-            var gy = 0f
+            var gy = step / 2f
             while (gy <= size.height) {
-                drawCircle(dot, radius = 2f, center = Offset(gx, gy))
+                drawCircle(dotColor, radius = 1.1f, center = Offset(gx, gy))
                 gy += step
             }
             gx += step
         }
         when (flavor) {
-            D4SkinFlavor.Y2K, D4SkinFlavor.AERO, D4SkinFlavor.AQUA -> {
-                // 斜向铬面高光带。
-                val band = Brush.linearGradient(
-                    listOf(Color.Transparent, skin.accentAlt.copy(alpha = 0.10f), Color.Transparent),
-                    start = Offset(0f, size.height * 0.15f),
-                    end = Offset(size.width, size.height * 0.55f),
+            D4SkinFlavor.Y2K -> {
+                // 铬面高光带 + 细网格（千禧感）。
+                val stepPx = 28.dp.toPx()
+                var x = stepPx
+                while (x <= size.width) {
+                    drawLine(Palette.Stroke, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                    x += stepPx
+                }
+                var y = stepPx
+                while (y <= size.height) {
+                    drawLine(Palette.Stroke, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    y += stepPx
+                }
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(skin.accentAlt.copy(alpha = 0.12f), Color.Transparent),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height * 0.45f),
+                    ),
                 )
-                drawRect(band)
             }
-            D4SkinFlavor.SKEUO, D4SkinFlavor.VERNACULAR -> {
-                // 纸张颗粒感用稀疏小点模拟，不叠固定颜色。
-                val grain = skin.textPrimary.copy(alpha = 0.08f)
-                var i = 0
-                while (i < 140) {
-                    val px = ((i * 197) % 1000) / 1000f * size.width
-                    val py = ((i * 379) % 1000) / 1000f * size.height
-                    drawCircle(grain, radius = 1.2f, center = Offset(px, py))
-                    i++
+            D4SkinFlavor.SKEUO -> {
+                // 皮革纹理：细斜向压纹。
+                val grain = skin.textPrimary.copy(alpha = 0.045f)
+                var off = -size.height
+                while (off < size.width) {
+                    drawLine(grain, Offset(off, 0f), Offset(off + size.height, size.height), strokeWidth = 2f)
+                    off += 9.dp.toPx()
                 }
             }
-            else -> {
-                // 右上角柔光。
+            D4SkinFlavor.FRUTIGER, D4SkinFlavor.AQUA -> {
+                // 气泡 / 细横纹（Aero 玻璃质感）。
+                val bubble = skin.textPrimary.copy(alpha = 0.10f)
+                val list = listOf(0.18f to 0.24f, 0.68f to 0.62f, 0.40f to 0.82f, 0.86f to 0.30f)
+                list.forEachIndexed { i, (fx, fy) ->
+                    val r = (10 + i * 6) * 1f.dp.toPx()
+                    drawCircle(bubble, radius = r, center = Offset(size.width * fx, size.height * fy))
+                    drawCircle(bubble.copy(alpha = 0.22f), radius = r, center = Offset(size.width * fx, size.height * fy), style = Stroke(1.2f))
+                }
+                if (flavor == D4SkinFlavor.AQUA) {
+                    var y = 6.dp.toPx()
+                    while (y < size.height) {
+                        drawLine(skin.accent.copy(alpha = 0.06f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        y += 5.dp.toPx()
+                    }
+                }
+            }
+            D4SkinFlavor.VERNACULAR -> {
+                // 像素星点。
+                val colors = listOf(skin.accentAlt, skin.accent, skin.deep, skin.textPrimary)
+                for (i in 0 until 42) {
+                    val fx = ((i * 127) % 97) / 97f
+                    val fy = ((i * 211) % 89) / 89f
+                    val c = Offset(size.width * fx, size.height * fy)
+                    val r = 1.6.dp.toPx()
+                    val col = colors[i % colors.size].copy(alpha = 0.45f)
+                    drawLine(col, Offset(c.x - r, c.y), Offset(c.x + r, c.y), strokeWidth = 1.4f)
+                    drawLine(col, Offset(c.x, c.y - r), Offset(c.x, c.y + r), strokeWidth = 1.4f)
+                }
+            }
+            D4SkinFlavor.CLAY -> {
+                // 柔软大光斑。
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(skin.accent.copy(alpha = 0.10f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.05f),
-                        radius = size.width * 0.5f,
-                    ),
-                    radius = size.width * 0.5f,
-                    center = Offset(size.width * 0.85f, size.height * 0.05f),
+                    brush = Brush.radialGradient(listOf(skin.accent.copy(alpha = 0.10f), Color.Transparent), center = Offset(size.width * 0.8f, size.height * 0.1f), radius = size.width * 0.5f),
+                    radius = size.width * 0.5f, center = Offset(size.width * 0.8f, size.height * 0.1f),
                 )
             }
+            D4SkinFlavor.GLASS, D4SkinFlavor.LIQUID, D4SkinFlavor.AERO -> {
+                // 玻璃斜向高光。
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(Color.Transparent, skin.textPrimary.copy(alpha = 0.05f), Color.Transparent),
+                        start = Offset(0f, size.height * 0.1f),
+                        end = Offset(size.width, size.height * 0.55f),
+                    ),
+                )
+            }
+            else -> Unit
         }
     }
 }
 
-/** 内嵌凹槽（文档行 / 日志行 / 输入区）：不透明肤色的 Inlay，半透明肤色的 Well 由令牌自带。 */
+/** 细点阵页面底（综合预览 / 里程碑 / 仓库页面背景；设计稿的 24dp 点阵）。 */
+@Composable
+fun D4DotGrid(modifier: Modifier = Modifier) {
+    val flavor = d4SkinFlavor()
+    Canvas(modifier) {
+        val step = 24.dp.toPx()
+        val col = when (flavor) {
+            D4SkinFlavor.GLASS, D4SkinFlavor.LIQUID, D4SkinFlavor.AERO -> Palette.TextPrimary.copy(alpha = 0.07f)
+            else -> Palette.Stroke
+        }
+        var x = step
+        while (x < size.width) {
+            var y = step
+            while (y < size.height) {
+                drawCircle(col, radius = 1.0f, center = Offset(x, y))
+                y += step
+            }
+            x += step
+        }
+    }
+}
+
+/** 内嵌凹槽（文档行 / 日志行 / 输入区）：比面板再退一档的 Inset，带细描边。 */
 @Composable
 fun D4Inset(
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(horizontal = Space.md, vertical = Space.sm),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(Radius.control)
+    val shape = RoundedCornerShape(Radius.controlLg)
     Row(
         modifier
             .clip(shape)
-            .background(Palette.Inlay)
+            .background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
             .padding(padding),
         verticalAlignment = Alignment.CenterVertically,
@@ -542,7 +811,7 @@ fun D4Inset(
     )
 }
 
-/** 圆角描边小按钮（画布物件上的即时动作，如“允许一次/拒绝”）。 */
+/** 小胶囊按钮（画布物件上的即时动作 / 里程碑动作）。 */
 @Composable
 fun D4MiniButton(
     text: String,
@@ -553,37 +822,58 @@ fun D4MiniButton(
     onContainer: Color? = null,
     icon: FluentIcon? = null,
     iconTint: Color? = null,
+    primary: Boolean = false,
+    height: Dp = 26.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(Radius.control)
-    val idle = container ?: Palette.Inlay
-    val fg = onContainer ?: Palette.TextSecondary
+    val shape = RoundedCornerShape(Radius.controlLg)
+    val idle = container ?: if (primary) Palette.Accent else Palette.Panel
+    val fg = onContainer ?: if (primary) Palette.OnAccent else Palette.TextSecondary
     val bg = animateTone(
         when {
-            !enabled -> idle.copy(alpha = 0.5f)
+            !enabled -> idle.copy(alpha = 0.45f)
+            primary && (pressed || hovered) -> Palette.AccentHover
+            container != null && (pressed || hovered) -> container.copy(alpha = 0.85f)
             pressed -> Palette.CardPressed
-            hovered -> Palette.CardHover
+            hovered -> Palette.RowSurface
             else -> idle
         },
         label = "d4MiniBg",
     )
     Row(
         modifier
-            .focusRing(enabled = enabled)
-            .toneFill(bg, Radius.control)
-            .border(Material.borderWidth, if (hovered) Palette.StrokeHover else Palette.Stroke, shape)
+            .height(height)
+            .focusRing(enabled = enabled, radius = Radius.controlLg)
+            .toneFill(bg, Radius.controlLg)
+            .then(
+                if (container == null && !primary) Modifier.border(
+                    Material.borderWidth,
+                    if (hovered) Palette.StrokeHover else Palette.Stroke,
+                    shape,
+                ) else Modifier.border(
+                    Material.borderWidth,
+                    if (container != null) container.copy(alpha = 0.30f) else Color.Transparent,
+                    shape,
+                )
+            )
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = Space.sm, vertical = Space.xs),
+            .padding(horizontal = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         if (icon != null) {
-            IconBox(icon, size = 16.dp, tint = if (enabled) (iconTint ?: fg) else Palette.TextTertiary)
-            Spacer(Modifier.width(Space.xs))
+            IconBox(icon, size = 14.dp, tint = if (enabled) (iconTint ?: fg) else Palette.TextTertiary)
         }
-        Text(text, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = if (enabled) fg else Palette.TextTertiary)
+        Text(
+            text,
+            style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp),
+            color = if (enabled) fg else Palette.TextTertiary,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -605,33 +895,103 @@ fun D4TextField(
     enabled: Boolean = true,
     singleLine: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Radius.control)
+    val shape = RoundedCornerShape(Radius.controlLg)
     val borderColor = if (hovered && enabled) Palette.StrokeHover else Palette.Stroke
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
             .clip(shape)
-            .background(if (enabled) Palette.Inlay else Palette.Card)
+            .background(if (enabled) Palette.Inset else Palette.Panel)
             .border(Material.borderWidth, borderColor, shape)
             .hoverable(interaction, enabled = enabled)
-            .padding(horizontal = Space.md, vertical = Space.sm),
+            .padding(horizontal = Space.md, vertical = if (singleLine) Space.sm else Space.md),
         enabled = enabled,
         singleLine = singleLine,
-        textStyle = Type.body.copy(color = if (enabled) Palette.TextPrimary else Palette.TextTertiary),
+        textStyle = Type.label.copy(color = if (enabled) Palette.TextPrimary else Palette.TextTertiary),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Accent),
         visualTransformation = visualTransformation,
         decorationBox = { inner ->
-            Box(
+            Row(
                 Modifier.then(if (singleLine) Modifier else Modifier.fillMaxWidth().heightIn(min = 64.dp)),
-                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             ) {
-                if (value.isEmpty()) Text(placeholder, style = Type.body, color = Palette.TextTertiary)
-                inner()
+                if (leading != null) {
+                    leading()
+                    Spacer(Modifier.width(Space.xs))
+                }
+                Box(
+                    Modifier.weight(1f),
+                    contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+                ) {
+                    if (value.isEmpty()) Text(placeholder, style = Type.label, color = Palette.TextTertiary, maxLines = 1)
+                    inner()
+                }
+                if (trailing != null) {
+                    Spacer(Modifier.width(Space.xs))
+                    trailing()
+                }
             }
         },
     )
+}
+
+/** 设计稿小键帽（⌘F / Ctrl+K / 快捷键提示）。 */
+@Composable
+fun D4Keycap(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.clip(RoundedCornerShape(Radius.control)).background(Palette.Inset)
+            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control))
+            .padding(horizontal = Space.xs, vertical = 1.dp),
+    ) {
+        Text(text, style = Type.micro.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1)
+    }
+}
+
+/** 小进度条（里程碑卡 / 线程卡）：动画填充只在绘制期读值。 */
+@Composable
+fun D4ProgressBar(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    height: Dp = 4.dp,
+    color: Color = Palette.Accent,
+    track: Color = Palette.BarTrack,
+    indeterminate: Boolean = false,
+) {
+    val target = progress?.coerceIn(0f, 1f)
+    val animated = animateFloatAsState(target ?: 0f, tween(Motion.duration(500), easing = Motion.easeOut), label = "d4Bar")
+    val phase = if (indeterminate && !Motion.reducedMotion) {
+        val t = rememberInfiniteTransition(label = "d4BarPhase")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600), androidx.compose.animation.core.RepeatMode.Restart), label = "d4BarPhaseV")
+    } else null
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val r = this.size.height / 2f
+        drawRoundRect(color = track, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+        if (target != null) {
+            val av = animated.value
+            if (av > 0.001f) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset.Zero,
+                    size = Size(this.size.width * av, this.size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                )
+            }
+        } else if (phase != null) {
+            val p = phase.value
+            val w = this.size.width * 0.32f
+            val x = -w + p * (this.size.width + w)
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(Color.Transparent, color, Color.Transparent), startX = x, endX = x + w),
+                topLeft = Offset(x.coerceAtLeast(0f), 0f),
+                size = Size((x + w).coerceAtMost(this.size.width) - x.coerceAtLeast(0f), this.size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+            )
+        }
+    }
 }

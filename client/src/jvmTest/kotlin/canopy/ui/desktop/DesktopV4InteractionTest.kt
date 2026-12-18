@@ -26,6 +26,10 @@ import canopy.ui.FluentTypography
 import canopy.ui.L10n
 import canopy.ui.Palette
 import canopy.ui.fluentColorScheme
+import canopy.agent.AcpPermissionCenter
+import canopy.agent.AcpPermissionOption
+import canopy.agent.PendingPermission
+import kotlin.concurrent.thread
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -114,6 +118,50 @@ class DesktopV4InteractionTest {
             assertTrue(hasText(L10n.t("scan.add")), "切到单个添加后主按钮文案应切换")
             assertTrue(hasText(L10n.t("cmp.scan.nameOptional")), "单个模式应显示可选名称输入")
         } finally {
+            model.stop()
+        }
+    }
+
+    @Test
+    fun canvasRendersInlinePermissionCardAndAnswersOption() = runComposeUiTest {
+        val model = AppModel("stub-nonexistent")
+        val options = listOf(
+            AcpPermissionOption("allow_1", "允许一次", "allow_once"),
+            AcpPermissionOption("allow_all", "始终允许", "allow_always"),
+            AcpPermissionOption("reject_1", "拒绝", "reject_once"),
+        )
+        val pending = PendingPermission("claude-acp", "Claude Agent", "s_1", "写入 README.md", "write", options)
+        var answer: String? = null
+        val worker = thread(start = true, isDaemon = true) { answer = AcpPermissionCenter.awaitDecision(pending) }
+        val waitUntil = System.currentTimeMillis() + 3000
+        while (AcpPermissionCenter.pending.value == null && System.currentTimeMillis() < waitUntil) Thread.sleep(10)
+        try {
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(
+                            model = model,
+                            repoName = "atlas",
+                            projects = listOf(project("atlas")),
+                            onOpenGraph = {},
+                        )
+                    }
+                }
+            }
+            repeat(4) {
+                Thread.sleep(80)
+                waitForIdle()
+            }
+            assertTrue(hasText(L10n.t("cmp.d4.thread.allowOnce")), "权限卡应内联在 Agent 线程物件里")
+            assertTrue(hasText(L10n.t("cmp.d4.thread.allowAlways")), "allow_always 选项应显示「始终允许」")
+            assertTrue(hasText(L10n.t("cmp.d4.thread.deny")))
+            // 通过按钮回传选项（权限决定走 AcpPermissionCenter，不绕过后端）
+            onNodeWithText(L10n.t("cmp.d4.thread.deny")).performClick()
+            worker.join(2000)
+            assertEquals("reject_1", answer, "按钮点击应把对应的 optionId 交回等待中的 ACP 会话")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            worker.join(500)
             model.stop()
         }
     }
