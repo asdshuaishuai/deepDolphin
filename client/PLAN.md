@@ -2105,3 +2105,32 @@ sidecar），不提供裸 deb 作为发行路径。
 - **边界**：面板数无硬上限（受 25% 最小缩放约束，超出需平移查看）；文档/Git/GitTree/说明同类型各
   唯一一个，Op 详情与 Agent 可按来源多开；子组件展开态跨皮肤仍以离屏体检+样张为准；旧 20:44 截图
   对应的修复说明以本轮 `real/01`/`02` 为准。
+
+## v0.5 画布尺寸/溢出同类问题复查（2026-12-20）
+
+用户指出 PULSE 四格宽度错位后要求复查同类问题。以 316×620 子组件与 352×500 操作记录等固定内宽为
+约束，逐行核对「多段文本/标签挤同一行」的布局并补英文压力用例，修复 5 处：
+
+- **Git 操作摘要行**：分支组原 `widthIn(max=96)` + 状态标签 + Spacer + 计数，英文计数 136px / 标签
+  约 100px 超出 276 内宽，计数被压到 47px 裁切、分支可能 0 宽。改为分支组 `Row(weight(1f))`（组内
+  分支名 `weight(1f, fill=false)` + ellipsis，状态标签紧随），右侧计数不收缩；英文标签压缩
+  `Dirty / Clean / Unknown`、板头胶囊 `git · %d mod / %d new`（中文值不变）。
+- **Git Tree 摘要行**：分支名无省略 + 两枚标签 + 排序文案全不收缩，英文下标签/分支被挤掉。左侧改为
+  `Row(weight(1f))` 包图标 + 分支名（`weight(1f, fill=false)` + ellipsis）+ 提交/分支标签，右侧排序
+  文案固定；英文 `tree.order` 压缩为 `Newest first`。
+- **Git Tree 提交行 ref 标签**：`CanvasTag` 可选 `modifier` + 文本 Ellipsis；`RefChip` 限宽 88dp，
+  长 ref 省略而不挤掉提交标题/顶出面板。
+- **执行轨道标题行**：英文派生说明 `Derived from the operation log` 用 `Box(weight(1f),
+  CenterEnd)` + Ellipsis 靠右，不再静默裁切。
+- **文档状态标签映射**：新增四语言 `doc.emptyTag` / `doc.unreadableTag`；新增纯函数
+  `docSyncStateTagKey(state)` 统一键映射（`DesktopCanvasLogicTest` 断言）；`DocsStackCard` 不再把
+  EMPTY 标成缺失、UNREADABLE 标成「?」，`DocSyncSection` 不再把 UNREADABLE 标成「受管文档」；
+  EMPTY 的 meta 置空避免与标签重复「（空文件）」。
+- **判据/负控/取证**：新增 UI 判据
+  `DesktopCanvasUiTest.longBranchAndRefLabelsDoNotOverflowChildSummaryRows`（英文长分支/长 ref，
+  断言 Git 计数宽 ≥120 且行内、分支可见段 ≥35、排序宽 ≥50 且行内、ref 标签 ≤90、执行派生说明
+  带 Ellipsis 且行内）与逻辑判据 `docSyncStateTagKeysSeparateMissingEmptyAndUnreadable`；
+  负控：还原 Git 摘要旧写法 → 计数宽 47px 真红；去掉 RefChip 限宽 → 199.2px 真红；均恢复后通过。
+  禁用缓存全量 **502 项，501 passed / 1 skipped / 0 failed**；`ui-fixture/09–16` 重跑更新并新增
+  `ui-fixture/17-long-labels-en.png`。未改色值/字号/主题令牌，14 主题对比度沿用 1792 段冲突 0/偏弱 27
+  （未重跑）。复查边界：只覆盖 v0.5 画板与六个子组件，其余页面未逐行复查；英文压缩只改 en/ja 表。

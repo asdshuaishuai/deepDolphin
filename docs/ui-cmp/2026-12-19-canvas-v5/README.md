@@ -56,6 +56,10 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 - `ui-fixture/16-multi-panel.png` — 不改测试树、同一 1440×900 离屏上下文：文档同步面板保持打开时点
   Git 胶囊，文档 + Git 两个子组件并排同时存在（79% 适配），各有一条活动连线，两个独立关闭按钮；
   断言随后只关文档面板，Git 面板仍保留。
+- `ui-fixture/17-long-labels-en.png` — 英文 locale + 超长分支/ref 压力样本（`feat/unified-login-with-an-
+  extremely-long-branch-name`，首条提交 refs 同名前缀）：Git 操作摘要 `feat/unifie… Dirty 2 modified /
+  1 untracked`（分支省略可见、计数完整）、Git Tree 摘要 `feat/uni… 4 commits 2 branches Newest first`、
+  提交行 ref 标签 `HEAD → fea…` 限宽省略、执行轨道标题 `Executions 1 Derived from the ope…` 带省略号。
 
 样本数据是测试 fixture（fake engine），不是用户仓库内容；真实仓库口径见第 1 节。
 
@@ -92,8 +96,13 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
      `DesktopCanvasUiTest.docSyncAndGitPanelsRenderAndCapture` 在「打开 Git 面板后文档面板应仍然保留」
      真红；恢复原文件后复跑通过；
   5) `PulseCell` 临时去掉 `.fillMaxWidth()`：同一 UI 判据在「四个脉搏格应等宽铺满各自半列」断言真红，
-     实测宽度 `[47.15, 74.75, 60.95, 60.95]`；恢复原文件后复跑通过。
-  五处均已恢复并比对原文件一致。
+     实测宽度 `[47.15, 74.75, 60.95, 60.95]`；恢复原文件后复跑通过；
+  6) `DesktopCanvasChildren.kt` 把 Git 摘要的分支组弹性布局还原成旧的 `widthIn(max = 96.dp)` 写法：
+     `DesktopCanvasUiTest.longBranchAndRefLabelsDoNotOverflowChildSummaryRows` 在「Git 计数标签不应被
+     长分支名/英文文案截断」真红（实测计数宽 47px，要求 ≥120px）；恢复后通过；
+  7) `RefChip` 去掉 `widthIn(max = 88.dp)`：同一判据在「长 ref 标签应限宽省略」真红（实测宽 199.2px）；
+     恢复后通过。
+  七处均已恢复并比对原文件一致。
 
 ## 5. 引擎依赖（已实现）
 
@@ -177,3 +186,39 @@ cambium git log <project> --json [--limit N]
   （提示条已写明「拖动空白平移画布 · 点击内容可在画板展开多个子组件 · Esc 收起最近面板」）；
   同类型唯一面板（文档 / Git / Git Tree / 说明各 1 个），Op 详情与 Agent 可按来源同时多个；
   子组件跨皮肤展开态仍以离屏体检+样张为准。
+
+## 9. 类似尺寸/溢出问题复查（2026-12-20）
+
+用户指出 PULSE 四格宽度错位后要求复查同类问题。按「固定宽高容器里塞多段文本/标签的行与格」核对
+主画板与六个子组件，并补英文 locale 压力样本（`17-long-labels-en.png`），发现并修复 5 处：
+
+- **Git 操作摘要行**：316 面板内边距 12 后摘要卡内宽 276；旧写法分支组 `widthIn(max=96)` + 状态标签 +
+  Spacer(weight1) + 计数，英文 `2 modified / 1 untracked` 约 136px、`Changes present` 标签约 100px，
+  合计超出后计数被挤到 47px 宽裁切、分支可能被挤成 0 宽。改为：分支组 `Row(Modifier.weight(1f))`
+  占左侧，组内分支名 `weight(1f, fill=false)` + ellipsis（过长省略但保留可见段），状态标签紧随；右侧
+  计数固定不收缩（`testTag git-summary-counts`，断言宽 ≥120px 且落在行内）。英文标签压缩为
+  `Dirty / Clean / Unknown`、板头 Git 胶囊 `git · %d mod / %d new`（中文不变）。
+- **Git Tree 摘要行**：旧写法分支名无省略 + 两枚标签 + Spacer + 排序文案全不收缩，英文
+  `Parentage · newest first` 下标签/分支被挤掉。改为左侧 `Row(Modifier.weight(1f))` 内含分支名
+  （`weight(1f, fill=false)` + ellipsis）+ 提交数/分支数标签，右侧排序文案固定；英文 `tree.order`
+  压缩为 `Newest first`；判据断言分支/排序都在行内且分支保留 ≥35px 可见段。
+- **Git Tree 提交行 ref 标签**：`CanvasTag` 增加可选 `modifier` 并对文字补 Ellipsis；`RefChip` 限宽
+  `widthIn(max = 88.dp)`，长 ref（如 `HEAD → feat/...`）省略而不把提交标题挤成 0 宽或顶出面板；
+  判据断言所有 ref 标签宽 ≤90px（负控去掉限宽实测 199.2px 真红）。
+- **执行轨道标题行**：英文 `Derived from the operation log` 比中文长一倍，旧写法无 Ellipsis 且未占满
+  剩余宽度会被静默裁切。改为 `Box(Modifier.weight(1f), contentAlignment = CenterEnd)` 包住派生说明，
+  `maxLines=1, overflow=Ellipsis` 靠右；判据断言其落在标题行内且 `TextOverflow.Ellipsis`。
+- **文档状态标签映射**：`DocsStackCard` 把 EMPTY 误标成 `docMissing`（「缺失」）、UNREADABLE 显示 `?`；
+  `DocSyncSection` 把 UNREADABLE 误标成 `doc.title`（「受管文档」）、EMPTY 标签与 meta 重复显示
+  「（空文件）」。新增四语言键 `cmp.d4.canvas.doc.emptyTag`（空文件/Empty/空檔案/空ファイル）与
+  `cmp.d4.canvas.doc.unreadableTag`（不可读/Unreadable/不可讀/読み取れません）；逻辑层新增
+  `docSyncStateTagKey(state)` 统一状态→标签键（`DesktopCanvasLogicTest` 断言），两处视图共用；
+  EMPTY 的 meta 置空不再重复。`L10nTest` 守四表键集一致。
+- **判据与取证**：新增 `DesktopCanvasUiTest.longBranchAndRefLabelsDoNotOverflowChildSummaryRows`（英文
+  长分支/长 ref 压力场景，断言摘要计数/排序/分支/ref/执行轨道标题边界与省略）与
+  `DesktopCanvasLogicTest.docSyncStateTagKeysSeparateMissingEmptyAndUnreadable`；负控见第 4 节 6/7，
+  另 PULSE 负控见 5。禁用缓存全量 **502 项，501 passed / 1 skipped / 0 failed**；`ui-fixture/09–16`
+  已按本轮构建重跑截图更新，新增 `ui-fixture/17-long-labels-en.png`。本轮只动布局/文案与测试，
+  未改色值/字号/主题令牌，14 主题对比度沿用 2026-12-19 23:30 结果（1792 段，冲突 0、偏弱 27），未重跑。
+- **边界**：复查范围限 v0.5 画板与六个子组件；其他页面（偏好/里程碑/综合预览）未逐行复查；英文压缩
+  文案只改 en/ja 表（zh/zh-TW 保持原词），日文仍沿用英文回落。

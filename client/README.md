@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **500 项，499 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **502 项，501 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；本次已另行执行：14 套主题 project 页 1792 段文字
   冲突 0、偏弱 27；顶栏面包屑分隔符 `/` 在 neo 下的 2.96 冲突已升 `TextSecondary` 修掉）。门禁脚本
   读的是 test-results XML，增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
@@ -26,7 +26,8 @@
   同一仓库支持同时并排打开多个子组件（`openChildren` 按 `panelKey` 去重、场景宽随面板数增长、
   每面板独立连线/关闭按钮与焦点、Esc 收焦点/最近面板）；平移/缩放/视口状态改为 State 对象只在
   `graphicsLayer`/指针回调/页头缩放小域读取，拖拽与滚轮不再重漫画布子树；PULSE 四格 `fillMaxWidth()`
-  等宽铺满半列（修掉格宽随文字长短一宽一窄的错位）。
+  等宽铺满半列（修掉格宽随文字长短一宽一窄的错位）；复查同类问题修复 Git/GitTree 摘要行长标签
+  挤占（分支省略、计数/排序/ref 完整可见）与执行轨道英文省略号、文档状态标签映射（空文件/不可读）。
   详见 [PLAN.md](PLAN.md)「v0.5 画布重构」与 `docs/ui-cmp/2026-12-19-canvas-v5/`。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
   综合预览 / 里程碑 / 仓库列表 / 状态条）；综合预览承接 KPI 数字滚动与里程碑进度环、时间窗活跃、语言/提交构成、

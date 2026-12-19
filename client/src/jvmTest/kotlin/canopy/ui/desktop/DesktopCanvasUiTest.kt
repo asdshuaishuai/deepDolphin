@@ -19,10 +19,14 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.text.style.TextOverflow
 import canopy.agent.AcpPermissionCenter
 import canopy.agent.AcpPermissionOption
 import canopy.agent.PendingPermission
@@ -56,7 +60,7 @@ class DesktopCanvasUiTest {
         L10n.applyLanguage(AppLanguage.ZH_CN)
     }
 
-    private fun fakeEngine(): File {
+    private fun fakeEngine(currentBranch: String = "main", headRef: String = "HEAD -> main"): File {
         val f = File.createTempFile("canopy-v5-fake-engine-", ".py").apply { deleteOnExit() }
         f.writeText(
             """
@@ -95,7 +99,7 @@ class DesktopCanvasUiTest {
             ]
             project = {
                 "id": "p_gameflow", "name": "gameflow", "path": "/tmp/gameflow", "kind": "git",
-                "currentBranch": "main", "defaultBranch": "main",
+                "currentBranch": "$currentBranch", "defaultBranch": "main",
                 "userDirtyCount": 2, "untrackedCount": 1,
                 "dirty": {"ok": True, "clean": False, "staged": 0, "modified": 2, "untracked": 1, "conflicts": 0, "total": 3,
                           "files": ["README.md", "notes.md", "todo.txt"]},
@@ -124,7 +128,7 @@ class DesktopCanvasUiTest {
                     "branches": [{"name": "main", "current": True, "head": "77c25c8f"}, {"name": "feat/unified-login", "current": False, "head": "9b2d1c4a"}],
                     "commits": [
                         {"hash": "77c25c8f0011", "short": "77c25c8f", "author": "gw", "date": "2026-12-19T00:50:00+08:00",
-                         "subject": "docs: 提交单对位实测", "parents": ["a13f0e2b0011"], "refs": ["HEAD -> main", "origin/main"]},
+                         "subject": "docs: 提交单对位实测", "parents": ["a13f0e2b0011"], "refs": ["$headRef", "origin/main"]},
                         {"hash": "a13f0e2b0011", "short": "a13f0e2", "author": "gw", "date": "2026-12-19T00:34:00+08:00",
                          "subject": "feat: 接入统一登录", "parents": ["6fe2b0a00011", "9b2d1c4a0011"], "refs": ["tag: v0.2.0"]},
                         {"hash": "9b2d1c4a0011", "short": "9b2d1c4", "author": "gw", "date": "2026-12-18T18:00:00+08:00",
@@ -176,6 +180,13 @@ class DesktopCanvasUiTest {
         val bitmap = root.captureToImage().asSkiaBitmap()
         val bytes = Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG)?.bytes ?: return
         File(dir, "$name.png").writeBytes(bytes)
+    }
+
+    private fun textOverflowMode(node: androidx.compose.ui.semantics.SemanticsNode): TextOverflow? {
+        val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return null
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        action.invoke(results)
+        return results.firstOrNull()?.layoutInput?.overflow
     }
 
     @Test
@@ -264,6 +275,71 @@ class DesktopCanvasUiTest {
         } finally {
             AcpPermissionCenter.respond(null)
             Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    @Test
+    fun longBranchAndRefLabelsDoNotOverflowChildSummaryRows() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val branch = "feat/unified-login-with-an-extremely-long-branch-name"
+        val ref = "HEAD -> feat/unified-login-with-an-extremely-long-branch-name"
+        val model = AppModel(fakeEngine(currentBranch = branch, headRef = ref).absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        L10n.applyLanguage(AppLanguage.EN)
+        try {
+            loadProject(model)
+            val op = model.aiOperations.begin(AiOperationKind.AGENT, "gameflow", "README docs sync", "Claude Agent")
+            model.aiOperations.record(op, AiEvent(AiEventKind.PROGRESS, "Read context; draft README; waiting for permission"))
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            // 执行轨道标题行（英文）：“Derived from the operation log” 靠右并省略，不越出轨道卡
+            val execRow = onNodeWithTag("exec-header-row", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val execDerivedNode = onNodeWithTag("exec-header-derived", useUnmergedTree = true).fetchSemanticsNode()
+            val execDerived = execDerivedNode.boundsInRoot
+            assertTrue(execDerived.left >= execRow.left - 0.5f && execDerived.right <= execRow.right + 0.5f, "执行轨道派生说明应落在标题行内：$execDerived vs $execRow")
+            assertTrue(execDerived.width >= 80f, "英文派生说明应拿到剩余宽度：$execDerived")
+            assertEquals(TextOverflow.Ellipsis, textOverflowMode(execDerivedNode), "英文派生说明超过剩余宽度时应有省略号而不是静默裁切")
+            onNodeWithText(L10n.t("cmp.d4.canvas.gitPill", 2L, 1L), useUnmergedTree = true).performClick()
+            settle()
+            // 英文计数比中文长：分支组必须让位，计数完整且不越出摘要卡
+            val gitSummary = onNodeWithTag("git-summary-row", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val gitCountsNode = onNodeWithTag("git-summary-counts", useUnmergedTree = true).fetchSemanticsNode()
+            val gitCounts = gitCountsNode.boundsInRoot
+            assertTrue(gitCounts.left >= gitSummary.left - 0.5f && gitCounts.right <= gitSummary.right + 0.5f, "Git 计数应完整落在摘要卡内：counts=$gitCounts summary=$gitSummary")
+            // 英文计数整串约 136px；被分支/状态挤出时会缩到 30px 左右（旧写法实测截断），这里守住完整宽度。
+            assertTrue(gitCounts.width >= 120f, "Git 计数标签不应被长分支名/英文文案截断：bounds=$gitCounts")
+            val gitBranch = onNodeWithTag("git-summary-branch", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(gitBranch.right <= gitSummary.right, "分支名过长时应省略而不是越界：$gitBranch")
+            assertTrue(gitBranch.width >= 35f, "分支名即使超长也应保留可见的一段，不能被状态标签挤成 0 宽：$gitBranch")
+
+            // 同时打开 Git Tree（多面板）：排序文案完整，长分支名省略，长 ref 标签限宽
+            onNodeWithText(L10n.t("cmp.d4.canvas.git.fullTree"), useUnmergedTree = true).performClick()
+            settle()
+            val treeSummary = onNodeWithTag("tree-summary-row", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val treeOrder = onNodeWithTag("tree-summary-order", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(treeOrder.right <= treeSummary.right + 0.5f, "排序文案应落在摘要行内：$treeOrder vs $treeSummary")
+            assertTrue(treeOrder.width >= 50f, "英文排序文案不应被长分支/标签挤窄截断：$treeOrder")
+            val treeBranch = onNodeWithTag("tree-summary-branch", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(treeBranch.right <= treeSummary.right + 0.5f, "Git Tree 长分支名应省略而不是越界")
+            assertTrue(treeBranch.width >= 35f, "Git Tree 分支名应保留可见的一段，不能被标签挤成 0 宽：$treeBranch")
+            val chips = onAllNodesWithTag("git-ref-chip", useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue(chips.isNotEmpty(), "Git Tree 提交行应有 ref 标签")
+            assertTrue(chips.all { it.boundsInRoot.width <= 90f }, "长 ref 标签应限宽省略：${chips.map { it.boundsInRoot.width }}")
+            capture(captureDir, "ui-long-labels-en")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            L10n.applyLanguage(AppLanguage.ZH_CN)
             model.stop()
         }
     }

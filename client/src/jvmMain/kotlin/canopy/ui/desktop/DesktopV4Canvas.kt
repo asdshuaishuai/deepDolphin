@@ -1303,7 +1303,7 @@ private fun StampCardV4(receipt: canopy.engine.UpdateReceipt?, busy: Boolean, la
 // ══════════════════ 通用小标签 / 步骤条 ══════════════════
 
 @Composable
-internal fun CanvasTag(text: String, color: Color, solid: Boolean = false) {
+internal fun CanvasTag(text: String, color: Color, solid: Boolean = false, modifier: Modifier = Modifier) {
     val neutral = color == Palette.Inlay || color == Palette.Card || color == Palette.Panel || color == Palette.Inset || color == Palette.StrokeHover
     val fg = when {
         solid -> readableOn(color)
@@ -1317,12 +1317,16 @@ internal fun CanvasTag(text: String, color: Color, solid: Boolean = false) {
     }
     val border = if (solid || neutral) Color.Transparent else color.copy(alpha = 0.42f)
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(bg)
+        modifier.clip(RoundedCornerShape(999.dp)).background(bg)
             .then(if (border != Color.Transparent) Modifier.border(Material.borderWidth, border, RoundedCornerShape(999.dp)) else Modifier)
             .padding(horizontal = Space.xs, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = Type.micro.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold), color = fg, maxLines = 1)
+        Text(
+            text,
+            style = Type.micro.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold),
+            color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1736,7 +1740,7 @@ private fun AgentLaneCard(
     onOpenRun: (run: CanvasAgentRun, index: Int) -> Unit,
 ) {
     D4Object(Modifier.fillMaxSize(), padding = PaddingValues(horizontal = Space.md, vertical = 10.dp)) {
-        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(18.dp).testTag("exec-header-row"), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Ai.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
@@ -1758,13 +1762,16 @@ private fun AgentLaneCard(
                     color = Palette.AiText, maxLines = 1,
                 )
             }
-            Spacer(Modifier.weight(1f))
             if (runs.isNotEmpty()) {
-                Text(
-                    L10n.t("cmp.d4.canvas.exec.derived"),
-                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                    color = Palette.TextSecondary, maxLines = 1,
-                )
+                // 英文说明比中文长一倍；占满剩余宽度并靠右，超长省略而不是无省略静默裁掉。
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        L10n.t("cmp.d4.canvas.exec.derived"),
+                        style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                        color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("exec-header-derived"),
+                    )
+                }
             }
         }
         if (runs.isEmpty()) {
@@ -1906,13 +1913,14 @@ private fun DocsStackCard(
                             color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        when (entry.state) {
-                            DocSyncState.CURRENT -> CanvasTag(L10n.t("cmp.d4.canvas.docCurrent"), Palette.Green)
-                            DocSyncState.MISSING -> CanvasTag(L10n.t("cmp.d4.canvas.docMissing"), Palette.Amber)
-                            DocSyncState.UNREADABLE -> CanvasTag("?", Palette.Amber)
-                            DocSyncState.EMPTY -> CanvasTag(L10n.t("cmp.d4.canvas.docMissing"), Palette.Inlay)
-                            DocSyncState.UNKNOWN -> CanvasTag("?", Palette.Inlay)
+                        val tagText = docSyncStateTagKey(entry.state)?.let(L10n::t) ?: "?"
+                        val tagColor = when (entry.state) {
+                            DocSyncState.CURRENT -> Palette.Green
+                            DocSyncState.MISSING -> Palette.Amber
+                            DocSyncState.UNREADABLE -> Palette.Red
+                            DocSyncState.EMPTY, DocSyncState.UNKNOWN -> Palette.Inlay
                         }
+                        CanvasTag(tagText, tagColor)
                     }
                 }
             }

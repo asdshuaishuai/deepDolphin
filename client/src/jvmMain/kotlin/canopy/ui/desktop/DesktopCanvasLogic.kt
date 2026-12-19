@@ -765,6 +765,15 @@ fun agentStepStates(run: CanvasAgentRun): List<AgentStepState> {
 
 enum class DocSyncState { CURRENT, MISSING, EMPTY, UNREADABLE, UNKNOWN }
 
+/** 文档状态标签的 L10n 键：EMPTY/UNREADABLE 走各自独立标签，不再误用「缺失」或「受管文档」。 */
+fun docSyncStateTagKey(state: DocSyncState): String? = when (state) {
+    DocSyncState.CURRENT -> "cmp.d4.canvas.docCurrent"
+    DocSyncState.MISSING -> "cmp.d4.canvas.docMissing"
+    DocSyncState.EMPTY -> "cmp.d4.canvas.doc.emptyTag"
+    DocSyncState.UNREADABLE -> "cmp.d4.canvas.doc.unreadableTag"
+    DocSyncState.UNKNOWN -> null
+}
+
 data class DocSyncEntry(
     val file: String,
     val exists: Boolean?,

@@ -442,6 +442,14 @@ class DesktopCanvasLogicTest {
     }
 
     @Test
+    fun docSyncStateTagKeysSeparateMissingEmptyAndUnreadable() {
+        assertEquals("cmp.d4.canvas.doc.emptyTag", docSyncStateTagKey(DocSyncState.EMPTY))
+        assertEquals("cmp.d4.canvas.doc.unreadableTag", docSyncStateTagKey(DocSyncState.UNREADABLE))
+        assertEquals("cmp.d4.canvas.docMissing", docSyncStateTagKey(DocSyncState.MISSING))
+        assertEquals(null, docSyncStateTagKey(DocSyncState.UNKNOWN))
+    }
+
+    @Test
     fun branchHeadSnapshotOnlyShowsFactsWithoutTreeLines() {
         val snap = branchHeadSnapshot(project())
         assertEquals(2, snap.size)

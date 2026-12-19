@@ -421,13 +421,14 @@ private fun DocSyncSection(entry: DocSyncEntry, active: Boolean) {
                 color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            when (entry.state) {
-                DocSyncState.CURRENT -> CanvasTag(L10n.t("cmp.d4.canvas.docCurrent"), Palette.Green)
-                DocSyncState.MISSING -> CanvasTag(L10n.t("cmp.d4.canvas.docMissing"), Palette.Amber)
-                DocSyncState.UNREADABLE -> CanvasTag(L10n.t("cmp.d4.canvas.doc.title"), Palette.Red)
-                DocSyncState.EMPTY -> CanvasTag(L10n.t("cmp.detail.emptyFile"), Palette.Inlay)
-                DocSyncState.UNKNOWN -> CanvasTag("?", Palette.Inlay)
+            val tagText = docSyncStateTagKey(entry.state)?.let(L10n::t) ?: "?"
+            val tagColor = when (entry.state) {
+                DocSyncState.CURRENT -> Palette.Green
+                DocSyncState.MISSING -> Palette.Amber
+                DocSyncState.UNREADABLE -> Palette.Red
+                DocSyncState.EMPTY, DocSyncState.UNKNOWN -> Palette.Inlay
             }
+            CanvasTag(tagText, tagColor)
             Text(
                 docStateMeta(entry),
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
@@ -480,7 +481,7 @@ private fun docStateMeta(entry: DocSyncEntry): String = when (entry.state) {
     DocSyncState.CURRENT -> L10n.t("cmp.d4.canvas.doc.syncedMeta")
     DocSyncState.MISSING -> L10n.t("cmp.d4.canvas.doc.waitDeep")
     DocSyncState.UNREADABLE -> L10n.t("cmp.d4.canvas.doc.readFailedMeta")
-    DocSyncState.EMPTY -> L10n.t("cmp.detail.emptyFile")
+    DocSyncState.EMPTY -> ""
     DocSyncState.UNKNOWN -> "?"
 }
 
@@ -807,33 +808,38 @@ private fun GitChild(
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             if (!showForm) {
-                // 工作区摘要
+                // 工作区摘要：分支名/状态/计数都挤在一行，分支组必须 let 出右侧计数（英文标签比中文宽约 40%，
+                // 旧写法固定 widthIn(max=96) 会把计数挤出卡片或截断）；分支名在组内可收缩省略，计数永远完整靠右。
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
                         .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-                        .padding(horizontal = Space.sm, vertical = Space.sm),
+                        .padding(horizontal = Space.sm, vertical = Space.sm).testTag("git-summary-row"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         IconBox(FluentIcon.BranchFork, size = 13.dp, tint = Palette.TextSecondary)
                         Text(
                             status.branch,
                             style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold),
                             color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 96.dp),
+                            modifier = Modifier.weight(1f, fill = false).testTag("git-summary-branch"),
                         )
+                        when (status.clean) {
+                            true -> CanvasTag(L10n.t("cmp.d4.canvas.git.clean"), Palette.Green)
+                            false -> CanvasTag(L10n.t("cmp.d4.canvas.git.dirty"), Palette.Amber)
+                            null -> CanvasTag(L10n.t("cmp.d4.canvas.git.statusUnknown"), Palette.Inlay)
+                        }
                     }
-                    when (status.clean) {
-                        true -> CanvasTag(L10n.t("cmp.d4.canvas.git.clean"), Palette.Green)
-                        false -> CanvasTag(L10n.t("cmp.d4.canvas.git.dirty"), Palette.Amber)
-                        null -> CanvasTag(L10n.t("cmp.d4.canvas.git.statusUnknown"), Palette.Inlay)
-                    }
-                    Spacer(Modifier.weight(1f))
                     Text(
                         L10n.t("cmp.d4.canvas.git.counts", status.modified?.toString() ?: "?", status.untracked?.toString() ?: "?"),
                         style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
                         color = Palette.TextSecondary, maxLines = 1, softWrap = false,
+                        modifier = Modifier.testTag("git-summary-counts"),
                     )
                 }
                 if (!isGit) D4EmptyNote(L10n.t("cmp.d4.canvas.git.noRepo"), Modifier.fillMaxWidth())
@@ -1182,23 +1188,35 @@ private fun GitTreeChild(
                         Modifier.fillMaxWidth()
                             .padding(start = Space.md, end = Space.md, top = Space.sm),
                     ) {
-                        Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IconBox(FluentIcon.BranchFork, size = 12.dp, tint = Palette.TextPrimary)
-                            Text(
-                                currentBranch,
-                                style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold),
-                                color = Palette.TextPrimary, maxLines = 1,
-                            )
-                            CanvasTag(
-                                if (tree.truncated) L10n.t("cmp.d4.canvas.tree.commitsPlus", rows.size) else L10n.t("cmp.d4.canvas.tree.commits", rows.size),
-                                Palette.Accent,
-                            )
-                            CanvasTag(L10n.t("cmp.d4.canvas.tree.branches", tree.branchNames.size), Palette.Deep)
-                            Spacer(Modifier.weight(1f))
+                        // 分支/标签/排序一行：分支组占左并可省略，右侧排序文案始终完整（英文下三者合计会超过 316 面板）。
+                        Row(
+                            Modifier.fillMaxWidth().height(22.dp).testTag("tree-summary-row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                IconBox(FluentIcon.BranchFork, size = 12.dp, tint = Palette.TextPrimary)
+                                Text(
+                                    currentBranch,
+                                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold),
+                                    color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false).testTag("tree-summary-branch"),
+                                )
+                                CanvasTag(
+                                    if (tree.truncated) L10n.t("cmp.d4.canvas.tree.commitsPlus", rows.size) else L10n.t("cmp.d4.canvas.tree.commits", rows.size),
+                                    Palette.Accent,
+                                )
+                                CanvasTag(L10n.t("cmp.d4.canvas.tree.branches", tree.branchNames.size), Palette.Deep)
+                            }
                             Text(
                                 L10n.t("cmp.d4.canvas.tree.order"),
                                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
                                 color = Palette.TextSecondary, maxLines = 1, softWrap = false,
+                                modifier = Modifier.testTag("tree-summary-order"),
                             )
                         }
                         Spacer(Modifier.height(Space.xs))
@@ -1341,7 +1359,8 @@ private fun RefChip(ref: GitRefChip) {
         GitRefKind.BRANCH -> Palette.Deep
         GitRefKind.REMOTE -> Palette.Inlay
     }
-    CanvasTag(ref.label, color)
+    // 提交行里最多摆两枚 ref 标签；长分支名要限宽省略，不能把提交标题挤成 0 宽或顶出面板。
+    CanvasTag(ref.label, color, modifier = Modifier.widthIn(max = 88.dp).testTag("git-ref-chip"))
 }
 
 @Composable
