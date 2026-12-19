@@ -1,0 +1,305 @@
+// DesktopCanvasUiTest.kt —— v0.5 画布子组件语义判据与可选取证截图（CANOPY_CANVAS_CAPTURE=<dir>）。
+//
+// 引擎换成临时 Python stub：只回 status/docs/git log/milestone 的固定样本，不碰真实仓库与配置。
+// 覆盖真实引擎样本里不好造的多文档同步（README + AGENTS + CLAUDE 缺失）与 Agent 等待权限/运行态；
+// 真实窗口实拍与其余子组件（Git Tree / Git 操作 / 操作详情 / 项目说明）归档在 docs/ui-cmp/。
+
+package canopy.ui.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import canopy.agent.AcpPermissionCenter
+import canopy.agent.AcpPermissionOption
+import canopy.agent.PendingPermission
+import canopy.ai.AiEvent
+import canopy.ai.AiEventKind
+import canopy.ai.AiOperationKind
+import canopy.ui.AppLanguage
+import canopy.ui.AppModel
+import canopy.ui.FluentShapes
+import canopy.ui.FluentTypography
+import canopy.ui.L10n
+import canopy.ui.LoadState
+import canopy.ui.Motion
+import canopy.ui.Palette
+import canopy.ui.Skins
+import canopy.ui.fluentColorScheme
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import java.io.File
+import kotlin.concurrent.thread
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+class DesktopCanvasUiTest {
+    @BeforeTest
+    fun pinZh() {
+        L10n.applyLanguage(AppLanguage.ZH_CN)
+    }
+
+    private fun fakeEngine(): File {
+        val f = File.createTempFile("canopy-v5-fake-engine-", ".py").apply { deleteOnExit() }
+        f.writeText(
+            """
+            #!/usr/bin/env python3
+            import sys, json
+            args = sys.argv[1:]
+            def emit(o):
+                print(json.dumps(o, ensure_ascii=False))
+            branch_main = {
+                "name": "main", "status": "active", "statusLabel": "活跃",
+                "head": "77c25c8f00112233445566778899aabbccddeeff", "headShort": "77c25c8f",
+                "headDate": "2026-12-19T00:50:00+08:00", "headAgo": "刚刚",
+                "headSubject": "docs: 提交单对位实测", "isCurrent": True, "pendingCommits": 1,
+                "summary": "", "highlights": [], "nextSteps": [], "isDefault": True,
+            }
+            branch_feat = {
+                "name": "feat/unified-login", "status": "active", "statusLabel": "活跃",
+                "head": "9b2d1c4a00112233445566778899aabbccddeeff", "headShort": "9b2d1c4a",
+                "headDate": "2026-12-18T18:00:00+08:00", "headAgo": "6 小时前",
+                "headSubject": "refactor: 分离会话模型", "isCurrent": False, "pendingCommits": 0,
+                "summary": "", "highlights": [], "nextSteps": [], "isDefault": False,
+            }
+            journal = [
+                {
+                    "id": "j1", "at": "2026-12-19T00:46:00+08:00", "project": "gameflow", "projectId": "p_gameflow",
+                    "branch": "main", "mode": "deep", "source": "cli", "provider": "rules", "providerLabel": "规则引擎",
+                    "commitCount": 1, "commitCountScope": "new", "summary": "文档 2 份变更",
+                    "highlights": ["同步 README / AGENTS"], "docs": ["README.md", "AGENTS.md"],
+                },
+                {
+                    "id": "j2", "at": "2026-12-19T00:53:00+08:00", "project": "gameflow", "projectId": "p_gameflow",
+                    "branch": "main", "mode": "shallow", "source": "cli", "provider": "rules", "providerLabel": "规则引擎",
+                    "commitCount": 0, "commitCountScope": "new", "summary": "已是最新代码",
+                    "highlights": ["拉取代码，0 个待记录提交"], "docs": ["README.md"],
+                },
+            ]
+            project = {
+                "id": "p_gameflow", "name": "gameflow", "path": "/tmp/gameflow", "kind": "git",
+                "currentBranch": "main", "defaultBranch": "main",
+                "userDirtyCount": 2, "untrackedCount": 1,
+                "dirty": {"ok": True, "clean": False, "staged": 0, "modified": 2, "untracked": 1, "conflicts": 0, "total": 3,
+                          "files": ["README.md", "notes.md", "todo.txt"]},
+                "repoBranchCount": 2, "commitCount": 4, "lastCommitAt": "2026-12-19T00:50:00+08:00",
+                "lastCommitAgo": "刚刚", "branches": [branch_main, branch_feat], "journal": journal,
+                "docs": [{"file": "README.md", "exists": True}, {"file": "AGENTS.md", "exists": True}, {"file": "CLAUDE.md", "exists": False}],
+                "commitTypes": [{"type": "docs", "count": 2}, {"type": "fix", "count": 1}],
+                "progress": {"entryCount": 2},
+            }
+            if args and args[0] == "status":
+                emit({"projects": [project], "summary": {"projectCount": 1, "activeProjects": 1}, "language": "zh"})
+            elif args and args[0] == "docs":
+                emit({
+                    "project": "gameflow",
+                    "docs": [
+                        {"project": "gameflow", "file": "README.md",
+                         "content": "# GameFlow\n\n把任务流、看板与 Agent 执行记录放进同一张白板的桌面工具。项目群看进度，仓库画板看行动。\n\n## 核心概念\n- 仓库画板：内容都在画板上展开，不弹窗。\n- 操作记录：更新 / Git / 文档 / AI 全部留痕。\n- 关联子组件：右侧展开，连线指向来源。\n"},
+                        {"project": "gameflow", "file": "AGENTS.md",
+                         "content": "# AGENTS.md\n\n只读检查 · 写入前请求权限 · 失败说清类别。\n\n- 客户端零写入；文档与进度全经引擎子进程。\n- ACP 权限默认只读；写入在子组件内逐次批准。\n"},
+                    ],
+                    "unreadable": [],
+                })
+            elif args and args[0] == "git" and len(args) > 1 and args[1] == "log":
+                emit({
+                    "project": "gameflow", "ok": True, "branch": "main",
+                    "branches": [{"name": "main", "current": True, "head": "77c25c8f"}, {"name": "feat/unified-login", "current": False, "head": "9b2d1c4a"}],
+                    "commits": [
+                        {"hash": "77c25c8f0011", "short": "77c25c8f", "author": "gw", "date": "2026-12-19T00:50:00+08:00",
+                         "subject": "docs: 提交单对位实测", "parents": ["a13f0e2b0011"], "refs": ["HEAD -> main", "origin/main"]},
+                        {"hash": "a13f0e2b0011", "short": "a13f0e2", "author": "gw", "date": "2026-12-19T00:34:00+08:00",
+                         "subject": "feat: 接入统一登录", "parents": ["6fe2b0a00011", "9b2d1c4a0011"], "refs": ["tag: v0.2.0"]},
+                        {"hash": "9b2d1c4a0011", "short": "9b2d1c4", "author": "gw", "date": "2026-12-18T18:00:00+08:00",
+                         "subject": "refactor: 分离会话模型", "parents": ["6fe2b0a00011"], "refs": ["feat/unified-login"]},
+                        {"hash": "6fe2b0a00011", "short": "6fe2b0a", "author": "gw", "date": "2026-12-18T12:00:00+08:00",
+                         "subject": "docs: 更新 README 托管文档", "parents": [], "refs": []},
+                    ],
+                    "truncated": False,
+                })
+            elif args and args[0] == "milestone":
+                emit({"milestones": [], "unreadable": 0, "total": 0})
+            else:
+                emit({"code": "UNSUPPORTED", "message": "unsupported: " + " ".join(args)})
+                sys.exit(1)
+            """.trimIndent(),
+        )
+        f.setExecutable(true, false)
+        return f
+    }
+
+    private fun waitFor(timeoutMs: Long = 5000, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (!cond() && System.currentTimeMillis() < end) Thread.sleep(40)
+        assertTrue(cond(), "条件在 ${timeoutMs}ms 内未满足")
+    }
+
+    private fun loadProject(model: AppModel) {
+        model.goRoute(AppModel.Route.PROJECT, "gameflow")
+        waitFor {
+            model.detailState.value is LoadState.Loaded &&
+                model.detail.value?.projects?.firstOrNull { it.name == "gameflow" } != null &&
+                model.docs.value != null
+        }
+    }
+
+    private fun ComposeUiTest.hasAnyText(text: String): Boolean =
+        onAllNodesWithText(text, substring = false, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeUiTest.settle() {
+        repeat(5) {
+            Thread.sleep(80)
+            waitForIdle()
+        }
+    }
+
+    private fun ComposeUiTest.capture(dir: File?, name: String) {
+        if (dir == null) return
+        val root = onAllNodes(isRoot(), useUnmergedTree = true)[0]
+        val bitmap = root.captureToImage().asSkiaBitmap()
+        val bytes = Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG)?.bytes ?: return
+        File(dir, "$name.png").writeBytes(bytes)
+    }
+
+    @Test
+    fun docSyncAndGitPanelsRenderAndCapture() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            // 主画板：操作记录里应有 文档同步 README.md 行 + Git 胶囊（2 修改 / 1 未跟踪）
+            assertTrue(hasAnyText("README.md"))
+            val gitPill = L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)
+            assertTrue(hasAnyText(gitPill), "Git 胶囊应显示 2 修改 / 1 未跟踪：$gitPill")
+
+            // 打开受管文档同步子组件：三份文档一起打开（CLAUDE.md 缺失占位）
+            onNodeWithText("README.md", useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.title")), "应展开受管文档子组件")
+            assertTrue(hasAnyText("AGENTS.md"), "AGENTS.md 标签/章节应同步出现")
+            assertTrue(hasAnyText("CLAUDE.md"), "CLAUDE.md 标签/缺失章节应同步出现")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.missingPlaceholder")), "缺失文档应显示明确占位，不是空文件")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.syncMeta", 3)), "应显示 3 份受管文档同步打开")
+            capture(captureDir, "ui-doc-sync")
+            // 点 CLAUDE.md 标签：滚动定位到缺失占位并高亮
+            onAllNodesWithText("CLAUDE.md", useUnmergedTree = true)[0].performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.missingPlaceholder")), "点击 CLAUDE.md 标签后应定位到缺失占位")
+            capture(captureDir, "ui-doc-sync-claude")
+
+            // 关闭后打开 Git 操作 → 提交表单
+            onNodeWithContentDescription(L10n.t("common.close")).performClick()
+            settle()
+            onNodeWithText(gitPill, useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "应展开 Git 操作子组件")
+            capture(captureDir, "ui-git")
+            onNodeWithText(L10n.t("cmp.d4.canvas.git.commitEntry"), useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.commitSubmit")), "提交表单应内联在 Git 子组件里")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.commitType")), "提交表单应显示类型 chips")
+            capture(captureDir, "ui-commit-form")
+            // 不实际提交（避免写仓库）：关闭子组件，再从 Git 最新提交小栏目打开 Git Tree
+            onNodeWithContentDescription(L10n.t("common.close")).performClick()
+            settle()
+            onNodeWithText(L10n.t("cmp.d4.canvas.git.fullTree"), useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(hasAnyText("Git Tree"), "应展开 Git Tree 子组件")
+            assertTrue(hasAnyText("feat: 接入统一登录"), "合并提交应出现在提交树列表中")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.tree.commits", 4)), "提交数量应与 git log 返回一致")
+            capture(captureDir, "ui-git-tree")
+            onNodeWithContentDescription(L10n.t("common.close")).performClick()
+            settle()
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    @Test
+    fun agentPanelShowsInlinePermissionAndRunningState() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        val options = listOf(
+            AcpPermissionOption("allow_1", "允许一次", "allow_once"),
+            AcpPermissionOption("allow_all", "始终允许", "allow_always"),
+            AcpPermissionOption("reject_1", "拒绝", "reject_once"),
+        )
+        val pending = PendingPermission("claude-acp", "Claude Agent", "sess_9f2c", "写入 README.md 与 AGENTS.md", "write", options)
+        var answer: String? = null
+        val worker = thread(start = true, isDaemon = true) { answer = AcpPermissionCenter.awaitDecision(pending) }
+        waitFor { AcpPermissionCenter.pending.value != null }
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            // 架构图线程先建、README 线程后建 → README 更新时间更新、排在前面并接上 pending
+            val archOp = model.aiOperations.begin(AiOperationKind.CODEGRAPH, "gameflow", "架构图重绘", "OpenCode")
+            model.aiOperations.record(archOp, AiEvent(AiEventKind.PROGRESS, "收集模块清单；解析依赖；重绘架构图"))
+            Thread.sleep(20)
+            val readmeOp = model.aiOperations.begin(AiOperationKind.AGENT, "gameflow", "README 文档同步", "Claude Agent")
+            model.aiOperations.record(readmeOp, AiEvent(AiEventKind.PROGRESS, "读取上下文；起草 README；等待权限"))
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            // 右列执行记录轨道：两张紧凑卡 + 展开面板
+            assertEquals(2, onAllNodesWithText(L10n.t("cmp.d4.canvas.exec.open"), useUnmergedTree = true).fetchSemanticsNodes().size)
+            assertTrue(hasAnyText("README 文档同步"), "运行中的 AI 行为应作为执行记录卡片出现")
+            assertTrue(hasAnyText("架构图重绘"))
+            onAllNodesWithText(L10n.t("cmp.d4.canvas.exec.open"), useUnmergedTree = true)[0].performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.thread.allowOnce")), "权限按钮应在展开的 Agent 子组件里内联显示")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.agent.allowAlwaysTask")), "应显示「本任务始终允许」")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.thread.deny")))
+            capture(captureDir, "ui-agent-waiting")
+            onNodeWithText(L10n.t("cmp.d4.thread.allowOnce"), useUnmergedTree = true).performClick()
+            worker.join(2000)
+            assertEquals("allow_1", answer, "允许一次按钮应把 optionId 回传给 ACP 会话")
+            model.aiOperations.record(readmeOp, AiEvent(AiEventKind.PROGRESS, "读取上下文；起草 README；写入文档"))
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.agent.approvedOnce")), "决策后子组件应显示已允许结果")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.agent.summaryRunning")), "允许后应进入运行中摘要")
+            capture(captureDir, "ui-agent-running")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            worker.join(500)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+}

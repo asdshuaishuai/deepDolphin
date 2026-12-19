@@ -1980,3 +1980,80 @@ sidecar），不提供裸 deb 作为发行路径。
   既有 D4 组件；引擎无完成项比例/单仓库图谱快照/线程进度字段，按诚实原则显示真实字段或不确定态；
   发行包未重打。
 
+## v0.5 画布重构：920×620 三列白板 + 画板内关联子组件（2026-12-19）
+
+用户审查 `docs/ui-cmp/2026-12-19-canvas-redesign/` 设计稿后「直接这么推进」，并补充要求：
+各类小组件布局尺寸要整体注意，所有文字挨着边缘必须留出间距。本轮按设计稿与补充要求落地（取代
+上一节「v0.4 内部逐页对齐设计稿」中的 900×620 旧画布物件布局）。
+
+- **布局契约**（`DesktopLogic.canvasLayout(hasAgents)` + `DesktopCanvasLogic`，双布局判据钉住）：
+  画板世界 920×620；边距 24 / 列距 12 / 20 得三列 **232 / 352 / 256**；内容顶 76 高 500。
+  左列 RAIL 206 / PORTAL 116 / NOTE 86 / STAMP 56；中列 OPS 352×500；右列 AGENT_LANE 206（无 AI
+  时收成 84，STACK/PULSE 各 196；有 AI 时 STACK/PULSE 各 135）。所有槽位坐标来自
+  `opRowRect / gitMiniRect / gitLatestRowRect / agentCardRect / docRowRect / briefLinkRect / gitPillRect`，
+  视图（含滚动列表行高、内边距与页脚行高）与纯函数一一对齐；判断/布局与渲染分离。
+- **无弹窗子组件**：`ActiveChild` 状态机 + 场景 1262×660（画板 y=32，子组件 316×620 在 y=32 右侧；
+  走线走廊 262/630、routeY=20、xEdge=child.x-12、子组件端口 y=43）。右列（STACK/执行卡）直连 cubic
+  弧线，左/中列（NOTE/操作行/Git 胶囊/Git 最新行）走圆角正交折线，`SheetWiresOverlay` 另画
+  「操作记录 AI 行 → 执行卡」常驻细线；子组件进入 220ms 位移/淡入（`Motion.reducedMotion` 下直接落终态）。
+  场景 Box 用 `Modifier.layout` 固定 920/1262 尺寸并强制置 (0,0) 再 `graphicsLayer` 缩放/平移
+  （`requiredSize` 超视口会被居中挤压裁切，已修），`sceneGeometry/sceneZoomAtPoint` 支持开合内容尺寸，
+  重置 fit 缩放/平移；窗口缩放后画板居中完整（1270×830 与 1600×1000 实拍均验证）。
+- **操作记录主面板**：聚合 `Project.journal`、本次 `UpdateReceipt`（含 docs 变更）、`repoThreads` AI 日志、
+  待签权限、`gitFeedback`、分支头事实；`canvasOperationRows` 按时间倒序、去重（同 journal id 不重复）、
+  缺字段写「?」不造 0/哈希；筛选 `全部/AI/更新/Git/文档` 计数纯函数；行字段类型图标/标题/AI 标签/时间/
+  操作者/摘要/状态/展开箭头；底部 `GIT · 最新提交` 小栏目（最近 2 条 + 完整 Git Tree 链接）；底栏总条数
+  仅本仓库 + 提示。面板内边距 14/12/12、标题 40、筛选 22、行 46/4、Git 小栏目 74（4+16+2+2×22+8）、
+  页脚行高 16 + 间距 8，6 行刚好不压小栏目。
+- **文档同步子组件**：STACK 点击任一行打开同一子组件，`docSyncEntries` 把引擎披露的全部受管文档放进
+  同一个 LazyColumn 栈（README/AGENTS/CLAUDE；当前真实仓库只有几份就显示几份），顶部固定同步标签条
+  带状态点与跳转滚动/高亮（`scrollToItem/animateScrollToItem`），缺失/不可读/空文件分别专用占位，
+  正文仍走原生 `MarkdownText`；缺失不伪装成空文档。
+- **Git 与 Git Tree**：标题右 Git 胶囊打开 Git 操作子组件（工作区摘要与「有改动/干净/?」同源用原始
+  dirty 计数，Pull/Push/Fetch/Stash/Unstash 走白名单，最近 Git 行为来自操作记录，说明写明不自动执行
+  危险操作）；「提交改动…」在同一子组件内切换二级表单（类型 chips docs/feat/fix/chore/refactor +
+  标题/说明 + `commitMessageFor` 已带 type 前缀不叠层 + 成功才关闭，失败留原因；不写客户端业务数据）。
+  底部 `GIT · 最新提交` 优先显示引擎 `git log` 的最近提交，否则退回分支头事实。
+  **引擎前置已实现**：`../moongit/src/cli/cli.cj` 新增只读 `git log <project> --json [--limit N]`
+  （`project/ok/branch/branches/commits[hash,short,author,date,subject,parents,refs]/truncated`，
+  `ok=false` 非 git 仓；空仓 ok=true + 空 commits；`~/.local/runtime` 下 `cjpm build` 通过，真仓验证
+  gameflow 2 条 / vtest 1 条 / `--limit 1` truncated=true）；客户端 `Engine.gitLog → GitLogPayload` 消费；
+  fixture 来自真机输出并进 `EngineMirrorDriftTest` fixtures 档。客户端 `buildGitTree` 纯函数按
+  parents 排泳道（分叉/合并汇合清空 pending，边列表供 Canvas 画曲线/节点/选中光环），
+  旧引擎缺命令时 `GitTree` 子组件说明原因 + 分支头快照，不伪造树线。
+- **执行记录 / Agent / 项目说明**：去掉旧双 AGENT THREAD 大面板；`canvasAgentRuns` 把线程日志派生
+  紧凑卡（状态、backend·ACP·done/total 步、步骤条、展开面板；pending 挂运行中首条，无线程时合成
+  等待卡；空态收 84 高）。Agent 子组件显示元信息、摘要、竖向时间线、内联权限盒（允许一次 / 本任务
+  始终允许 / 拒绝，FlowRow 防 12sp 溢出；按钮继续走 `AcpPermissionCenter.respond`，响应后显示
+  落地决策条）、最近日志、停止（`model.stopUpdate`）。`AppModel.runBrief(project, focus)` 新增：
+  后台 `AgentCore` 式只读任务（`briefTask + 关注点`），AI 操作写入 `aiOperations`，不打开任何助手弹窗；
+  项目说明子组件只展示真实可读事实（文档受管/最新/缺失、操作/AI/Git 数、最新提交、脉搏/覆盖率），
+  「开始生成」后自动收起并由操作记录/执行记录接管。`AiOperationStore.record` 修正任务标题沿用
+  begin 标题（此前事件记录会用事件类型名顶掉任务标题）。
+- **排版 / 间距 / 主题**：画布与子组件文字统一 ≥12sp（原 9.5–11sp 触发对比度体检 26 冲突 / 161 偏弱），
+  `TextTertiary` 在嵌套/着色面升至 `TextSecondary`，语义基色不直接当文字色（Git hash 用
+  `AccentText/DeepText`），无 AI 空态用不透明 `BgBase`；所有卡片/子组件统一左右 12–14dp、上 8–12dp、
+  下 10–12dp 内边距，页脚行高 16 + 间距，操作行/文档行/执行卡/脉搏格/子组件头脚/详情盒/表单字段/
+  GitTree 行与说明均不贴边、不裁切（用户补充审查「文字挨着边缘必须留间距」）。体检（project 页
+  gameflow，14 套主题 × 128 段 = 1792 段）：**冲突 0，偏弱 25**（fluent/glass/liquid/neobrutal/y2k/
+  frutiger 0；neo 6、aero 5、minimal 5、clay 3、brutal 2、skeuo 2、aqua 2、vernacular 1），报告在
+  `docs/ui-cmp/2026-12-19-canvas-v5/theme-samples/{summary.txt,report.tsv,*-project.png}`。
+  既有 14 主题令牌/签名/圆角未变（`Design.kt` + `Skin.kt` 单一来源）。
+- **判据与负控**：新增 `DesktopCanvasLogicTest`（布局/槽位/场景几何/走线/操作记录聚合与过滤/
+  执行记录步骤/文档同步状态/Git 状态与提交规则/GitTree 泳道与 refs/分支头快照/项目说明事实）与
+  `DesktopCanvasUiTest`（1440×900 离屏，临时 fake engine 覆盖三文档同步+CLAUDE 缺失定位、Agent
+  等待/允许后运行、Git/提交表单/GitTree；权限 `allow_1` 回传断言）；`DesktopV4Test` 更新
+  `CANVAS_W=920`；`DesktopV4InteractionTest` 改为点击执行卡展开权限子组件后签署。禁用缓存全量
+  **500 项，499 passed / 1 skipped / 0 failed**（1 skipped = 需环境的 SkinContrastAudit，已单独执行）。
+  负控真红：①`DesktopLogic` 无 AI agentH 84→96 使布局判据红；②`canvasSourceZone` 840→999 使走线判据红；
+  ③`buildGitTree` 强制 lane=0 使泳道/边判据红；三处恢复后原文件一致。
+- **取证归档**：`docs/ui-cmp/2026-12-19-canvas-v5/` —— `real/` 真窗口（DISPLAY=:0，隔离 XDG_CONFIG_HOME，
+  Fluent，默认 1270×830 + 1600×1000，按窗口 ID `import -window` 取图；桌面会话确认未锁屏后才点击本窗口）：
+  主画板、Git 操作、提交表单、Git Tree、文档同步、操作详情、项目说明；`ui-fixture/` 离屏同组合树
+  三文档同步/CLAUDE 定位/Agent 等待与运行/Git 表单/Git Tree；`theme-samples/` 14 主题 project 页
+  与 report。设计稿与实现说明：`docs/ui-cmp/2026-12-19-canvas-redesign/`、`docs/ui-cmp/2026-12-19-canvas-v5/README.md`。
+- **已知边界**：真窗口只覆盖 Fluent 暗色（其余 13 套为离屏体检+样张；子组件展开态未逐套实拍）；
+  Agent 等待/运行需要可用 AI/ACP 会话，本环境未配置，故用同组合树 UI 测试 + fixture 取证；Git Tree
+  真数据依赖更新后的引擎（旧已安装引擎需另装，否则子组件走降级说明）；文档内宽表格沿用既有
+  `MarkdownText` 横向滚动；引擎无步骤比例/线程进度字段，步骤条来自日志步骤数不造假百分比。
+

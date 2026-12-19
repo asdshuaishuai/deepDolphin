@@ -448,6 +448,42 @@ data class GitOpResponse(
     val output: String = "",
 )
 
+// ── git log <name> --json（只读历史；v0.5 画布 Git Tree 的数据源）──
+//
+// 引擎补只读结构化输出前，客户端调用会失败并在子组件里如实说明——
+// 缺字段不回落成 0：commitCount / truncated 缺键保持 null；parents/refs 由引擎给。
+
+@Serializable
+@Immutable
+data class GitLogBranch(
+    val name: String = "",
+    val current: Boolean = false,
+    val head: String = "",
+)
+
+@Serializable
+@Immutable
+data class GitLogCommit(
+    val hash: String = "",
+    val short: String = "",
+    val subject: String = "",
+    val author: String = "",
+    val date: String = "",
+    val parents: List<String> = emptyList(),
+    val refs: List<String> = emptyList(),
+)
+
+@Serializable
+@Immutable
+data class GitLogPayload(
+    val project: String = "",
+    val ok: Boolean = false,
+    val branch: String = "",
+    val branches: List<GitLogBranch> = emptyList(),
+    val commits: List<GitLogCommit> = emptyList(),
+    val truncated: Boolean? = null,
+)
+
 @Serializable
 @Immutable
 data class GitStatusPayload(

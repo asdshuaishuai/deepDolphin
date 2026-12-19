@@ -198,6 +198,7 @@ class EngineMirrorDriftTest {
         findings += report("fx:scan", fixtureText("scan"), ScanPayload.serializer())
         findings += report("fx:milestone_add", fixtureText("milestone_add"), MilestoneAddReceipt.serializer())
         findings += report("fx:milestone_remove", fixtureText("milestone_remove"), MilestoneRemoveReceipt.serializer())
+        findings += report("fx:git_log", fixtureText("git_log"), GitLogPayload.serializer())
         assertTrue(findings.isEmpty(), "fixture 与镜像存在漂移：\n" + findings.joinToString("\n"))
     }
 

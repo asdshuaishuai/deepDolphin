@@ -113,7 +113,8 @@ class AiOperationStore(private val maxEntries: Int = 500) {
                 scope = meta?.scope.orEmpty(),
                 status = status,
                 timestamp = System.currentTimeMillis(),
-                title = event.kind.name,
+                // 线程标题始终沿用 begin 的任务名；事件类型属于日志分类，不该顶替任务标题
+                title = meta?.title?.takeIf { it.isNotBlank() } ?: event.kind.name,
                 message = event.message,
                 detail = event.detail,
                 backend = meta?.backend,

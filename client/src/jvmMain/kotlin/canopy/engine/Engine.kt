@@ -139,6 +139,10 @@ open class Engine(val bin: String) {
         return call(GitOpResponse.serializer(), args, 120)
     }
 
+    /** 只读提交历史：Git Tree 子组件的唯一数据源（不直接跑 git 读操作，全部经引擎）。 */
+    suspend fun gitLog(project: String, limit: Int = 50): GitLogPayload =
+        call(GitLogPayload.serializer(), listOf("git", "log", project, "--limit", limit.toString()), 60)
+
     // ── 更新（C4：浅/深；单项目/全项目）──
     suspend fun update(project: String, deep: Boolean): UpdateReceipt =
         call(UpdateReceipt.serializer(), listOf(if (deep) "deep" else "update", project) + quiet, deepTimeout(deep, false))

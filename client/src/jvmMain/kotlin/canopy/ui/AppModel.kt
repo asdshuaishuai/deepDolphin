@@ -194,6 +194,38 @@ class AppModel(private val engineBin: String) {
     private val _docs = MutableStateFlow<DocsPayload?>(null)
     val docs: StateFlow<DocsPayload?> = _docs.asStateFlow()
 
+    // ── v0.5 Git Tree 数据源（只读 git log --json；失败如实留给子组件展示）──
+    private val _gitLog = MutableStateFlow<GitLogPayload?>(null)
+    val gitLog: StateFlow<GitLogPayload?> = _gitLog.asStateFlow()
+    private val _gitLogState = MutableStateFlow<LoadState>(LoadState.Loading)
+    val gitLogState: StateFlow<LoadState> = _gitLogState.asStateFlow()
+    private val gitLogRequest = java.util.concurrent.atomic.AtomicInteger(0)
+    private var gitLogProject: String? = null
+
+    /** 拉取当前仓库的结构化提交历史；同一仓库已加载则不重复打引擎，切换仓库时序号防陈旧覆盖。 */
+    fun loadGitLog(name: String, limit: Int = 50, force: Boolean = false) {
+        if (!force && gitLogProject == name && _gitLogState.value is LoadState.Loaded && _gitLog.value?.project == name) return
+        val req = gitLogRequest.incrementAndGet()
+        gitLogProject = name
+        _gitLogState.value = LoadState.Loading
+        _gitLog.value = null
+        scope.launch {
+            try {
+                val got = engine.gitLog(name, limit)
+                if (req == gitLogRequest.get()) {
+                    _gitLog.value = got
+                    _gitLogState.value = LoadState.Loaded
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (req == gitLogRequest.get()) {
+                    _gitLogState.value = LoadState.Failed(e.message ?: L10n.t("cmp.err.engineCall"))
+                }
+            }
+        }
+    }
+
     /** 写操作结果一行（「写操作必须留结果」纪律）；null = 无。 */
     private val _lastResult = MutableStateFlow<String?>(null)
     val lastResult: StateFlow<String?> = _lastResult.asStateFlow()
@@ -434,7 +466,16 @@ class AppModel(private val engineBin: String) {
     // ok=false（如 commit 撞上干净工作区、push 撞上远端拒绝）也被标成 ✓，output 一字不出。
     // 对位 mac CommitSheetView 的结果反馈口径：成败与原因留在用户正盯着的提交区，
     // 失败不弹走。feedback 流给 GitCard 就地渲染；lastResult 仍留一行页头摘要。
-    data class GitFeedback(val op: String, val project: String, val ok: Boolean, val text: String)
+    data class GitFeedback(
+        val op: String,
+        val project: String,
+        val ok: Boolean,
+        val text: String,
+        /** 提交操作的信息（仅 commit 带；失败/其它为空）。 */
+        val message: String? = null,
+        /** 完成时刻（毫秒），操作记录按它排序。 */
+        val at: Long = System.currentTimeMillis(),
+    )
 
     private val _gitFeedback = MutableStateFlow<GitFeedback?>(null)
     val gitFeedback: StateFlow<GitFeedback?> = _gitFeedback.asStateFlow()
@@ -446,11 +487,11 @@ class AppModel(private val engineBin: String) {
             _gitFeedback.value = null
             try {
                 val r = engine.gitOp(op, project, message)
-                _gitFeedback.value = GitFeedback(op, project, r.ok, r.output)
+                _gitFeedback.value = GitFeedback(op, project, r.ok, r.output, message, System.currentTimeMillis())
                 _lastResult.value = "git $op $project " + if (r.ok) "✓" else L10n.t("cmp.action.gitOkFalse")
                 refreshAll()
             } catch (e: Exception) {
-                _gitFeedback.value = GitFeedback(op, project, false, e.message ?: L10n.t("cmp.err.engineCall"))
+                _gitFeedback.value = GitFeedback(op, project, false, e.message ?: L10n.t("cmp.err.engineCall"), message, System.currentTimeMillis())
                 _lastResult.value = "git $op $project ✗ ${e.message}"
             } finally {
                 _busyAction.value = false
@@ -607,6 +648,62 @@ class AppModel(private val engineBin: String) {
 
     fun cancelBulkUpdate() {
         _pendingBulk.value = null
+    }
+
+    /**
+     * 画布 NOTE 的项目说明：后台跑一次只读 Agent 任务，结果只写入 AI 操作日志（操作记录/执行记录
+     * 自动出现行与卡片），不打开任何助手弹窗——与画布「展开不弹窗」口径一致。
+     */
+    fun runBrief(project: String, focus: List<String> = emptyList()) {
+        scope.launch {
+            if (_busyAction.value) {
+                _lastResult.value = L10n.t("cmp.action.busySkipped", L10n.t("cmp.d4.canvas.brief"))
+                return@launch
+            }
+            _busyAction.value = true
+            val operationId = aiOperations.begin(AiOperationKind.AGENT, project, L10n.t("cmp.d4.canvas.briefTitle", project))
+            try {
+                val saved = ConfStore.readAi()
+                val key = withContext(Dispatchers.IO) { SecretStore.loadKey(SecretStore.keyIdentity(saved)) } ?: ""
+                val cfg = AIConfig(saved.providerID, saved.model, saved.baseURL, key, saved.apiFormat, saved.customEndpoint)
+                val agents = withContext(Dispatchers.IO) { discoverSystemAgents().agents }
+                val backend = UiAgentBackend.create(engineBin, cfg, agents)
+                try {
+                    val prompt = briefTask(project) + if (focus.isNotEmpty()) "\n关注点：" + focus.joinToString("、") else ""
+                    val result = backend.runTyped(
+                        AgentTask(
+                            prompt = prompt,
+                            system = "只依据引擎事实生成项目说明；不修改文件、不执行写操作。",
+                            target = project,
+                            allowedTools = setOf(
+                                "get_group_context", "get_project_context", "get_project_docs", "get_journal",
+                                "get_milestones", "index_overview", "arch_query",
+                            ),
+                        ),
+                        AiEventSink { aiOperations.record(operationId, it) },
+                    )
+                    if (result.ok) {
+                        aiOperations.finish(operationId, AiOperationStatus.SUCCEEDED, result.text.take(400))
+                        _lastResult.value = L10n.t("cmp.d4.canvas.briefDone", project)
+                    } else {
+                        val err = result.error ?: "agent 执行失败"
+                        aiOperations.finish(operationId, AiOperationStatus.FAILED, err)
+                        _lastResult.value = L10n.t("cmp.d4.canvas.briefFailed", err)
+                    }
+                } finally {
+                    backend.close()
+                }
+            } catch (e: CancellationException) {
+                aiOperations.finish(operationId, AiOperationStatus.CANCELLED, L10n.t("cmp.d4.canvas.briefCancelled"))
+                throw e
+            } catch (e: Exception) {
+                val err = e.message ?: "?"
+                aiOperations.finish(operationId, AiOperationStatus.FAILED, "项目说明失败：$err")
+                _lastResult.value = L10n.t("cmp.d4.canvas.briefFailed", err)
+            } finally {
+                _busyAction.value = false
+            }
+        }
     }
 
     /**

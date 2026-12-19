@@ -82,7 +82,7 @@ fun needsAttentionProjects(projects: List<Project>): List<Project> =
     projects.filter { !it.isReadable || livenessOf(it) == Liveness.NEEDS_ACTION }
 
 /** 画布内容坐标系（单位：dp 的设计基准；实际缩放由 fitScale 决定）。 */
-const val CANVAS_W = 900f
+const val CANVAS_W = 920f
 const val CANVAS_H = 620f
 const val CANVAS_MIN_ZOOM = 0.55f
 const val CANVAS_MAX_ZOOM = 1.35f
@@ -90,25 +90,41 @@ const val CANVAS_MAX_ZOOM = 1.35f
 data class CanvasRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
 enum class CanvasObjectId {
-    UPDATE, GRAPH_PORTAL, BRIEF, STAMP, DOCS, PULSE, THREADS, THREADS_SECOND, LEDGER
+    UPDATE, GRAPH_PORTAL, BRIEF, STAMP, OPS, AGENT_LANE, DOCS, PULSE
 }
 
 /**
- * 画布物件布局（与设计稿 v0.4 的 900×620 世界坐标对齐）：
- * 左列：更新轨 / 图谱入口 / 说明便签 / 回执；中右列：两条 Agent 线程；底部：文档堆 / 脉搏 / 日志。
- * 坐标与尺寸全为 4 的倍数，缩放后仍保持视觉节奏。
+ * 画布物件布局（与设计稿 v0.5 的 920×620 世界坐标对齐）：
+ * 三列 232 / 352 / 256（边距 24、列距 12 / 20）；左列四卡严格铺满 500 高，
+ * 中列整列是操作记录主面板（含底部 Git 最新提交小栏目），
+ * 右列是紧凑执行记录轨道 + 文档堆 + 仓库脉搏。无 AI 记录时执行轨道收到 84 高，
+ * 文档与脉搏均分多出的高度（不再留两块大空面板）。所有尺寸都是 4 的倍数。
  */
-fun canvasLayout(): Map<CanvasObjectId, CanvasRect> = linkedMapOf(
-    CanvasObjectId.UPDATE to CanvasRect(28f, 90f, 260f, 200f),
-    CanvasObjectId.GRAPH_PORTAL to CanvasRect(28f, 300f, 260f, 132f),
-    CanvasObjectId.BRIEF to CanvasRect(28f, 442f, 260f, 88f),
-    CanvasObjectId.STAMP to CanvasRect(28f, 542f, 260f, 58f),
-    CanvasObjectId.THREADS to CanvasRect(304f, 90f, 280f, 372f),
-    CanvasObjectId.THREADS_SECOND to CanvasRect(600f, 90f, 262f, 372f),
-    CanvasObjectId.DOCS to CanvasRect(304f, 476f, 168f, 124f),
-    CanvasObjectId.PULSE to CanvasRect(488f, 476f, 182f, 124f),
-    CanvasObjectId.LEDGER to CanvasRect(686f, 476f, 178f, 124f),
-)
+fun canvasLayout(hasAgents: Boolean = true): Map<CanvasObjectId, CanvasRect> {
+    val boardTop = 76f
+    val boardH = 500f
+    val leftX = 24f
+    val centerX = 268f
+    val rightX = 640f
+    val leftW = 232f
+    val centerW = 352f
+    val rightW = 256f
+    val gap = 12f
+    val agentH = if (hasAgents) 206f else 84f
+    val halfH = (boardH - agentH - gap * 2f) / 2f
+    val docsY = boardTop + agentH + gap
+    val pulseY = docsY + halfH + gap
+    return linkedMapOf(
+        CanvasObjectId.UPDATE to CanvasRect(leftX, boardTop, leftW, 206f),
+        CanvasObjectId.GRAPH_PORTAL to CanvasRect(leftX, boardTop + 218f, leftW, 116f),
+        CanvasObjectId.BRIEF to CanvasRect(leftX, boardTop + 346f, leftW, 86f),
+        CanvasObjectId.STAMP to CanvasRect(leftX, boardTop + 444f, leftW, 56f),
+        CanvasObjectId.OPS to CanvasRect(centerX, boardTop, centerW, boardH),
+        CanvasObjectId.AGENT_LANE to CanvasRect(rightX, boardTop, rightW, agentH),
+        CanvasObjectId.DOCS to CanvasRect(rightX, docsY, rightW, halfH),
+        CanvasObjectId.PULSE to CanvasRect(rightX, pulseY, rightW, halfH),
+    )
+}
 
 /** 画布适配缩放：留一成边距（设计稿 1440×950 适配为 89%），限制在合理视距内（视口再大也不超过 1.15）。 */
 fun fitScale(viewportW: Float, viewportH: Float, padding: Float = 0.895f): Float {

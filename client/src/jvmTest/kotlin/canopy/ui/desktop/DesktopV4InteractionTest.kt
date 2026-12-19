@@ -152,8 +152,15 @@ class DesktopV4InteractionTest {
                 Thread.sleep(80)
                 waitForIdle()
             }
-            assertTrue(hasText(L10n.t("cmp.d4.thread.allowOnce")), "权限卡应内联在 Agent 线程物件里")
-            assertTrue(hasText(L10n.t("cmp.d4.thread.allowAlways")), "allow_always 选项应显示「始终允许」")
+            // 新画布：执行记录是右列紧凑子组件，等待权限的卡片点开后在右侧关联子组件内签署。
+            assertTrue(hasText(L10n.t("cmp.d4.canvas.exec.open")), "执行记录卡片应显示「展开面板」入口")
+            onNodeWithText(L10n.t("cmp.d4.canvas.exec.open")).performClick()
+            repeat(4) {
+                Thread.sleep(80)
+                waitForIdle()
+            }
+            assertTrue(hasText(L10n.t("cmp.d4.thread.allowOnce")), "权限卡应在展开的 Agent 子组件里内联显示")
+            assertTrue(hasText(L10n.t("cmp.d4.canvas.agent.allowAlwaysTask")), "allow_always 选项应显示「本任务始终允许」")
             assertTrue(hasText(L10n.t("cmp.d4.thread.deny")))
             // 通过按钮回传选项（权限决定走 AcpPermissionCenter，不绕过后端）
             onNodeWithText(L10n.t("cmp.d4.thread.deny")).performClick()

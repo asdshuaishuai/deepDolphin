@@ -1,0 +1,453 @@
+// DesktopCanvasLogicTest.kt —— v0.5 画布重构纯函数判据（布局 / 连线 / 操作记录 / 执行记录 / 文档同步 / Git Tree）。
+
+package canopy.ui.desktop
+
+import androidx.compose.ui.geometry.Offset
+import canopy.agent.AcpPermissionOption
+import canopy.agent.PendingPermission
+import canopy.ai.AiLogEntry
+import canopy.ai.AiOperationKind
+import canopy.ai.AiOperationStatus
+import canopy.engine.Branch
+import canopy.engine.CommitTypeCount
+import canopy.engine.Dirty
+import canopy.engine.DocChange
+import canopy.engine.DocContent
+import canopy.engine.DocEntry
+import canopy.engine.DocsPayload
+import canopy.engine.GitLogBranch
+import canopy.engine.GitLogCommit
+import canopy.engine.GitLogPayload
+import canopy.engine.JournalEntryRecord
+import canopy.engine.Project
+import canopy.engine.UpdateReceipt
+import canopy.ui.AppLanguage
+import canopy.ui.L10n
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DesktopCanvasLogicTest {
+    @BeforeTest
+    fun pinZh() {
+        L10n.applyLanguage(AppLanguage.ZH_CN)
+    }
+
+    private fun project(name: String = "atlas") = Project(
+        id = "p_$name",
+        name = name,
+        path = "/tmp/$name",
+        kind = "git",
+        currentBranch = "main",
+        defaultBranch = "main",
+        userDirtyCount = 2,
+        untrackedCount = 1,
+        repoBranchCount = 2,
+        commitCount = 6,
+        dirty = Dirty(ok = true, clean = false, modified = 2, untracked = 1, total = 3),
+        branches = listOf(
+            Branch(
+                name = "main", head = "1111111", headShort = "1111111",
+                headDate = "2026-12-18T10:00:00+08:00", headAgo = "1 小时前",
+                headSubject = "docs: 更新 README", isCurrent = true, pendingCommits = 1,
+            ),
+            Branch(
+                name = "feat/login", head = "2222222", headShort = "2222222",
+                headDate = "2026-12-17T10:00:00+08:00", headAgo = "1 天前",
+                headSubject = "feat: 登录",
+            ),
+        ),
+        docs = listOf(DocEntry("README.md", true), DocEntry("AGENTS.md", false), DocEntry("CLAUDE.md", true)),
+        commitTypes = listOf(CommitTypeCount("docs", 2), CommitTypeCount("fix", 1)),
+        journal = listOf(
+            JournalEntryRecord(
+                id = "j1", at = "2026-12-18T09:00:00+08:00", project = "atlas", projectId = "p_atlas",
+                branch = "main", mode = "shallow", providerLabel = "规则引擎", commitCount = 0,
+                summary = "已是最新", highlights = listOf("拉取代码"), docs = listOf("README.md"),
+            ),
+        ),
+    )
+
+    private val pending = PendingPermission(
+        agentId = "claude-acp", agentName = "Claude Agent", sessionId = "s_1",
+        toolTitle = "写入 README.md", toolKind = "write",
+        options = listOf(
+            AcpPermissionOption("allow_1", "允许一次", "allow_once"),
+            AcpPermissionOption("allow_all", "始终允许", "allow_always"),
+            AcpPermissionOption("reject_1", "拒绝", "reject_once"),
+        ),
+    )
+
+    // ── 布局与场景 ──
+
+    @Test
+    fun canvasLayoutPinsThreeColumnsAndNoAiCollapse() {
+        val withAi = canvasLayout(hasAgents = true)
+        assertEquals(CanvasObjectId.entries.toSet(), withAi.keys)
+        assertEquals(CanvasRect(24f, 76f, 232f, 206f), withAi.getValue(CanvasObjectId.UPDATE))
+        assertEquals(CanvasRect(24f, 294f, 232f, 116f), withAi.getValue(CanvasObjectId.GRAPH_PORTAL))
+        assertEquals(CanvasRect(24f, 422f, 232f, 86f), withAi.getValue(CanvasObjectId.BRIEF))
+        assertEquals(CanvasRect(24f, 520f, 232f, 56f), withAi.getValue(CanvasObjectId.STAMP))
+        assertEquals(CanvasRect(268f, 76f, 352f, 500f), withAi.getValue(CanvasObjectId.OPS))
+        assertEquals(CanvasRect(640f, 76f, 256f, 206f), withAi.getValue(CanvasObjectId.AGENT_LANE))
+        assertEquals(CanvasRect(640f, 294f, 256f, 135f), withAi.getValue(CanvasObjectId.DOCS))
+        assertEquals(CanvasRect(640f, 441f, 256f, 135f), withAi.getValue(CanvasObjectId.PULSE))
+        // 左列四卡严格铺满 500 高（设计稿 206+12+116+12+86+12+56）
+        assertEquals(576f, withAi.getValue(CanvasObjectId.STAMP).let { it.y + it.h })
+        // 无 AI：执行轨道收成 84 高，文档 / 脉搏均分多出的高度
+        val empty = canvasLayout(hasAgents = false)
+        assertEquals(84f, empty.getValue(CanvasObjectId.AGENT_LANE).h)
+        assertEquals(CanvasRect(640f, 172f, 256f, 196f), empty.getValue(CanvasObjectId.DOCS))
+        assertEquals(CanvasRect(640f, 380f, 256f, 196f), empty.getValue(CanvasObjectId.PULSE))
+        // 所有矩形都在 920×620 内且互不重叠
+        listOf(withAi, empty).forEach { layout ->
+            val entries = layout.entries.toList()
+            entries.forEach { (id, r) ->
+                assertTrue(r.x >= 0f && r.y >= 0f && r.x + r.w <= CANVAS_W && r.y + r.h <= CANVAS_H, "$id 越界：$r")
+            }
+            for (i in entries.indices) for (j in i + 1 until entries.size) {
+                val a = entries[i].value
+                val b = entries[j].value
+                val sep = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+                assertTrue(sep, "${entries[i].key} 与 ${entries[j].key} 重叠")
+            }
+        }
+    }
+
+    @Test
+    fun slotRectsStayInsideTheirPanelsAndMatchClickZones() {
+        val layout = canvasLayout(true)
+        val ops = layout.getValue(CanvasObjectId.OPS)
+        // 6 条操作行刚好在 Git 小栏目上方；第 6 条不压到 mini
+        val rows = (0 until 6).map { opRowRect(layout, it) }
+        rows.forEach { r ->
+            assertTrue(r.x >= ops.x && r.x + r.w <= ops.x + ops.w, "操作行越过中列面板横向边界")
+            assertTrue(r.y >= ops.y && r.y + r.h <= ops.y + ops.h)
+        }
+        assertTrue(rows.last().y + rows.last().h < gitMiniRect(layout).y, "第 6 条操作行不得压进 Git 小栏目")
+        val mini = gitMiniRect(layout)
+        assertTrue(mini.x >= ops.x && mini.x + mini.w <= ops.x + ops.w)
+        assertTrue(gitLatestRowRect(layout, 1).let { it.y + it.h <= mini.y + mini.h - 8f }, "两行最新提交应在小栏目内")
+        val lane = layout.getValue(CanvasObjectId.AGENT_LANE)
+        (0..1).forEach { idx ->
+            val c = agentCardRect(layout, idx)
+            assertTrue(c.x >= lane.x && c.x + c.w <= lane.x + lane.w)
+            assertTrue(c.y >= lane.y && c.y + c.h <= lane.y + lane.h, "执行卡 $idx 越过轨道底边")
+        }
+        val docs = layout.getValue(CanvasObjectId.DOCS)
+        (0..2).forEach { idx ->
+            val r = docRowRect(layout, idx)
+            assertTrue(r.x >= docs.x && r.x + r.w <= docs.x + docs.w)
+            assertTrue(r.y >= docs.y && r.y + r.h <= docs.y + docs.h)
+        }
+        val brief = layout.getValue(CanvasObjectId.BRIEF)
+        val link = briefLinkRect(layout)
+        assertTrue(link.y >= brief.y && link.y + link.h <= brief.y + brief.h && link.x + link.w <= brief.x + brief.w)
+        val pill = gitPillRect(layout)
+        assertTrue(pill.x >= ops.x && pill.x + pill.w <= ops.x + ops.w)
+    }
+
+    @Test
+    fun sceneGeometryAndAnchorZoomRespectChildOpenContentSize() {
+        val closed = canvasScene(false)
+        assertEquals(920f, closed.width)
+        assertEquals(620f, closed.height)
+        assertNull(closed.child)
+        val open = canvasScene(true)
+        assertEquals(1262f, open.width)
+        assertEquals(660f, open.height)
+        assertEquals(CanvasRect(946f, 32f, 316f, 620f), open.child)
+        val gOpen = sceneGeometry(1200f, 700f, 1f, 0f, 0f, true)
+        assertTrue(gOpen.scale > 0f && gOpen.contentW == 1262f * gOpen.scale)
+        assertTrue(gOpen.offsetX >= 0f && gOpen.offsetY >= 0f, "适配后的展开场景应完整落在视口内")
+        val anchor = Offset(520f, 310f)
+        val old = sceneGeometry(1200f, 700f, 1f, 0f, 0f, true)
+        val contentX = (anchor.x - old.offsetX) / old.scale
+        val contentY = (anchor.y - old.offsetY) / old.scale
+        val (z, p) = sceneZoomAtPoint(1200f, 700f, 1f, 0f, 0f, 1.25f, anchor, true)
+        val next = sceneGeometry(1200f, 700f, z, p.x, p.y, true)
+        assertEquals(contentX, (anchor.x - next.offsetX) / next.scale, 1.5f)
+        assertEquals(contentY, (anchor.y - next.offsetY) / next.scale, 1.5f)
+    }
+
+    @Test
+    fun wireRoutingUsesDirectCurveForRightColumnAndGutterForLeftCenter() {
+        val layout = canvasLayout(true)
+        val brief = briefLinkRect(layout)
+        assertEquals(CanvasSourceZone.LEFT, canvasSourceZone(brief))
+        val doc = docRowRect(layout, 0)
+        assertEquals(CanvasSourceZone.RIGHT, canvasSourceZone(doc))
+        val op = opRowRect(layout, 0)
+        assertEquals(CanvasSourceZone.CENTER, canvasSourceZone(op))
+        val agent = agentCardRect(layout, 0)
+        assertEquals(CanvasSourceZone.RIGHT, canvasSourceZone(agent))
+
+        val direct = canvasWire(doc, CanvasSourceZone.RIGHT)
+        assertEquals(CanvasWireMode.DIRECT, direct.mode)
+        assertEquals(2, direct.points.size)
+        val scene = canvasScene(true)
+        assertEquals(scene.child!!.x, direct.end.x, 0.001f)
+        assertEquals(scene.child!!.y + CANVAS_CHILD_ANCHOR_Y, direct.end.y, 0.001f)
+
+        val leftWire = canvasWire(brief, CanvasSourceZone.LEFT)
+        assertEquals(CanvasWireMode.ORTHO, leftWire.mode)
+        assertEquals(6, leftWire.points.size)
+        assertEquals(262f, leftWire.points[1].x, "左列走线在 x=262 走廊折向上方")
+        assertEquals(262f, leftWire.points[2].x)
+        assertEquals(20f, leftWire.points[2].y, "走线沿画板上方留白（32-12）")
+        assertEquals(934f, leftWire.points[4].x, "子组件左缘 12px 处下到端口")
+        assertEquals(direct.end, leftWire.end)
+        val centerWire = canvasWire(op, CanvasSourceZone.CENTER)
+        assertEquals(630f, centerWire.points[1].x, "中列走线在 x=630 走廊折上")
+
+        // 常驻细线：AI 行右缘 → 执行卡左缘
+        val (a, b) = aiLinkEndpoints(0, 0, layout)
+        val row = opRowRect(layout, 0)
+        val card = agentCardRect(layout, 0)
+        assertEquals(row.x + row.w, a.x, 0.001f)
+        assertEquals(row.y + row.h / 2f, a.y, 0.001f)
+        assertEquals(card.x, b.x, 0.001f)
+        assertEquals(card.y + card.h / 2f, b.y, 0.001f)
+    }
+
+    // ── 操作记录 ──
+
+    @Test
+    fun operationLogAggregatesAllKindsFiltersAndSortsNewestFirst() {
+        val p = project()
+        val entries = listOf(
+            AiLogEntry(1, "op-brief", AiOperationKind.BRIEF, "atlas", AiOperationStatus.RUNNING, 1_000L, "项目说明", "起草摘要", "Claude Agent"),
+            AiLogEntry(2, "op-graph", AiOperationKind.CODEGRAPH, "atlas", AiOperationStatus.SUCCEEDED, 2_000L, "架构图重绘", "完成产物", "OpenCode"),
+        )
+        val threads = repoThreads(entries, "atlas")
+        val receipt = UpdateReceipt(
+            ok = true, mode = "deep", project = "atlas", projectId = "p_atlas",
+            at = "2026-12-18T10:05:00+08:00", branchCount = 2, providerLabel = "规则引擎",
+            docs = listOf(DocChange("README.md", changed = true), DocChange("CLAUDE.md", created = true)),
+        )
+        val fb = CanvasGitFeedback("pull", "atlas", true, "Already up to date.", null, 1_700_000_000_000L)
+        val rows = canvasOperationRows("atlas", p, threads, pending, receipt, fb)
+
+        assertTrue(rows.any { it.kind == CanvasOpKind.AI && it.tone == CanvasOpTone.WAITING && it.title == "项目说明" }, "等待权限挂到运行中的 AI 线程")
+        assertTrue(rows.any { it.kind == CanvasOpKind.AI && it.tone == CanvasOpTone.DONE && it.title == "架构图重绘" })
+        assertTrue(rows.any { it.kind == CanvasOpKind.UPDATE && it.title == L10n.t("cmp.d4.canvas.op.shallowTitle", "main") })
+        assertTrue(rows.any { it.kind == CanvasOpKind.UPDATE && it.title == L10n.t("cmp.d4.canvas.op.deepTitle", "main") }, "本次回执与 journal 去重后成为深更新行")
+        assertEquals(2, rows.count { it.kind == CanvasOpKind.DOC }, "回执里的 README 修改 + CLAUDE 新增各一行")
+        assertTrue(rows.any { it.kind == CanvasOpKind.GIT && it.title == L10n.t("cmp.d4.canvas.op.gitOpTitle", "pull") })
+        assertTrue(rows.any { it.kind == CanvasOpKind.GIT && it.title.contains("docs: 更新 README") }, "分支头事实补一条最新提交")
+        // 时间倒序：sortKey 单调不增
+        rows.zipWithNext().forEach { (a, b) -> assertTrue(a.sortKey >= b.sortKey, "操作记录必须时间倒序：${a.title} < ${b.title}") }
+        // 筛选计数与纯函数筛选结果一致
+        val counts = operationFilterCounts(rows)
+        assertEquals(rows.size, counts[CanvasOpFilter.ALL])
+        assertEquals(rows.count { it.kind == CanvasOpKind.AI }, counts[CanvasOpFilter.AI])
+        assertEquals(rows.count { it.kind == CanvasOpKind.UPDATE }, counts[CanvasOpFilter.UPDATE])
+        assertEquals(rows.count { it.kind == CanvasOpKind.GIT }, counts[CanvasOpFilter.GIT])
+        assertEquals(rows.count { it.kind == CanvasOpKind.DOC }, counts[CanvasOpFilter.DOC])
+        assertEquals(rows.filter { it.kind == CanvasOpKind.AI }, filterOperationRows(rows, CanvasOpFilter.AI))
+        assertEquals(rows, filterOperationRows(rows, CanvasOpFilter.ALL))
+    }
+
+    @Test
+    fun operationLogDoesNotFabricateCommitsOrHashes() {
+        val p = project().copy(branches = emptyList(), journal = emptyList())
+        val rows = canvasOperationRows("atlas", p, emptyList(), null, null, null)
+        assertEquals(emptyList(), rows, "没有任何操作事实时不生成假行（尤其不伪造本地提交行）")
+        val failed = CanvasGitFeedback("commit", "atlas", false, "nothing to commit", "更新", 1_700_000_000_000L)
+        val failRows = canvasOperationRows("atlas", p, emptyList(), null, null, failed)
+        val commitRow = failRows.single { it.kind == CanvasOpKind.GIT }
+        assertEquals(CanvasOpTone.FAILED, commitRow.tone)
+        assertTrue(commitRow.summary.contains("nothing to commit"), "失败原因保留在行摘要里")
+        assertNull(commitRow.commitHash, "引擎没回 hash 就不写 hash")
+        // 失败/未披露不回落成 0
+        val unknown = project().copy(branches = emptyList(), journal = listOf(
+            JournalEntryRecord(id = "j2", at = "", mode = "shallow", branch = "", commitCount = -1, providerLabel = ""),
+        ))
+        val row = canvasOperationRows("atlas", unknown, emptyList(), null, null, null).single()
+        assertTrue(row.summary.isNotBlank() && row.summary != "0")
+        assertTrue(row.title.contains("?"), "缺分支写 ?")
+        assertEquals("?", row.time, "缺时间写 ?")
+    }
+
+    // ── 执行记录与权限 ──
+
+    @Test
+    fun agentRunsAttachPendingComputeStepsAndCollapseWhenEmpty() {
+        val entries = listOf(
+            AiLogEntry(1, "op-wait", AiOperationKind.BRIEF, "atlas", AiOperationStatus.RUNNING, 1_000L, "README 文档同步", "草案 1；草案 2；等待确认", "Claude Agent"),
+            AiLogEntry(2, "op-done", AiOperationKind.CODEGRAPH, "atlas", AiOperationStatus.SUCCEEDED, 2_000L, "架构图重绘", "写出产物", "OpenCode"),
+        )
+        val threads = repoThreads(entries, "atlas")
+        val runs = canvasAgentRuns(threads, pending)
+        assertEquals(2, runs.size)
+        assertEquals("op-wait", runs[0].id)
+        assertTrue(runs[0].waiting)
+        assertEquals(pending, runs[0].pending)
+        assertEquals(4, runs[0].steps.size)
+        assertEquals(3, runs[0].stepDone)
+        val waitStates = agentStepStates(runs[0])
+        assertEquals(listOf(AgentStepState.DONE, AgentStepState.DONE, AgentStepState.DONE, AgentStepState.CURRENT_WAIT), waitStates)
+        assertEquals(AgentStepState.DONE, agentStepStates(runs[1]).last(), "成功的线程全部步骤完成")
+        assertEquals(AgentStepState.DONE, agentStepStates(runs[1]).first())
+
+        // 只有 pending 没有线程：合成一张等待卡，不虚构线程日志
+        val synthetic = canvasAgentRuns(emptyList(), pending)
+        assertEquals(1, synthetic.size)
+        assertTrue(synthetic[0].waiting)
+        assertEquals(1, synthetic[0].stepTotal)
+        assertEquals(listOf(AgentStepState.CURRENT_WAIT), agentStepStates(synthetic[0]))
+        // 既无线程也无权限：执行轨道为空（视图收成 84 高）
+        assertEquals(emptyList(), canvasAgentRuns(emptyList(), null))
+    }
+
+    // ── 文档同步 ──
+
+    @Test
+    fun docSyncListsAllDocsTogetherAndDistinguishesMissingUnreadableEmpty() {
+        val p = project()
+        val payload = DocsPayload(
+            project = "atlas",
+            docs = listOf(
+                DocContent("atlas", "README.md", "# Atlas\n正文"),
+                DocContent("atlas", "AGENTS.md", "ignored because missing"),
+                DocContent("atlas", "CLAUDE.md", ""),
+            ),
+            unreadable = listOf("CLAUDE.md"),
+        )
+        val entries = docSyncEntries(p, payload)
+        assertEquals(listOf("README.md", "AGENTS.md", "CLAUDE.md"), entries.map { it.file }, "所有受管文档在一个同步清单里一起打开")
+        assertEquals(listOf(DocSyncState.CURRENT, DocSyncState.MISSING, DocSyncState.UNREADABLE), entries.map { it.state })
+        assertEquals(1, docSyncSyncedCount(entries))
+        assertEquals("AGENTS.md", docSyncInitialSelection(entries, "AGENTS.md"))
+        assertEquals("README.md", docSyncInitialSelection(entries, "NOPE.md"), "未知文件名回落到 README")
+        assertNull(docSyncInitialSelection(emptyList(), "README.md"))
+        // 空文件与缺失是两种状态
+        val emptyPayload = DocsPayload("atlas", docs = listOf(DocContent("atlas", "AGENTS.md", "")))
+        val emptyProject = p.copy(docs = listOf(DocEntry("AGENTS.md", true)))
+        val emptyEntries = docSyncEntries(emptyProject, emptyPayload)
+        assertEquals(DocSyncState.EMPTY, emptyEntries.single().state)
+        // 未披露时没有任何假文档
+        assertEquals(emptyList(), docSyncEntries(p.copy(docs = null), null))
+    }
+
+    // ── Git 状态与提交表单 ──
+
+    @Test
+    fun gitStatusAndInlineCommitRulesStayHonest() {
+        val p = project()
+        val s = canvasGitStatus(p)
+        assertEquals("main", s.branch)
+        assertEquals(false, s.clean)
+        assertEquals(2L, s.modified)
+        assertEquals(1L, s.untracked)
+        assertEquals(true, canvasGitStatus(p.copy(dirty = Dirty(ok = true, clean = true), userDirtyCount = 0, untrackedCount = 0)).clean)
+        assertNull(canvasGitStatus(p.copy(dirty = null, userDirtyCount = null, untrackedCount = null)).clean, "未知脏度不回落干净")
+        assertNull(canvasGitStatus(null).modified)
+
+        assertEquals("docs: 更新 README", commitMessageFor("docs", "更新 README", ""))
+        assertEquals("docs: 更新 README\n\n补充说明", commitMessageFor("docs", "更新 README", "补充说明"))
+        assertEquals("fix: 修复登录", commitMessageFor("docs", "fix: 修复登录", ""), "已带 type 前缀时不再叠加第二层")
+        assertNull(commitMessageFor("docs", "   ", "desc"))
+        assertEquals("chore: 杂项", commitMessageFor(" ", "杂项", ""))
+
+        val msg = commitMessageFor("docs", "更新 README", "")
+        assertTrue(canSubmitInlineCommit(busy = false, message = msg, status = s, isGit = true))
+        assertFalse(canSubmitInlineCommit(busy = true, message = msg, status = s, isGit = true))
+        assertFalse(canSubmitInlineCommit(busy = false, message = null, status = s, isGit = true))
+        assertFalse(canSubmitInlineCommit(busy = false, message = msg, status = s, isGit = false))
+        val clean = s.copy(clean = true)
+        assertFalse(canSubmitInlineCommit(busy = false, message = msg, status = clean, isGit = true), "工作区干净时不可提交")
+        assertEquals(listOf("pull", "push", "fetch", "stash", "unstash"), CANVAS_GIT_OPS, "Git 操作白名单不含破坏性命令")
+    }
+
+    // ── Git 最新提交 / Git Tree ──
+
+    @Test
+    fun latestGitRowsPreferLogAndFallBackToBranchHeads() {
+        val p = project()
+        val fromHeads = latestGitRows(p, null, 2)
+        assertEquals(2, fromHeads.size)
+        assertEquals("1111111", fromHeads[0].hash, "当前分支头优先")
+        assertEquals("docs: 更新 README", fromHeads[0].subject)
+        assertEquals("main", fromHeads[0].refLabel)
+        assertEquals("feat/login", fromHeads[1].refLabel)
+        assertEquals(emptyList(), latestGitRows(p.copy(error = "读不出来"), null, 2))
+
+        val log = GitLogPayload(
+            project = "atlas", ok = true, branch = "main",
+            branches = listOf(GitLogBranch("main", true, "aaaaaaa")),
+            commits = listOf(
+                GitLogCommit("aaaaaaa111", "aaaaaaa", "feat: 合并登录", "Alice", "2026-12-18T10:00:00+08:00", listOf("c", "b"), listOf("HEAD -> main")),
+                GitLogCommit("bbbbbbb222", "bbbbbbb", "feat: 登录", "Bob", "2026-12-17T10:00:00+08:00", listOf("c"), listOf("feat/login")),
+            ),
+        )
+        val fromLog = latestGitRows(p, log, 2)
+        assertEquals("aaaaaaa", fromLog[0].hash)
+        assertEquals("feat: 合并登录", fromLog[0].subject)
+        assertEquals("HEAD → main", fromLog[0].refLabel, "ref 标签来自引擎 git log 输出")
+    }
+
+    @Test
+    fun gitTreeLanesFollowParentageAndKeepRefKinds() {
+        val log = GitLogPayload(
+            project = "atlas", ok = true, branch = "main",
+            branches = listOf(GitLogBranch("main", true, "a"), GitLogBranch("feat/login", false, "b")),
+            commits = listOf(
+                GitLogCommit("a000000", "a000000", "merge feat/login", "Alice", "2026-12-18T10:00:00+08:00", parents = listOf("c000000", "b000000"), refs = listOf("HEAD -> main", "origin/main")),
+                GitLogCommit("b000000", "b000000", "feat: login", "Bob", "2026-12-17T10:00:00+08:00", parents = listOf("c000000"), refs = listOf("feat/login")),
+                GitLogCommit("c000000", "c000000", "chore: init", "Bob", "2026-12-16T10:00:00+08:00", parents = emptyList(), refs = listOf("tag: v0.1.0")),
+            ),
+        )
+        val tree = buildGitTree(log, "main")
+        assertEquals(3, tree.rows.size)
+        assertEquals(listOf(0, 1, 0), tree.rows.map { it.lane }, "分叉的 feature 提交在第二泳道，主线保持泳道 0")
+        assertEquals(2, tree.laneCount)
+        assertTrue(tree.rows[0].merge, "多父提交是合并节点")
+        assertFalse(tree.rows[1].merge)
+        assertEquals(listOf("main", "feat/login"), tree.branchNames)
+        assertTrue(GitTreeEdge(0, 2, 0, 0) in tree.edges, "合并提交第一父边连回主线")
+        assertTrue(GitTreeEdge(0, 1, 0, 1) in tree.edges, "合并提交第二父边连到 feature 泳道")
+        assertTrue(GitTreeEdge(1, 2, 1, 0) in tree.edges, "feature 汇回主线")
+        assertEquals(listOf(GitRefKind.CURRENT, GitRefKind.REMOTE), tree.rows[0].refs.map { it.kind })
+        assertEquals("HEAD → main", tree.rows[0].refs[0].label)
+        assertEquals(GitRefKind.TAG, tree.rows[2].refs.single().kind)
+        assertEquals("tag v0.1.0", tree.rows[2].refs.single().label)
+        assertEquals(GitRefKind.BRANCH, tree.rows[1].refs.single().kind)
+
+        val empty = buildGitTree(GitLogPayload(project = "atlas", ok = true, branches = listOf(GitLogBranch("main", true, "?"))), "main")
+        assertEquals(emptyList(), empty.rows)
+        assertEquals(listOf("main"), empty.branchNames)
+    }
+
+    @Test
+    fun branchHeadSnapshotOnlyShowsFactsWithoutTreeLines() {
+        val snap = branchHeadSnapshot(project())
+        assertEquals(2, snap.size)
+        assertEquals("1111111", snap[0].short)
+        assertEquals(GitRefKind.CURRENT, snap[0].refs.single().kind)
+        assertTrue(snap.all { it.merge.not() })
+        assertEquals(emptyList(), branchHeadSnapshot(project().copy(error = "读不出来")))
+    }
+
+    // ── 项目说明事实 ──
+
+    @Test
+    fun briefFactsSummarizeOnlyDisclosedFacts() {
+        val p = project()
+        val docsPayload = DocsPayload("atlas", docs = listOf(DocContent("atlas", "README.md", "# hi")))
+        val rows = canvasOperationRows("atlas", p, emptyList(), null, null, null)
+        val facts = canvasBriefFacts(p, docsPayload, rows, null)
+        assertEquals(3, facts.docsManaged)
+        assertEquals(2, facts.docsCurrent)
+        assertEquals(1, facts.docsMissing)
+        assertEquals(rows.size, facts.opCount)
+        assertEquals(rows.count { it.kind == CanvasOpKind.AI }, facts.aiCount)
+        assertEquals(rows.count { it.kind == CanvasOpKind.GIT }, facts.gitCount)
+        assertNotNull(facts.latestCommit)
+        assertEquals(66, facts.coverage)
+    }
+}

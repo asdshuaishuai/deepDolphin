@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Canopy v0.5 画布重构 · 布局与交互规范</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0a0c11; color: #e8ebf0; font-family: "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Micro Hei", sans-serif; }
+  body { width: 1600px; min-height: 1260px; }
+  .wrap { width: 1600px; padding: 26px 28px 34px; }
+  .top { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #1d222c; margin-bottom: 20px; }
+  .badge { font-size: 10px; letter-spacing: .8px; color: #7bd3ff; border: 1px solid rgba(96,205,255,.35); background: rgba(96,205,255,.08); border-radius: 6px; padding: 4px 8px; font-weight: 700; }
+  h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: .2px; }
+  .top .sub { color: #8e97a6; font-size: 12px; margin-left: 4px; }
+  .top .right { margin-left: auto; color: #7d8796; font-size: 11px; text-align: right; line-height: 1.5; }
+  .grid2 { display: grid; grid-template-columns: 960px 1fr; gap: 22px; margin-bottom: 20px; }
+  .card { background: #11151c; border: 1px solid #232a36; border-radius: 16px; padding: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .card h2 .num { width: 20px; height: 20px; border-radius: 6px; background: #60cdff14; border: 1px solid #60cdff40; color: #7bd3ff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; }
+  .card .desc { font-size: 11px; color: #8e97a6; line-height: 1.6; margin-bottom: 12px; }
+  .eyebrow { font-size: 9.5px; letter-spacing: .9px; color: #7e8796; text-transform: uppercase; font-weight: 700; }
+
+  /* 布局蓝图 */
+  .blueprint-wrap { height: 476px; position: relative; overflow: hidden; border-radius: 14px; background: radial-gradient(#1c222c 1px, transparent 1.2px) 0 0/18px 18px, #0d1016; border: 1px solid #232a36; }
+  .blueprint { position: absolute; left: 16px; top: 16px; width: 920px; height: 620px; border-radius: 20px; border: 1px solid #2a3342; background: #171c24; transform: scale(.74); transform-origin: top left; }
+  .bp-header { height: 64px; padding: 0 24px; display: flex; align-items: center; gap: 10px; border-bottom: 1px dashed #2a3342; font-size: 12px; color: #aeb8c7; }
+  .bp-header b { color: #f0f4fa; font-size: 15px; }
+  .bp-grid { position: absolute; left: 24px; top: 76px; width: 872px; height: 500px; display: flex; }
+  .bp-col { display: flex; flex-direction: column; gap: 12px; }
+  .bp-box { border-radius: 14px; border: 1px solid #334052; background: #1d232d; position: relative; padding: 9px 10px; overflow: hidden; }
+  .bp-box .name { font-size: 11px; font-weight: 800; color: #eaf1fb; }
+  .bp-box .dim { font-size: 9.5px; color: #7f8b9c; margin-top: 2px; font-family: "Source Han Mono SC", monospace; }
+  .bp-box.hot { border-color: #60cdff66; background: linear-gradient(180deg, rgba(96,205,255,.12), rgba(96,205,255,.03)); box-shadow: 0 0 0 1px rgba(96,205,255,.18) inset; }
+  .bp-box.hot .name { color: #8fdcff; }
+  .bp-box.agent { border-color: #ffb35c55; background: rgba(255,179,92,.06); }
+  .bp-box.stackp { border-color: #4cd6e855; background: rgba(76,214,232,.05); }
+  .bp-box .tag { display: inline-block; margin-top: 5px; font-size: 8.5px; padding: 1px 5px; border-radius: 4px; border: 1px solid #3a475a; color: #9eabbb; }
+  .bp-box.hot .tag { border-color: #60cdff55; color: #8fdcff; }
+  .bp-box.agent .tag { border-color: #ffb35c55; color: #ffbd73; }
+  .bp-left { width: 232px; }
+  .bp-left .rail { height: 206px; }
+  .bp-left .portal { height: 116px; }
+  .bp-left .note { height: 86px; }
+  .bp-left .stamp { height: 56px; }
+  .bp-center { width: 352px; margin-left: 12px; }
+  .bp-center .oplog { height: 500px; }
+  .bp-right { width: 256px; margin-left: 20px; }
+  .bp-right .agent { height: 206px; flex: none; }
+  .bp-right .stack { height: 135px; flex: none; }
+  .bp-right .pulse { height: 135px; flex: none; }
+  .bp-note { position: absolute; right: 9px; top: 9px; font-size: 8.5px; padding: 1px 5px; border-radius: 999px; background: #263244; color: #91a1b7; }
+  .bp-box.hot .bp-note { background: #1d3a4c; color: #8fdcff; }
+  .bp-side { position: absolute; right: 16px; top: 16px; width: 196px; display: flex; flex-direction: column; gap: 8px; }
+  .bp-side .box { border: 1px solid #2b3545; background: #121923; border-radius: 10px; padding: 9px 10px; }
+  .bp-side .t { font-size: 10px; font-weight: 700; color: #dfe7f3; margin-bottom: 3px; }
+  .bp-side .d { font-size: 9.5px; line-height: 1.55; color: #8895a7; }
+  .bp-side .hot-side { border-color: #4b6079; background: #11212d; }
+  .bp-side .hot-side .d { color: #9cc4db; }
+
+  /* 原则列表 */
+  .principles { display: flex; flex-direction: column; gap: 10px; }
+  .principle { background: #0f131a; border: 1px solid #222a36; border-radius: 10px; padding: 10px 12px; }
+  .principle .pt { font-size: 11.5px; font-weight: 800; color: #eef3fb; margin-bottom: 3px; display: flex; align-items: center; gap: 6px; }
+  .principle .pt i { width: 16px; height: 16px; border-radius: 5px; background: #1f2937; border: 1px solid #344052; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; color: #8ed6ff; font-style: normal; }
+  .principle .pd { font-size: 10.5px; line-height: 1.6; color: #9aa5b5; }
+  .principle .pd b { color: #d8e2ee; font-weight: 600; }
+  .tokens { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .tok { font-size: 9.5px; color: #aab6c8; background: #161c26; border: 1px solid #2a3444; border-radius: 6px; padding: 2px 6px; }
+
+  /* 交互协议 */
+  .section { background: #11151c; border: 1px solid #232a36; border-radius: 16px; padding: 18px; margin-bottom: 20px; }
+  .section > h2 { margin: 0 0 4px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .section > .desc { font-size: 11px; color: #8e97a6; line-height: 1.6; margin-bottom: 12px; }
+  .flow-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .flow { background: #0f131a; border: 1px solid #232b38; border-radius: 10px; padding: 10px 11px; }
+  .flow .trigger { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: #edf3fb; margin-bottom: 5px; }
+  .flow .trigger .pill { font-size: 9px; padding: 2px 6px; border-radius: 999px; font-weight: 800; }
+  .pill.blue { background: #60cdff1a; color: #8fdcff; border: 1px solid #60cdff44; }
+  .pill.amber { background: #ffb35c1a; color: #ffbd73; border: 1px solid #ffb35c44; }
+  .pill.cyan { background: #4cd6e81a; color: #8be8f7; border: 1px solid #4cd6e844; }
+  .pill.green { background: #6ccb5f1a; color: #9be48e; border: 1px solid #6ccb5f44; }
+  .pill.deep { background: #b5a6ff1a; color: #c8bcff; border: 1px solid #b5a6ff44; }
+  .flow .route { font-size: 10px; color: #9aa6b6; line-height: 1.55; }
+  .flow .route b { color: #dce6f2; font-weight: 600; }
+  .flow .wire-desc { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #232c39; font-size: 9.5px; color: #7d8a9c; line-height: 1.5; }
+  .flow .wire-desc code { font-family: "Source Han Mono SC", monospace; color: #9dc9e2; }
+  .flow svg.diagram { display: block; width: 100%; height: 42px; margin-top: 6px; }
+
+  /* 底部两列 */
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .rules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .rules li { font-size: 10.5px; line-height: 1.6; color: #9aa5b5; display: flex; gap: 7px; }
+  .rules li::before { content: "•"; color: #60cdff; font-weight: 800; flex: none; }
+  .rules li b { color: #dde7f2; font-weight: 600; }
+  .tokens-row { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
+  .token-block { background: #0f131a; border: 1px solid #232b38; border-radius: 9px; padding: 8px 10px; min-width: 120px; }
+  .token-block .k { font-size: 9px; letter-spacing: .5px; color: #7e8a9c; text-transform: uppercase; margin-bottom: 3px; font-weight: 700; }
+  .token-block .v { font-size: 11px; color: #e7eef8; font-weight: 700; }
+  .token-block .h { font-size: 9.5px; color: #7f8d9f; margin-top: 2px; }
+  .foot { display: flex; justify-content: space-between; color: #6f7b8c; font-size: 10px; margin-top: 4px; padding-top: 12px; border-top: 1px solid #1d222c; }
+  .foot b { color: #aab6c7; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <span class="badge">DESIGN SPEC · v0.5</span>
+    <h1>仓库任务画板 · 布局与交互重构</h1>
+    <span class="sub">设计评审稿 · 先审后改，非最终实现</span>
+    <div class="right">画板 920×620 · 三列网格 · 单子组件展开<br>主题变量：Fluent / Frutiger / Glass / Clay</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2><span class="num">01</span>主画板比例蓝图（920×620）</h2>
+      <div class="desc">三列等底 500px：左列是工具与上下文（232），中列是本仓库的「操作记录」主面板（352，含底部 GIT · 最新提交小栏目），右列是 AI 执行子组件与文档/脉搏（256）。AI 空态时执行记录收成 84px 提示条，STACK / PULSE 自动拉高，不再出现两块巨大的空面板。</div>
+      <div class="blueprint-wrap">
+        <div class="blueprint">
+          <div class="bp-header"><b>gameflow</b><span>main · 活跃 · 0 处未提交 · 1 条 AI 执行</span></div>
+          <div class="bp-grid">
+            <div class="bp-col bp-left">
+              <div class="bp-box rail"><div class="name">RAIL · 下一步</div><div class="dim">232 × 206</div><span class="tag">浅更新 / 深更新 · 执行者</span></div>
+              <div class="bp-box portal"><div class="name">PORTAL · 独立全页</div><div class="dim">232 × 116</div><span class="tag">代码图谱 / 架构图</span></div>
+              <div class="bp-box note"><div class="name">NOTE · 嵌入操作</div><div class="dim">232 × 86</div><span class="tag">生成说明 → Brief 子组件</span></div>
+              <div class="bp-box stamp"><div class="name">STAMP · 回执</div><div class="dim">232 × 56</div><span class="tag">浅更新完成 · 2 份文档</span></div>
+            </div>
+            <div class="bp-col bp-center">
+              <div class="bp-box hot oplog">
+                <div class="name">OPERATION LOG · 操作记录 <span class="bp-note">主面板 · 352×500</span></div>
+                <div class="dim">全部更新 / Git / 文档 / AI 行为</div>
+                <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
+                  <span class="tag">过滤：全部 · AI · 更新 · Git · 文档（6 条样本）</span>
+                  <span class="tag">时间轴行：类型图标 + 标题 + 元信息 + 状态 + 展开箭头</span>
+                  <span class="tag">AI 行：琥珀/青色高亮 + 关联执行子组件</span>
+                  <span class="tag">Git 胶囊：展开 Git 操作子组件（提交表单在二级）</span>
+                  <span class="tag">底部小栏目：GIT · 最新提交（2 条 + 完整 Git Tree →）</span>
+                </div>
+              </div>
+            </div>
+            <div class="bp-col bp-right">
+              <div class="bp-box agent"><div class="name">AGENT 执行记录 · 紧凑子组件</div><div class="dim">256 × 206 / 空态 84</div><span class="tag">2 张 74px 卡 · 由操作记录派生</span></div>
+              <div class="bp-box stackp"><div class="name">STACK · 文档</div><div class="dim">256 × flex (≥135) / 空态更高</div><span class="tag">行点击 → README+AGENTS+CLAUDE 同步打开</span></div>
+              <div class="bp-box stackp"><div class="name">PULSE · 仓库脉搏</div><div class="dim">256 × flex (≥135)</div><span class="tag">分支 / 未提交 / 近期提交 / 覆盖率</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="bp-side">
+          <div class="box"><div class="t">列间距</div><div class="d">左边距 24 · 左-中 12<br>中-右 20（给连线走廊）· 右边距 24</div></div>
+          <div class="box"><div class="t">网格对齐</div><div class="d">三列同顶 76、同高 500；左列 4 块卡按 12 间距铺满；右列顶部执行记录 + 底部 2 块 flex 自适应。</div></div>
+          <div class="box hot-side"><div class="t">主面板优先级</div><div class="d">操作记录是唯一视觉主面板：图标 + 标题 + 计数 + Git 胶囊 + 过滤行 + 7 行时间轴 + 页脚统计。</div></div>
+          <div class="box"><div class="t">展开模式</div><div class="d">根画板 920 宽钉在左（14px），子组件 316×620 出现在右（960px），中间 26px 走线。</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">02</span>比例与排版原则</h2>
+      <div class="desc">针对反馈「文字/组件/按钮/面板比例、排列、站位不协调」的系统性收敛。</div>
+      <div class="principles">
+        <div class="principle"><div class="pt"><i>1</i>主次分明：一块主面板 + 五个功能区块</div><div class="pd">操作记录占据中列整高（<b>352×500，内容宽 40%</b>），底部固定一块 <b>GIT · 最新提交</b> 小栏目；左列 232 放动作与上下文；右列 256 放 AI 执行子组件与文档/脉搏。<b>去掉两块整高空的 AGENT THREAD 空面板。</b></div></div>
+        <div class="principle"><div class="pt"><i>2</i>按内容分配高度，不让空态撑大面板</div><div class="pd">AI 执行记录两张紧凑卡（每张 <b>74px</b>）放进 <b>206px</b> 轨道；无 AI 时整条收为 <b>84px</b> 虚线空态条，<b>STACK / PULSE 自动拉高</b>，画板不留大面积空窗。</div></div>
+        <div class="principle"><div class="pt"><i>3</i>统一间距 / 圆角 / 控件高度</div><div class="pd">画板网格 4px 节拍：面板内边距 12、面板间距 12、行高 48/36/24、胶囊 20/22/24、主按钮 28。圆角：画板 20 / 卡片 14 / 控件与胶囊 12 / 小块 8 — 与客户端「加强圆角」令牌一致。</div><div class="tokens"><span class="tok">Sheet 20</span><span class="tok">Panel 14</span><span class="tok">Control 12</span><span class="tok">Tile 8</span><span class="tok">Pill 999</span><span class="tok">Gap 12</span><span class="tok">Pad 12</span><span class="tok">Row 48</span></div></div>
+        <div class="principle"><div class="pt"><i>4</i>四级字号层级（面板内）</div><div class="pd"><b>面板标题 14/18 Bold</b>（操作记录、执行记录、文档、脉搏、下一步）· <b>行标题 12/15 Bold</b>（更新/文档/提交动作）· <b>元信息 10.5/14</b>（时间 / 操作者 / 来源）· <b>eyebrow 9.8 全大写 + 字距</b>（RAIL · 下一步）。正文 10.5–11，KPI 15/18。</div></div>
+        <div class="principle"><div class="pt"><i>5</i>按钮/状态语义统一</div><div class="pd">每类操作只保留一个主入口：更新在 RAIL；Git 操作在操作记录标题右胶囊，Git 记录在底部「最新提交」小栏目 → 完整 Git Tree；文档在 STACK 行 → 3 份受管文档同步打开；说明在 NOTE；AI 权限只在子组件内三键（允许一次 / 本任务始终允许 / 拒绝）。状态只用「完成 / 等待权限 / 运行中 / 缺失 / ?」。</div></div>
+        <div class="principle"><div class="pt"><i>6</i>主题只换令牌，不重排布局</div><div class="pd">Fluent 暗色（默认）、Frutiger 浅蓝、玻璃拟态光斑、黏土拟态都使用同一套列宽 / 行高 / 层级；浅色主题加深语义色墨（accent/amber/green/ai）保证文字与胶囊对比。</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2><span class="num" style="width:20px;height:20px;border-radius:6px;background:#60cdff14;border:1px solid #60cdff40;color:#7bd3ff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800">03</span>无弹窗交互协议：点击内容 → 关联子组件</h2>
+    <div class="desc">画板内所有可读/可写内容都不开模态，而是在画板右侧展开 <b>316×620 关联子组件</b>，由 SVG 连线指向来源；一次只展开一个子组件，关闭 / Esc 后根画板回到居中。</div>
+    <div class="flow-grid">
+      <div class="flow">
+        <div class="trigger"><span class="pill blue">STACK 文档行</span>→ 多文档子组件</div>
+        <div class="route"><b>来源：</b>README.md / AGENTS.md / CLAUDE.md 任一行。子组件内三份受管文档<b>一起打开、同步阅读</b>：顶部标签带最新/缺失状态点、点击跳转并高亮对应章节；缺失文档显示专用占位而非空文件。</div>
+        <div class="wire-desc">连线：右列行右缘端口 → 子组件左缘端口，<code>直连弧线</code>（蓝色 accent）。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="16" y="10" width="118" height="22" rx="7" fill="#1d232d" stroke="#3a475a"/><text x="28" y="25" fill="#9aa6b6" font-size="9" font-family="Noto Sans CJK SC">STACK 行</text><path d="M134 21 C 176 21, 170 21, 202 21" fill="none" stroke="#60cdff" stroke-width="1.8"/><circle cx="134" cy="21" r="3" fill="#60cdff"/><circle cx="202" cy="21" r="3" fill="#60cdff"/><rect x="202" y="7" width="100" height="28" rx="8" fill="#1b2936" stroke="#60cdff66"/><text x="210" y="25" fill="#8fdcff" font-size="9" font-family="Noto Sans CJK SC">README+AGENTS+CLAUDE</text></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill amber">AI 行</span> / <span class="pill cyan">执行卡</span> → Agent 子面板</div>
+        <div class="route"><b>来源：</b>操作记录 AI 行或右列紧凑执行卡。面板含步骤时间线、内联权限文件与三键、产物清单、实时日志、停止/输出。</div>
+        <div class="wire-desc">连线：AI 行 → 执行卡有<b>常驻细线</b>；执行卡 → 面板直连弧线；直接点 AI 行走 <code>走廊+顶留白折线</code>（琥珀等待 / 青色运行）。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="12" y="10" width="86" height="22" rx="7" fill="#1d232d" stroke="#3a475a"/><text x="22" y="25" fill="#9aa6b6" font-size="9" font-family="Noto Sans CJK SC">AI 操作行</text><rect x="122" y="10" width="76" height="22" rx="7" fill="#2a2116" stroke="#ffb35c66"/><text x="132" y="25" fill="#ffbd73" font-size="9" font-family="Noto Sans CJK SC">执行卡</text><rect x="226" y="7" width="86" height="28" rx="8" fill="#1b2936" stroke="#ffb35c66"/><text x="235" y="25" fill="#ffbd73" font-size="9" font-family="Noto Sans CJK SC">Agent 面板</text><path d="M98 21 C 106 21, 114 21, 122 21" fill="none" stroke="#ffb35c" stroke-width="1.4" opacity=".6"/><path d="M198 21 C 206 21, 218 21, 226 21" fill="none" stroke="#ffb35c" stroke-width="1.8"/><circle cx="98" cy="21" r="2.5" fill="#ffb35c"/><circle cx="122" cy="21" r="2.5" fill="#ffb35c"/><circle cx="198" cy="21" r="2.5" fill="#ffb35c"/><circle cx="226" cy="21" r="2.5" fill="#ffb35c"/></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill amber">Git 胶囊</span> / Git 行 → Git 操作</div>
+        <div class="route"><b>来源：</b>操作记录标题右侧 Git 胶囊或 Git 行。面板列白名单 6 动作；点「提交改动…」同一子组件切提交表单（类型 chips + 标题 + 说明），返回不弹窗。</div>
+        <div class="wire-desc">连线：中列来源横到列间走廊（x=630 局部），沿<b>画板上方留白</b>圆角折线进入子组件；琥珀色。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="12" y="12" width="88" height="20" rx="10" fill="#2a2116" stroke="#ffb35c66"/><text x="23" y="26" fill="#ffbd73" font-size="9" font-family="Noto Sans CJK SC">git 胶囊</text><path d="M100 22 H150 V6 H242 V22 H260" fill="none" stroke="#ffb35c" stroke-width="1.8" stroke-linejoin="round"/><circle cx="100" cy="22" r="3" fill="#ffb35c"/><circle cx="260" cy="22" r="3" fill="#ffb35c"/><rect x="260" y="8" width="48" height="27" rx="8" fill="#2a2116" stroke="#ffb35c66"/><text x="268" y="25" fill="#ffbd73" font-size="8.5" font-family="Noto Sans CJK SC">Git 子组件</text></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill amber">GIT 最新提交</span>→ Git Tree 子组件</div>
+        <div class="route"><b>来源：</b>主面板底部「GIT · 最新提交」小栏目（2 条最新提交摘要）或「完整 Git Tree ↗」。展开完整提交树：分支泳道线、合并/分叉曲线、节点、refs / tag、hash、作者与时间；选中提交高亮。</div>
+        <div class="wire-desc">连线：小栏目行右缘 → 中-右走廊（x=630 局部）→ 顶部留白折线 → 子组件左端口；琥珀色。<br><b>数据前提：</b>Git Tree 需引擎返回结构化父子/分支/提交数据（当前 engine git 只有操作类命令）；无字段显示「?」，绝不伪造 hash。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><path d="M14 21 H10 M10 21 C 10 10, 24 10, 24 18 C 24 10, 38 10, 38 21 H80 V7 H240 V21 H258" fill="none" stroke="#ffb35c" stroke-width="1.7" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.6" fill="#ffb35c"/><circle cx="24" cy="15" r="2.6" fill="#b5a6ff"/><circle cx="258" cy="21" r="3" fill="#ffb35c"/><rect x="258" y="8" width="50" height="27" rx="8" fill="#2a2116" stroke="#ffb35c66"/><text x="266" y="25" fill="#ffbd73" font-size="8.5" font-family="Noto Sans CJK SC">Git Tree</text></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill deep">非 AI 操作行</span>→ 操作详情子组件</div>
+        <div class="route"><b>来源：</b>浅/深更新、文档同步、本地提交行。详情含时间、操作者、参数、结果与说明；文档类提供「展开文档阅读」并在原位替换为多文档同步子组件。</div>
+        <div class="wire-desc">连线：中列走廊 + 顶部留白折线；颜色按类型（更新绿/紫、文档蓝、Git 琥珀）。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="12" y="12" width="100" height="20" rx="7" fill="#1d232d" stroke="#3a475a"/><text x="22" y="26" fill="#9aa6b6" font-size="9" font-family="Noto Sans CJK SC">更新 / 文档行</text><path d="M112 22 H158 V6 H232 V22 H252" fill="none" stroke="#60cdff" stroke-width="1.8" stroke-linejoin="round"/><circle cx="112" cy="22" r="3" fill="#60cdff"/><circle cx="252" cy="22" r="3" fill="#60cdff"/><rect x="252" y="8" width="56" height="27" rx="8" fill="#1b2936" stroke="#60cdff66"/><text x="260" y="25" fill="#8fdcff" font-size="8.5" font-family="Noto Sans CJK SC">操作详情</text></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill amber">NOTE 生成说明</span>→ 项目说明子组件</div>
+        <div class="route"><b>来源：</b>NOTE 的「生成说明 →」。子组件含范围与关注点 chips、生成后行为、将读取的引擎事实；开始生成后新增一条 AI 操作 + 执行卡，可继续展开 Agent 面板。</div>
+        <div class="wire-desc">连线：左列来源 → 左-中走廊（x=262 局部）→ 顶部留白折线 → 子组件；不弹助手窗口。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="12" y="12" width="84" height="20" rx="7" fill="#29241d" stroke="#ffb35c55"/><text x="24" y="26" fill="#ffbd73" font-size="9" font-family="Noto Sans CJK SC">NOTE 便签</text><path d="M96 22 H134 V6 H244 V22 H262" fill="none" stroke="#ffb35c" stroke-width="1.8" stroke-linejoin="round"/><circle cx="96" cy="22" r="3" fill="#ffb35c"/><circle cx="262" cy="22" r="3" fill="#ffb35c"/><rect x="262" y="8" width="46" height="27" rx="8" fill="#29241d" stroke="#ffb35c55"/><text x="270" y="25" fill="#ffbd73" font-size="8.5" font-family="Noto Sans CJK SC">项目说明</text></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill green">RAIL 更新行</span>→ 即时动作，无弹窗</div>
+        <div class="route"><b>来源：</b>RAIL 浅/深更新点击即执行，STAMP 回执与操作记录同步更新；结果/失败在操作记录行或子组件详情查看。</div>
+        <div class="wire-desc"><b>不做模态：</b>无遮罩、不冻结画板；一次仅展开一个子组件，Esc / 关闭 / 点空白收起。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="12" y="11" width="112" height="22" rx="10" fill="#122119" stroke="#6ccb5f55"/><text x="28" y="26" fill="#9be48e" font-size="9" font-family="Noto Sans CJK SC">浅更新 / 深更新</text><path d="M124 22 H190 M180 15 L190 20 L180 27" fill="none" stroke="#6ccb5f" stroke-width="1.8" stroke-linecap="round"/><rect x="198" y="10" width="108" height="24" rx="8" fill="#1d232d" stroke="#3a475a"/><text x="208" y="25" fill="#9aa6b6" font-size="9" font-family="Noto Sans CJK SC">STAMP + 操作记录行</text></svg>
+      </div>
+      <div class="flow">
+        <div class="trigger"><span class="pill green">PORTAL</span>→ 图谱独立全页（例外）</div>
+        <div class="route"><b>来源：</b>「打开全页 / 架构图」仍打开独立 WebView 图谱页（代码图谱 / 架构图），不在画板内展开、不弹模态。</div>
+        <div class="wire-desc">保持前一轮图谱契约：两页跟仓库走、独立页面、WebView 渲染；画板只保留入口与缩略热力格。</div>
+        <svg class="diagram" viewBox="0 0 320 42"><rect x="12" y="10" width="132" height="23" rx="10" fill="#13242b" stroke="#4cd6e855"/><text x="26" y="26" fill="#8be8f7" font-size="9" font-family="Noto Sans CJK SC">PORTAL 热力格缩略</text><path d="M146 22 H220 M210 15 L220 22 L210 29" fill="none" stroke="#4cd6e8" stroke-width="1.8" stroke-linecap="round"/><rect x="226" y="8" width="80" height="27" rx="8" fill="#1d232d" stroke="#3a475a"/><text x="236" y="25" fill="#9aa6b6" font-size="9" font-family="Noto Sans CJK SC">独立图谱页</text></svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-grid">
+    <div class="section" style="margin-bottom:0">
+      <h2><span class="num" style="width:20px;height:20px;border-radius:6px;background:#60cdff14;border:1px solid #60cdff40;color:#7bd3ff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800">04</span>展开 / 收起行为规则</h2>
+      <ul class="rules">
+        <li><b>单活动子组件：</b>一次只展开一个关联子组件；点其它可展开项平滑切换内容与来源连线；子组件关闭后根画板从左侧停放位回到舞台居中（220ms ease-out）。</li>
+        <li><b>不做模态：</b>无遮罩、不冻结画板；点击画板空白、Esc 或关闭按钮收起子组件；子组件内部滚动只影响自身。</li>
+        <li><b>连线：</b>来源元素右缘端口 → 子组件左缘端口。右列来源用直连弧线；左/中列来源先到列间走廊（左 262 / 中 630 局部坐标），沿画板上方留白走圆角折线；线宽 1.8（常驻细线 1.35 / 55% 透明），外圈 16% 柔光 + 双端 2.6px 圆点端口。</li>
+        <li><b>动画与减少动效：</b>子组件进入 220ms 位移 8px + 淡入；连线 240ms 淡入；运行中 AI 卡片/端口脉冲；<b>prefers-reduced-motion 或减少动效时全部静止</b>。</li>
+        <li><b>数据诚实：</b>操作记录只来自引擎 journal / 更新回执 / Git 回执 / AI 操作日志与 ACP pending；缺字段显示「?」，不伪造进度百分比、提交哈希或快照评分。操作记录行未详时可展开详情，但不编造参数。</li>
+        <li><b>文档同步视图：</b>STACK 任意文档行都展开同一个「受管文档」子组件：README.md / AGENTS.md / CLAUDE.md 三份一起渲染，标签按状态点着色并点击跳转高亮章节；缺失文档显示明确占位，禁止把缺失说成空文件。</li>
+        <li><b>Git 记录与 Git Tree：</b>操作记录底部固定「GIT · 最新提交」小栏目显示最近 2 条提交摘要，点击任意行或「完整 Git Tree ↗」展开 Git Tree 子组件（分支泳道 / 合并与分叉线 / refs / tag / hash / 时间，选中态高亮）。标题右 Git 胶囊仍负责 Git 操作（提交 / pull / push / fetch / stash / unstash）。</li>
+        <li><b>多仓库 / 多 AI：</b>操作记录按本仓库过滤；AI 执行记录最多显示 2 张紧凑卡，超出在轨道内滚动并计数；操作记录行可滚动，面板高度不变。</li>
+      </ul>
+    </div>
+    <div class="section" style="margin-bottom:0">
+      <h2><span class="num" style="width:20px;height:20px;border-radius:6px;background:#60cdff14;border:1px solid #60cdff40;color:#7bd3ff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800">05</span>组件尺寸与视觉令牌</h2>
+      <div class="tokens-row">
+        <div class="token-block"><div class="k">Board</div><div class="v">920 × 620</div><div class="h">圆角 20 · 点阵 18px</div></div>
+        <div class="token-block"><div class="k">Grid</div><div class="v">232 / 352 / 256</div><div class="h">间距 12 / 20 · 高 500</div></div>
+        <div class="token-block"><div class="k">Widget</div><div class="v">R14 · pad 12</div><div class="h">边框 1px · 内高对齐</div></div>
+        <div class="token-block"><div class="k">Op Row</div><div class="v">h 48 · icon 24</div><div class="h">标题 12/15 · 元信息 10.5</div></div>
+        <div class="token-block"><div class="k">AI Card</div><div class="v">h 74 · lane 206</div><div class="h">空态 lane 84</div></div>
+        <div class="token-block"><div class="k">Child</div><div class="v">316 × 620</div><div class="h">R14 · header 54 · foot 44</div></div>
+        <div class="token-block"><div class="k">Pills</div><div class="v">h 20 / 22 / 24</div><div class="h">tag / filter / git · 全圆</div></div>
+        <div class="token-block"><div class="k">Buttons</div><div class="v">h 28 / 25</div><div class="h">主 / 次 · R9 / 8</div></div>
+        <div class="token-block"><div class="k">Git mini</div><div class="v">2 rows · h 22</div><div class="h">操作记录底部小栏目</div></div>
+        <div class="token-block"><div class="k">Git Tree</div><div class="v">commit row 44</div><div class="h">泳道 54 · 节点 3.5</div></div>
+        <div class="token-block"><div class="k">Doc sync</div><div class="v">3 docs · sticky tabs</div><div class="h">同子组件一起打开</div></div>
+      </div>
+      <div class="desc" style="margin:10px 0 0">状态色语义与客户端令牌一致：accent 蓝 = 文档/选择；green = 浅更新/成功；deep 紫 = 深更新/里程碑；ai 青 = Agent 运行；amber = 等待/需要你；red = 删除/拒绝。14 套主题接入时只映射令牌，不改列宽、行高、圆角层级与连线几何。</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span><b>评审要点：</b>① 三列比例与右列空态收缩 ② 操作记录 + Git 最新提交小栏目 ③ Git Tree 子面板 ④ 3 份文档同步视图 ⑤ 连线走线规则与图谱独立页边界。</span>
+    <span>Canopy v0.5 设计稿 · 2026-12-19</span>
+  </div>
+</div>
+</body>
+</html>

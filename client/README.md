@@ -7,13 +7,23 @@
 > 引擎访问唯一通路：`cambium <命令> --json` CLI 子进程，**没有 HTTP、没有 FFI**。
 > 分批执行手册（计划/红线/判据纪律）见 [PLAN.md](PLAN.md)。
 
-## 状态（2026-12-18）
+## 状态（2026-12-19）
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **485 项，484 passed / 1 skipped / 0 failed**
-  （1 skipped = 只手动触发的皮肤对比度体检）。门禁脚本读的是 test-results XML，
-  增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **500 项，499 passed / 1 skipped / 0 failed**
+  （1 skipped = 只手动触发的皮肤对比度体检；本次已另行执行：14 套主题 project 页 1792 段文字
+  冲突 0、偏弱 25）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——当证据用的数字
+  必须来自禁用缓存的那次。
+- **v0.5 画布重构（2026-12-19）**：仓库任务画布改为 920×620 三列白板（232 / 352 / 256）；
+  中列整列为「操作记录」主面板（更新 / 文档 / Git / AI 聚合 + 筛选计数 + 底部 **GIT · 最新提交**
+  小栏目 + 底栏），右列无 AI 时执行轨道收成 84 高、STACK/PULSE 各 196，有 AI 时为 206 + 两卡轨道
+  与 135/135；点击内容一律不弹窗，在画板右侧 316×620 就地展开关联子组件并用 SVG 等价 Canvas 连线
+  （右列直连弧线；左/中列经 262/630 走廊上行绕板顶）；受管文档改为 README/AGENTS/CLAUDE 三份同栈
+  同步视图（sticky 标签跳转 + 缺失占位）、Git Tree 读引擎 `git log --json`、Git 操作内联提交表单、
+  Agent 执行记录改为操作记录派生的紧凑卡（权限在展开的 Agent 子组件内签署）、项目说明子组件；
+  文字统一 ≥12sp 并加强所有卡片/子组件内边距与页脚行高；14 主题对比度体检 0 冲突。
+  详见 [PLAN.md](PLAN.md)「v0.5 画布重构」与 `docs/ui-cmp/2026-12-19-canvas-v5/`。
 - **v0.4 跨平台客户端重构（2026-12-18）**：新桌面外壳（顶栏菜单/引擎状态/齿轮偏好 + 工作台侧栏：搜索 /
   综合预览 / 里程碑 / 仓库列表 / 状态条）；综合预览承接 KPI 数字滚动与里程碑进度环、时间窗活跃、语言/提交构成、
   需要处理、Agent 线程、里程碑与虚拟化仓库预览卡，「添加 / 扫描仓库」在页头；仓库详情改为内容区任务画布

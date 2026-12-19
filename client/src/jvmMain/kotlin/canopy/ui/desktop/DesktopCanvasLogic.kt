@@ -1,0 +1,1015 @@
+// DesktopCanvasLogic.kt —— v0.5 画布重构的零依赖判定层（布局 / 连线 / 操作记录 / 执行记录 / 文档同步 / Git Tree）。
+//
+// 【为什么单独一层】新画布的坐标、筛选计数、连线拐点、Git 图泳道与文档同步状态全是“看起来对但算错了
+// 也不会崩”的东西。全部抽成纯函数，DesktopCanvasLogicTest 直接测；Composable 只读结果渲染。
+// 【数据纪律】只聚合引擎已披露的事实：缺字段写「?」/空态，不合成提交哈希、步骤比例或文档正文；
+// Git Tree 的父子关系只来自 `git log --json`，引擎不支持时如实说明，不拿分支头伪造树线。
+
+package canopy.ui.desktop
+
+import androidx.compose.ui.geometry.Offset
+import canopy.agent.PendingPermission
+import canopy.ai.AiOperationKind
+import canopy.ai.AiOperationStatus
+import canopy.engine.Branch
+import canopy.engine.DocChange
+import canopy.engine.DocsPayload
+import canopy.engine.GitLogCommit
+import canopy.engine.GitLogPayload
+import canopy.engine.JournalEntryRecord
+import canopy.engine.Project
+import canopy.engine.UpdateReceipt
+import canopy.ui.L10n
+import canopy.ui.Liveness
+import canopy.ui.livenessOf
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.math.max
+import kotlin.math.min
+
+// ══════════════════ 场景几何 ══════════════════
+
+const val CANVAS_CHILD_W = 316f
+const val CANVAS_WIRE_GAP = 26f
+const val CANVAS_OPEN_TOP = 32f
+const val CANVAS_OPEN_W = CANVAS_W + CANVAS_WIRE_GAP + CANVAS_CHILD_W
+const val CANVAS_OPEN_H = CANVAS_OPEN_TOP + CANVAS_H + 8f
+/** 子组件左端口距顶部的锚点高度（设计稿 child-head 内标题行）。 */
+const val CANVAS_CHILD_ANCHOR_Y = 43f
+
+/** 画布场景：关闭子组件时世界 = 920×620 的根画板；展开时根画板停在左、右侧多出 316×620 子组件。 */
+data class CanvasScene(val sheet: CanvasRect, val child: CanvasRect?, val width: Float, val height: Float)
+
+fun canvasScene(childOpen: Boolean): CanvasScene = if (!childOpen) {
+    CanvasScene(CanvasRect(0f, 0f, CANVAS_W, CANVAS_H), null, CANVAS_W, CANVAS_H)
+} else {
+    CanvasScene(
+        CanvasRect(0f, CANVAS_OPEN_TOP, CANVAS_W, CANVAS_H),
+        CanvasRect(CANVAS_W + CANVAS_WIRE_GAP, CANVAS_OPEN_TOP, CANVAS_CHILD_W, CANVAS_H),
+        CANVAS_OPEN_W,
+        CANVAS_OPEN_H,
+    )
+}
+
+private fun fitScaleFor(viewportW: Float, viewportH: Float, contentW: Float, contentH: Float, padding: Float): Float {
+    if (viewportW <= 0f || viewportH <= 0f) return 1f
+    val raw = min(viewportW / contentW, viewportH / contentH) * padding
+    return raw.coerceIn(0.45f, 1.15f)
+}
+
+/** 场景几何：按内容尺寸（关闭 920×620 / 展开 1262×660）适配并限幅；缩放/平移语义与旧 canvasGeometry 相同。 */
+fun sceneGeometry(viewportW: Float, viewportH: Float, zoomFactor: Float, panX: Float, panY: Float, childOpen: Boolean): CanvasGeometry {
+    val scene = canvasScene(childOpen)
+    val base = fitScaleFor(viewportW, viewportH, scene.width, scene.height, 0.895f)
+    val scale = (base * zoomFactor).coerceIn(0.35f, 1.6f)
+    val contentW = scene.width * scale
+    val contentH = scene.height * scale
+    val centeredX = (viewportW - contentW) / 2f
+    val centeredY = (viewportH - contentH) / 2f
+    val (dx, dy) = clampPan(
+        centeredX + panX, centeredY + panY,
+        contentW, contentH, viewportW.coerceAtLeast(1f), viewportH.coerceAtLeast(1f),
+    )
+    return CanvasGeometry(scale, dx, dy, centeredX, centeredY, contentW, contentH)
+}
+
+/** 以 anchor 为锚点缩放场景；与 zoomAtPoint 同款，只是内容尺寸随子组件开合变化。 */
+fun sceneZoomAtPoint(
+    viewportW: Float,
+    viewportH: Float,
+    oldZoomFactor: Float,
+    panX: Float,
+    panY: Float,
+    factor: Float,
+    anchor: Offset,
+    childOpen: Boolean,
+): Pair<Float, Offset> {
+    val old = sceneGeometry(viewportW, viewportH, oldZoomFactor, panX, panY, childOpen)
+    val newZoom = clampZoom(oldZoomFactor * factor)
+    val scene = canvasScene(childOpen)
+    val base = fitScaleFor(viewportW, viewportH, scene.width, scene.height, 0.895f)
+    val newScale = (base * newZoom).coerceIn(0.35f, 1.6f)
+    val contentX = (anchor.x - old.offsetX) / old.scale
+    val contentY = (anchor.y - old.offsetY) / old.scale
+    val newW = scene.width * newScale
+    val newH = scene.height * newScale
+    val newCenteredX = (viewportW - newW) / 2f
+    val newCenteredY = (viewportH - newH) / 2f
+    val rawPanX = anchor.x - contentX * newScale - newCenteredX
+    val rawPanY = anchor.y - contentY * newScale - newCenteredY
+    val checked = sceneGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY, childOpen)
+    return newZoom to Offset(checked.offsetX - newCenteredX, checked.offsetY - newCenteredY)
+}
+
+// ══════════════════ 画布内固定控件的几何（连线源 / 操作行槽位）══════════════════
+// 这些数值与 DesktopV4Canvas 的布局一一对应；改视图内边距时必须同步改这里并由判据守住。
+
+private const val OPS_PAD_X = 14f
+private const val OPS_PAD_TOP = 12f
+private const val OPS_PAD_BOTTOM = 12f
+private const val OPS_HEAD_H = 40f
+private const val OPS_FILTER_TOP = 4f
+private const val OPS_FILTER_H = 22f
+private const val OPS_HEAD_MB = 8f
+private const val OPS_ROW_H = 46f
+private const val OPS_ROW_GAP = 4f
+const val OPS_ROWS_START = OPS_PAD_TOP + OPS_HEAD_H + OPS_FILTER_TOP + OPS_FILTER_H + OPS_HEAD_MB
+const val GIT_MINI_H = 74f
+const val GIT_MINI_HEAD_H = 16f
+const val GIT_LATEST_ROW_H = 22f
+const val OPS_FOOT_H = 16f
+const val OPS_FOOT_GAP = 8f
+
+fun opRowRect(layout: Map<CanvasObjectId, CanvasRect>, rowIndex: Int): CanvasRect {
+    val ops = layout.getValue(CanvasObjectId.OPS)
+    return CanvasRect(
+        x = ops.x + OPS_PAD_X,
+        y = ops.y + OPS_ROWS_START + rowIndex * (OPS_ROW_H + OPS_ROW_GAP),
+        w = ops.w - OPS_PAD_X * 2,
+        h = OPS_ROW_H,
+    )
+}
+
+fun gitPillRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
+    val ops = layout.getValue(CanvasObjectId.OPS)
+    return CanvasRect(ops.x + ops.w - OPS_PAD_X - 176f, ops.y + OPS_PAD_TOP + 2f, 176f, 24f)
+}
+
+fun gitMiniRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
+    val ops = layout.getValue(CanvasObjectId.OPS)
+    return CanvasRect(
+        x = ops.x + OPS_PAD_X,
+        y = ops.y + ops.h - OPS_PAD_BOTTOM - OPS_FOOT_H - OPS_FOOT_GAP - GIT_MINI_H,
+        w = ops.w - OPS_PAD_X * 2,
+        h = GIT_MINI_H,
+    )
+}
+
+fun gitLatestRowRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
+    val mini = gitMiniRect(layout)
+    val top = mini.y + 4f + GIT_MINI_HEAD_H + 2f
+    return CanvasRect(mini.x + 8f, top + index * GIT_LATEST_ROW_H, mini.w - 16f, GIT_LATEST_ROW_H)
+}
+
+fun agentCardRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
+    val lane = layout.getValue(CanvasObjectId.AGENT_LANE)
+    val top = lane.y + 10f + 18f + 8f
+    return CanvasRect(lane.x + 12f, top + index * (74f + 8f), lane.w - 24f, 74f)
+}
+
+fun docRowRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
+    val docs = layout.getValue(CanvasObjectId.DOCS)
+    val top = docs.y + 10f + 18f + 4f
+    return CanvasRect(docs.x + 12f, top + index * (21f + 4f), docs.w - 24f, 21f)
+}
+
+fun briefLinkRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
+    val brief = layout.getValue(CanvasObjectId.BRIEF)
+    return CanvasRect(brief.x + 12f, brief.y + brief.h - 12f - 18f, brief.w - 24f, 18f)
+}
+
+// ══════════════════ 关联连线路由 ══════════════════
+
+enum class CanvasWireMode { DIRECT, ORTHO }
+enum class CanvasSourceZone { LEFT, CENTER, RIGHT }
+
+data class CanvasWire(val mode: CanvasWireMode, val zone: CanvasSourceZone, val points: List<Offset>) {
+    val start: Offset get() = points.first()
+    val end: Offset get() = points.last()
+}
+
+/** 来源在画板内的列：左列右缘 ≤ 262；右列右缘 ≥ 840；其余是中间主面板。 */
+fun canvasSourceZone(rectInSheet: CanvasRect): CanvasSourceZone = when {
+    rectInSheet.x + rectInSheet.w >= 840f -> CanvasSourceZone.RIGHT
+    rectInSheet.x + rectInSheet.w <= 262f -> CanvasSourceZone.LEFT
+    else -> CanvasSourceZone.CENTER
+}
+
+/**
+ * 活动连线（场景坐标）：右列来源直接弧线连到子组件左端口；左/中列来源先横到列间走廊，
+ * 沿画板上方留白（routeY = sheetTop - 12）走过，再沿子组件左侧边缘下到端口。
+ * 规则与设计稿 prototype 的 drawConnectors 一致；只算点，绘制由视图完成。
+ */
+fun canvasWire(sourceInSheet: CanvasRect, zone: CanvasSourceZone): CanvasWire {
+    val scene = canvasScene(true)
+    val child = scene.child ?: error("展开态场景缺少子组件")
+    val sx = scene.sheet.x + sourceInSheet.x + sourceInSheet.w
+    val sy = scene.sheet.y + sourceInSheet.y + sourceInSheet.h / 2f
+    val tx = child.x
+    val ty = child.y + CANVAS_CHILD_ANCHOR_Y
+    if (zone == CanvasSourceZone.RIGHT) {
+        return CanvasWire(CanvasWireMode.DIRECT, zone, listOf(Offset(sx, sy), Offset(tx, ty)))
+    }
+    val gutterX = scene.sheet.x + if (zone == CanvasSourceZone.LEFT) 262f else 630f
+    val routeY = max(8f, scene.sheet.y - 12f)
+    val xEdge = child.x - 12f
+    return CanvasWire(
+        CanvasWireMode.ORTHO,
+        zone,
+        listOf(
+            Offset(sx, sy),
+            Offset(gutterX, sy),
+            Offset(gutterX, routeY),
+            Offset(xEdge, routeY),
+            Offset(xEdge, ty),
+            Offset(tx, ty),
+        ),
+    )
+}
+
+/** 主画板常驻细线：操作记录 AI 行右缘 → 执行记录卡片左缘。返回在画板局部坐标系里的两点。 */
+fun aiLinkEndpoints(rowIndex: Int, cardIndex: Int, layout: Map<CanvasObjectId, CanvasRect>): Pair<Offset, Offset> {
+    val row = opRowRect(layout, rowIndex)
+    val card = agentCardRect(layout, cardIndex)
+    return Offset(row.x + row.w, row.y + row.h / 2f) to Offset(card.x, card.y + card.h / 2f)
+}
+
+// ══════════════════ 时间格式（只读展示）══════════════════
+
+private val clockFmt = DateTimeFormatter.ofPattern("HH:mm")
+
+/** ISO 时间 → 本地 HH:mm；解析不了返回「?」（不编 00:00）。 */
+fun clockLabelIso(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String {
+    val raw = iso?.trim().orEmpty()
+    if (raw.isEmpty()) return "?"
+    val instant = runCatching { OffsetDateTime.parse(raw).toInstant() }
+        .recoverCatching { Instant.parse(raw) }
+        .getOrNull() ?: return "?"
+    return clockFmt.format(instant.atZone(zone))
+}
+
+fun clockLabelEpoch(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    clockFmt.format(Instant.ofEpochMilli(ms).atZone(zone))
+
+fun epochOfIso(iso: String?): Long? {
+    val raw = iso?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    return runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+        .recoverCatching { Instant.parse(raw).toEpochMilli() }
+        .getOrNull()
+}
+
+// ══════════════════ 操作记录（本仓库全部操作 · 时间倒序）══════════════════
+
+enum class CanvasOpKind { UPDATE, DOC, GIT, AI }
+enum class CanvasOpTone { DONE, WAITING, RUNNING, FAILED, NEUTRAL }
+enum class CanvasOpTarget { DETAIL, AGENT, GIT }
+enum class CanvasOpFilter { ALL, AI, UPDATE, GIT, DOC }
+
+data class CanvasDetailField(val key: String, val value: String)
+
+data class CanvasOpRow(
+    val id: String,
+    val kind: CanvasOpKind,
+    val title: String,
+    val actor: String,
+    val summary: String,
+    val time: String,
+    val status: String,
+    val tone: CanvasOpTone,
+    val target: CanvasOpTarget,
+    val aiRunId: String? = null,
+    val docFile: String? = null,
+    val commitHash: String? = null,
+    val detail: List<CanvasDetailField> = emptyList(),
+    val note: String = "",
+    val sortKey: Long = 0L,
+)
+
+/** 视图侧把 AppModel.GitFeedback 映射成纯模型，避免纯函数依赖 AppModel 内嵌类型。 */
+data class CanvasGitFeedback(
+    val op: String,
+    val project: String,
+    val ok: Boolean,
+    val text: String,
+    val message: String? = null,
+    val at: Long = System.currentTimeMillis(),
+)
+
+private fun opStatusDone(): String = L10n.t("cmp.d4.canvas.op.statusDone")
+private fun opStatusWaiting(): String = L10n.t("cmp.d4.canvas.op.statusWaiting")
+private fun opStatusRunning(): String = L10n.t("cmp.d4.canvas.op.statusRunning")
+private fun opStatusFailed(): String = L10n.t("cmp.d4.canvas.op.statusFailed")
+
+private fun journalModeWord(mode: String): String = when (mode) {
+    "shallow" -> L10n.t("update.shallowWord")
+    "deep" -> L10n.t("update.deepWord")
+    "track" -> L10n.t("cmp.d4.canvas.op.trackWord")
+    "manual" -> L10n.t("cmp.d4.canvas.op.manualWord")
+    else -> mode.ifBlank { "?" }
+}
+
+private fun journalTitle(j: JournalEntryRecord): String {
+    val branch = j.branch.ifBlank { "?" }
+    return when (j.mode) {
+        "shallow" -> L10n.t("cmp.d4.canvas.op.shallowTitle", branch)
+        "deep" -> L10n.t("cmp.d4.canvas.op.deepTitle", branch)
+        "track" -> L10n.t("cmp.d4.canvas.op.trackTitle", branch)
+        "manual" -> L10n.t("cmp.d4.canvas.op.manualTitle", branch)
+        else -> "${journalModeWord(j.mode)} · $branch"
+    }
+}
+
+private fun journalSummary(j: JournalEntryRecord): String {
+    val hl = j.highlights.firstOrNull { it.isNotBlank() }?.take(48)
+    if (hl != null) return hl
+    if (j.summary.isNotBlank()) return j.summary.take(64)
+    val c = j.commitCount
+    return when {
+        c == null -> "?"
+        c < 0 -> L10n.t("cmp.d4.canvas.op.commitsUnknown")
+        else -> L10n.t("cmp.d4.canvas.op.commitsDelta", c)
+    }
+}
+
+private fun updateReceiptMatches(r: UpdateReceipt, repoName: String, project: Project?): Boolean =
+    r.project.isBlank() && r.projectId.isBlank() ||
+        r.project == repoName ||
+        (project != null && r.projectId.isNotBlank() && r.projectId == project.id)
+
+fun updateReceiptFor(r: UpdateReceipt?, repoName: String, project: Project?): UpdateReceipt? {
+    val receipt = r ?: return null
+    return receipt.takeIf { updateReceiptMatches(it, repoName, project) }
+}
+
+/** 聚合本仓库的所有操作行为（更新 / 文档 / Git / AI），时间倒序；缺时间/缺字段如实写「?」。 */
+fun canvasOperationRows(
+    repoName: String,
+    project: Project?,
+    threads: List<ThreadSummary>,
+    pending: PendingPermission?,
+    lastUpdate: UpdateReceipt?,
+    gitFeedback: CanvasGitFeedback?,
+    now: Long = System.currentTimeMillis(),
+): List<CanvasOpRow> {
+    val out = ArrayList<CanvasOpRow>()
+    val rulesActor = L10n.t("cmp.d4.canvas.op.actorRules")
+    val gitActor = L10n.t("cmp.d4.canvas.op.actorGit")
+
+    // ── AI 执行：同一 operationId 一条；等待权限挂到运行中的第一条线程（无线程则补一条合成记录）──
+    val pendingThread = when {
+        pending == null || threads.isEmpty() -> -1
+        else -> threads.indexOfFirst { it.running }.takeIf { it >= 0 } ?: 0
+    }
+    threads.forEachIndexed { idx, t ->
+        val waiting = pending != null && idx == pendingThread
+        val tone = when {
+            waiting -> CanvasOpTone.WAITING
+            t.status == AiOperationStatus.RUNNING -> CanvasOpTone.RUNNING
+            t.status == AiOperationStatus.SUCCEEDED -> CanvasOpTone.DONE
+            t.status == AiOperationStatus.FAILED -> CanvasOpTone.FAILED
+            else -> CanvasOpTone.NEUTRAL
+        }
+        val status = when {
+            waiting -> opStatusWaiting()
+            t.status == AiOperationStatus.RUNNING -> opStatusRunning()
+            t.status == AiOperationStatus.SUCCEEDED -> opStatusDone()
+            t.status == AiOperationStatus.FAILED -> opStatusFailed()
+            t.status == AiOperationStatus.CANCELLED -> L10n.t("cmp.d4.canvas.op.statusCancelled")
+            t.status == AiOperationStatus.DEGRADED -> L10n.t("cmp.d4.canvas.op.statusDegraded")
+            else -> L10n.t("cmp.d4.canvas.op.statusNeutral")
+        }
+        val backend = t.backend?.takeIf { it.isNotBlank() } ?: L10n.t("cmp.d4.canvas.op.actorAgent")
+        val summary = when {
+            waiting && pending != null -> pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.requestWrite") }
+            t.latestMessage.isNotBlank() -> t.latestMessage
+            else -> L10n.t("cmp.d4.canvas.op.noMessage")
+        }
+        val detail = buildList {
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvBackend"), backend))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvSession"), t.operationId))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvState"), status))
+            if (waiting && pending != null) {
+                add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvPermission"), pending.toolTitle.ifBlank { "?" }))
+            }
+        }
+        out += CanvasOpRow(
+            id = "ai-${t.operationId}",
+            kind = CanvasOpKind.AI,
+            title = t.title,
+            actor = "$backend · ACP",
+            summary = summary,
+            time = clockLabelEpoch(t.updatedAt),
+            status = status,
+            tone = tone,
+            target = CanvasOpTarget.AGENT,
+            aiRunId = t.operationId,
+            detail = detail,
+            note = L10n.t("cmp.d4.canvas.op.noteAi"),
+            sortKey = t.updatedAt,
+        )
+    }
+    if (pending != null && pendingThread < 0) {
+        val title = pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.requestWrite") }
+        out += CanvasOpRow(
+            id = "ai-pending",
+            kind = CanvasOpKind.AI,
+            title = title,
+            actor = "${pending.agentName} · ACP",
+            summary = L10n.t("cmp.d4.canvas.op.pendingSummary"),
+            time = clockLabelEpoch(now),
+            status = opStatusWaiting(),
+            tone = CanvasOpTone.WAITING,
+            target = CanvasOpTarget.AGENT,
+            aiRunId = null,
+            detail = listOf(
+                CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvBackend"), pending.agentName),
+                CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvSession"), pending.sessionId.ifBlank { "?" }),
+                CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvPermission"), title),
+            ),
+            note = L10n.t("cmp.d4.canvas.op.noteAi"),
+            sortKey = now + 1,
+        )
+    }
+
+    // ── 进度日志 → 更新行；最新一条日志里的受管文档在有需要时补一行文档同步 ──
+    val journal = project?.journal.orEmpty()
+    val receipt = updateReceiptFor(lastUpdate, repoName, project)
+    val receiptJournalId = receipt?.journalEntry?.id?.takeIf { it.isNotBlank() }
+    journal.reversed().forEach { j ->
+        val summary = journalSummary(j)
+        val fields = buildList {
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvRepo"), repoName))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvBranch"), j.branch.ifBlank { "?" }))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvAction"), journalModeWord(j.mode)))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvResult"), summary))
+            val c = j.commitCount
+            if (c != null) add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvCommits"),
+                if (c < 0) "?" else c.toString()))
+        }
+        out += CanvasOpRow(
+            id = "journal-${j.id.ifBlank { j.at + "-" + j.mode }}",
+            kind = CanvasOpKind.UPDATE,
+            title = journalTitle(j),
+            actor = j.providerLabel.ifBlank { rulesActor },
+            summary = summary,
+            time = clockLabelIso(j.at),
+            status = opStatusDone(),
+            tone = CanvasOpTone.DONE,
+            target = CanvasOpTarget.DETAIL,
+            detail = fields,
+            note = L10n.t("cmp.d4.canvas.op.noteJournal"),
+            sortKey = epochOfIso(j.at) ?: 0L,
+        )
+    }
+    val receiptDocs = receipt?.docs.orEmpty().filter { it.changed || it.created }
+    val journalDocSource = if (receiptDocs.isEmpty()) {
+        journal.reversed().firstOrNull { !it.docs.isNullOrEmpty() }
+    } else null
+    if (receipt == null || receiptJournalId == null || journal.none { it.id == receiptJournalId }) {
+        receipt?.let { r ->
+            val modeWord = if (r.mode == "deep") L10n.t("update.deepWord") else L10n.t("update.shallowWord")
+            val changedDocs = r.docs.count { it.changed || it.created }
+            val summary = if (r.ok) {
+                L10n.t("cmp.d4.canvas.op.receiptSummary", changedDocs, r.branchCount.takeIf { it >= 0 }?.toString() ?: "?")
+            } else {
+                L10n.t("cmp.d4.canvas.op.failedSummary")
+            }
+            val atMs = epochOfIso(r.at) ?: now
+            out += CanvasOpRow(
+                id = "receipt-${r.at.ifBlank { r.mode }}",
+                kind = CanvasOpKind.UPDATE,
+                title = if (r.mode == "deep") L10n.t("cmp.d4.canvas.op.deepTitle", project?.primaryBranch?.name?.takeIf { it.isNotBlank() } ?: "?")
+                    else L10n.t("cmp.d4.canvas.op.shallowTitle", project?.primaryBranch?.name?.takeIf { it.isNotBlank() } ?: "?"),
+                actor = r.providerLabel.ifBlank { rulesActor },
+                summary = summary,
+                time = if (r.at.isNotBlank()) clockLabelIso(r.at) else clockLabelEpoch(now),
+                status = if (r.ok) opStatusDone() else opStatusFailed(),
+                tone = if (r.ok) CanvasOpTone.DONE else CanvasOpTone.FAILED,
+                target = CanvasOpTarget.DETAIL,
+                detail = listOf(
+                    CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvRepo"), repoName),
+                    CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvAction"), modeWord),
+                    CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvChange"), L10n.t("cmp.d4.canvas.op.docsChanged", changedDocs)),
+                ),
+                note = L10n.t("cmp.d4.canvas.op.noteReceipt"),
+                sortKey = atMs,
+            )
+        }
+    }
+    if (receiptDocs.isNotEmpty()) {
+        val atMs = epochOfIso(receipt?.at) ?: now
+        receiptDocs.take(3).forEach { d: DocChange ->
+            out += docOpRow(
+                id = "receipt-doc-${d.file}-${receipt?.at}",
+                file = d.file,
+                actor = receipt?.providerLabel?.ifBlank { rulesActor } ?: rulesActor,
+                summary = if (d.created) L10n.t("cmp.d4.canvas.op.docCreated") else L10n.t("cmp.d4.canvas.op.docChanged"),
+                time = if (receipt?.at.isNullOrBlank()) clockLabelEpoch(now) else clockLabelIso(receipt?.at),
+                sortKey = atMs - 1,
+            )
+        }
+    } else if (journalDocSource != null) {
+        val j = journalDocSource
+        val atMs = epochOfIso(j.at) ?: 0L
+        (j.docs ?: emptyList()).take(3).forEach { file ->
+            out += docOpRow(
+                id = "journal-doc-${j.id.ifBlank { j.at }}-$file",
+                file = file,
+                actor = j.providerLabel.ifBlank { rulesActor },
+                summary = L10n.t("cmp.d4.canvas.op.docJournalSummary"),
+                time = clockLabelIso(j.at),
+                sortKey = atMs - 1,
+            )
+        }
+    }
+
+    // ── Git：最近反馈 + 分支头事实（前者已记录成功提交时不再重复一条分支头）──
+    var successfulCommitFeedback = false
+    if (gitFeedback != null && gitFeedback.project == repoName) {
+        val op = gitFeedback.op
+        val first = gitFeedback.text.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(72)
+        val title = when {
+            op == "commit" -> L10n.t("cmp.d4.canvas.op.commitTitle", gitFeedback.message?.takeIf { it.isNotBlank() } ?: "?")
+            else -> L10n.t("cmp.d4.canvas.op.gitOpTitle", op)
+        }
+        val summary = first?.takeIf { it.isNotBlank() } ?: if (gitFeedback.ok) opStatusDone() else opStatusFailed()
+        successfulCommitFeedback = op == "commit" && gitFeedback.ok
+        val detail = buildList {
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvRepo"), repoName))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvAction"), op))
+            add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvResult"), summary))
+            gitFeedback.message?.takeIf { it.isNotBlank() }?.let {
+                add(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvMessage"), it.take(160)))
+            }
+        }
+        out += CanvasOpRow(
+            id = "git-${op}-${gitFeedback.at}",
+            kind = CanvasOpKind.GIT,
+            title = title,
+            actor = gitActor,
+            summary = summary,
+            time = clockLabelEpoch(gitFeedback.at),
+            status = if (gitFeedback.ok) opStatusDone() else opStatusFailed(),
+            tone = if (gitFeedback.ok) CanvasOpTone.DONE else CanvasOpTone.FAILED,
+            target = CanvasOpTarget.GIT,
+            detail = detail,
+            note = L10n.t("cmp.d4.canvas.op.noteGit"),
+            sortKey = gitFeedback.at,
+        )
+    }
+    if (!successfulCommitFeedback) {
+        val head = project?.branches?.firstOrNull { it.isCurrent && (it.headShort.isNotBlank() || it.headSubject.isNotBlank()) }
+            ?: project?.branches?.firstOrNull { it.headShort.isNotBlank() || it.headSubject.isNotBlank() }
+        if (project?.isReadable == true && head != null) {
+            val subject = head.headSubject.ifBlank { "?" }
+            val hash = head.headShort.ifBlank { "?" }
+            val branchName = head.name.ifBlank { project.currentBranch?.takeIf { it.isNotBlank() } ?: "?" }
+            val atMs = epochOfIso(head.headDate) ?: 0L
+            out += CanvasOpRow(
+                id = "head-${head.name.ifBlank { head.headShort }}",
+                kind = CanvasOpKind.GIT,
+                title = L10n.t("cmp.d4.canvas.op.gitHeadTitle", subject),
+                actor = gitActor,
+                summary = "$branchName · $hash",
+                time = clockLabelIso(head.headDate).takeIf { it != "?" } ?: head.headAgo.ifBlank { "?" },
+                status = opStatusDone(),
+                tone = CanvasOpTone.DONE,
+                target = CanvasOpTarget.GIT,
+                commitHash = head.headShort.takeIf { it.isNotBlank() },
+                detail = listOf(
+                    CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvBranch"), branchName),
+                    CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvCommit"), subject),
+                    CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvHash"), hash),
+                ),
+                note = L10n.t("cmp.d4.canvas.op.noteHead"),
+                sortKey = atMs,
+            )
+        }
+    }
+
+    return out.sortedWith(compareByDescending<CanvasOpRow> { it.sortKey }).take(20)
+}
+
+private fun docOpRow(id: String, file: String, actor: String, summary: String, time: String, sortKey: Long): CanvasOpRow =
+    CanvasOpRow(
+        id = id,
+        kind = CanvasOpKind.DOC,
+        title = L10n.t("cmp.d4.canvas.op.docTitle", file.ifBlank { "?" }),
+        actor = actor,
+        summary = summary,
+        time = time,
+        status = opStatusDone(),
+        tone = CanvasOpTone.DONE,
+        target = CanvasOpTarget.DETAIL,
+        docFile = file.takeIf { it.isNotBlank() },
+        detail = listOf(
+            CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvFile"), file.ifBlank { "?" }),
+            CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvChange"), summary),
+        ),
+        note = L10n.t("cmp.d4.canvas.op.noteDoc"),
+        sortKey = sortKey,
+    )
+
+fun opFilterOf(kind: CanvasOpKind): CanvasOpFilter? = when (kind) {
+    CanvasOpKind.AI -> CanvasOpFilter.AI
+    CanvasOpKind.UPDATE -> CanvasOpFilter.UPDATE
+    CanvasOpKind.GIT -> CanvasOpFilter.GIT
+    CanvasOpKind.DOC -> CanvasOpFilter.DOC
+}
+
+fun filterOperationRows(rows: List<CanvasOpRow>, filter: CanvasOpFilter): List<CanvasOpRow> =
+    if (filter == CanvasOpFilter.ALL) rows else rows.filter { opFilterOf(it.kind) == filter }
+
+fun operationFilterCounts(rows: List<CanvasOpRow>): Map<CanvasOpFilter, Int> = linkedMapOf(
+    CanvasOpFilter.ALL to rows.size,
+    CanvasOpFilter.AI to rows.count { it.kind == CanvasOpKind.AI },
+    CanvasOpFilter.UPDATE to rows.count { it.kind == CanvasOpKind.UPDATE },
+    CanvasOpFilter.GIT to rows.count { it.kind == CanvasOpKind.GIT },
+    CanvasOpFilter.DOC to rows.count { it.kind == CanvasOpKind.DOC },
+)
+
+// ══════════════════ 执行记录（操作记录派生的紧凑子组件）══════════════════
+
+enum class AgentStepState { DONE, CURRENT_AI, CURRENT_WAIT, FAILED, TODO }
+
+data class CanvasAgentRun(
+    val id: String,
+    val runId: String?,
+    val title: String,
+    val backend: String,
+    val agentLabel: String,
+    val waiting: Boolean,
+    val status: AiOperationStatus?,
+    val kind: AiOperationKind?,
+    val steps: List<String>,
+    val stepDone: Int,
+    val latestMessage: String,
+    val updatedAt: Long,
+    val operationKey: String,
+    val pending: PendingPermission? = null,
+) {
+    val stepTotal: Int get() = steps.size.coerceAtLeast(1)
+    val active: Boolean get() = waiting || status == AiOperationStatus.RUNNING
+}
+
+/**
+ * 执行记录模型：线程日志派生紧凑卡；等待权限挂到运行中的第一条，无运行线程时挂第一条；
+ * 完全没有线程只有 pending 时生成一张合成卡（来自 pending 的真实事实，不虚构线程）。
+ */
+fun canvasAgentRuns(threads: List<ThreadSummary>, pending: PendingPermission?): List<CanvasAgentRun> {
+    val pendingIdx = when {
+        pending == null || threads.isEmpty() -> -1
+        else -> threads.indexOfFirst { it.running }.takeIf { it >= 0 } ?: 0
+    }
+    val runs = threads.mapIndexed { idx, t ->
+        val waiting = pending != null && idx == pendingIdx
+        val steps = threadSteps(t).ifEmpty { listOf(t.title) }.take(4)
+        val total = steps.size.coerceAtLeast(1)
+        val done = when {
+            waiting -> max(0, total - 1)
+            t.status == AiOperationStatus.SUCCEEDED -> total
+            t.status == AiOperationStatus.RUNNING -> max(0, total - 1)
+            t.status == AiOperationStatus.FAILED || t.status == AiOperationStatus.CANCELLED -> 0
+            else -> 0
+        }
+        val backend = t.backend?.takeIf { it.isNotBlank() } ?: L10n.t("cmp.d4.canvas.op.actorAgent")
+        CanvasAgentRun(
+            id = t.operationId,
+            runId = t.operationId,
+            title = t.title.ifBlank { t.kind.name },
+            backend = backend,
+            agentLabel = "$backend · ACP",
+            waiting = waiting,
+            status = t.status,
+            kind = t.kind,
+            steps = steps,
+            stepDone = done,
+            latestMessage = t.latestMessage,
+            updatedAt = t.updatedAt,
+            operationKey = t.operationId.take(10),
+            pending = if (waiting) pending else null,
+        )
+    }
+    if (pending != null && pendingIdx < 0) {
+        val title = pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.requestWrite") }
+        val backend = pending.agentName.ifBlank { L10n.t("cmp.d4.canvas.op.actorAgent") }
+        return runs + CanvasAgentRun(
+            id = "pending-${pending.sessionId.ifBlank { "session" }}",
+            runId = null,
+            title = title,
+            backend = backend,
+            agentLabel = "$backend · ACP",
+            waiting = true,
+            status = null,
+            kind = null,
+            steps = listOf(title),
+            stepDone = 0,
+            latestMessage = pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.waitingWriteConfirm") },
+            updatedAt = System.currentTimeMillis(),
+            operationKey = pending.sessionId.ifBlank { "?" }.take(10),
+            pending = pending,
+        )
+    }
+    return runs
+}
+
+fun agentStepStates(run: CanvasAgentRun): List<AgentStepState> {
+    val total = run.stepTotal
+    return List(total) { i ->
+        when {
+            i < run.stepDone -> AgentStepState.DONE
+            run.waiting && i == total - 1 -> AgentStepState.CURRENT_WAIT
+            run.status == AiOperationStatus.RUNNING && i == total - 1 -> AgentStepState.CURRENT_AI
+            run.status == AiOperationStatus.FAILED && i == total - 1 -> AgentStepState.FAILED
+            else -> AgentStepState.TODO
+        }
+    }
+}
+
+// ══════════════════ 受管文档同步视图 ══════════════════
+
+enum class DocSyncState { CURRENT, MISSING, EMPTY, UNREADABLE, UNKNOWN }
+
+data class DocSyncEntry(
+    val file: String,
+    val exists: Boolean?,
+    val content: String?,
+    val unreadable: Boolean,
+    val state: DocSyncState,
+)
+
+/** 同步视图的文档清单：README/AGENTS/CLAUDE 等按引擎披露顺序，一起渲染、一起保持打开。 */
+fun docSyncEntries(project: Project?, payload: DocsPayload?): List<DocSyncEntry> {
+    val stack = docStack(project, payload) ?: return emptyList()
+    val unreadable = payload?.unreadable.orEmpty().toSet()
+    val contents = payload?.docs.orEmpty().associateBy { it.file }
+    return stack.map { item ->
+        val raw = contents[item.file]
+        val content = raw?.content
+        val bad = item.file in unreadable
+        val state = when {
+            bad -> DocSyncState.UNREADABLE
+            item.exists == false -> DocSyncState.MISSING
+            content != null && content.isBlank() -> DocSyncState.EMPTY
+            item.exists == true || content != null -> DocSyncState.CURRENT
+            else -> DocSyncState.UNKNOWN
+        }
+        DocSyncEntry(item.file, item.exists, content, bad, state)
+    }
+}
+
+fun docSyncDotColorState(entry: DocSyncEntry): DocSyncState = entry.state
+
+fun docSyncInitialSelection(entries: List<DocSyncEntry>, requested: String?): String? =
+    entries.firstOrNull { it.file == requested }?.file
+        ?: entries.firstOrNull { it.file.equals("README.md", ignoreCase = true) }?.file
+        ?: entries.firstOrNull()?.file
+
+fun docSyncSyncedCount(entries: List<DocSyncEntry>): Int = entries.count { it.state == DocSyncState.CURRENT }
+
+// ══════════════════ Git 工作区 / 提交表单 / Git Tree ══════════════════
+
+data class CanvasGitStatus(
+    val branch: String,
+    val clean: Boolean?,
+    val modified: Long?,
+    val untracked: Long?,
+)
+
+fun canvasGitStatus(project: Project?): CanvasGitStatus {
+    if (project == null) return CanvasGitStatus("?", null, null, null)
+    val branch = project.currentBranch?.takeIf { it.isNotBlank() }
+        ?: project.defaultBranch?.takeIf { it.isNotBlank() }
+        ?: "?"
+    if (!project.isReadable) return CanvasGitStatus(branch, null, null, null)
+    val dirty = project.dirty
+    val dirtyOk = dirty?.ok == true
+    // 工作区状态要与提交能力同源：dirty.ok 时用原始 modified/untracked（托管文档修改也算改动，
+    // 否则会出现「有改动 / 0 修改」自相矛盾）；未知脏度才退回 userDirtyCount 或「?」。
+    val mod = if (dirtyOk) dirty!!.modified.takeIf { it >= 0 } ?: project.userDirtyCount?.takeIf { it >= 0 }
+        else project.userDirtyCount?.takeIf { it >= 0 }
+    val untracked = if (dirtyOk) dirty!!.untracked.takeIf { it >= 0 } ?: project.untrackedCount?.takeIf { it >= 0 }
+        else project.untrackedCount?.takeIf { it >= 0 }
+    val clean = when {
+        dirtyOk -> dirty!!.clean
+        mod != null || untracked != null -> (mod ?: 0L) == 0L && (untracked ?: 0L) == 0L
+        else -> null
+    }
+    return CanvasGitStatus(branch, clean, mod, untracked)
+}
+
+private val conventionalPrefix = Regex("^[A-Za-z]+(\\([^)]*\\))?\\s*:")
+
+/** 提交表单的消息拼接：已带 type 前缀时不叠第二层；说明追加空行；空标题返回 null（按钮禁用）。 */
+fun commitMessageFor(type: String, title: String, description: String): String? {
+    val t = title.trim()
+    if (t.isEmpty()) return null
+    val head = if (conventionalPrefix.containsMatchIn(t)) t else "${type.trim().ifBlank { "chore" }}: $t"
+    val d = description.trim()
+    return if (d.isEmpty()) head else "$head\n\n$d"
+}
+
+fun canSubmitInlineCommit(busy: Boolean, message: String?, status: CanvasGitStatus, isGit: Boolean): Boolean =
+    !busy && isGit && message != null && status.clean != true
+
+/** Git 操作白名单（与引擎同源；客户端不扩危险操作）。 */
+val CANVAS_GIT_OPS: List<String> = listOf("pull", "push", "fetch", "stash", "unstash")
+
+// ── Git 最新提交（主面板小栏目）：优先 git log，引擎没给时退回分支头事实（不伪造）──
+
+data class CanvasGitLatest(
+    val hash: String,
+    val subject: String,
+    val refLabel: String,
+    val time: String,
+    val lane: Int,
+)
+
+fun latestGitRows(project: Project?, log: GitLogPayload?, limit: Int = 2): List<CanvasGitLatest> {
+    val commits = log?.commits.orEmpty()
+    if (commits.isNotEmpty()) {
+        val cur = project?.currentBranch.orEmpty()
+        return commits.take(limit).mapIndexed { idx, c ->
+            val refs = parseGitRefs(c.refs, cur)
+            val label = refs.firstOrNull()?.label ?: cur.ifBlank { "?" }
+            CanvasGitLatest(
+                hash = c.short.ifBlank { c.hash.take(7) }.ifBlank { "?" },
+                subject = c.subject.ifBlank { "?" },
+                refLabel = label,
+                time = clockLabelIso(c.date),
+                lane = idx % 2,
+            )
+        }
+    }
+    if (project == null || !project.isReadable) return emptyList()
+    val sorted = project.branches
+        .filter { it.headShort.isNotBlank() || it.headSubject.isNotBlank() }
+        .sortedWith(
+            compareByDescending<Branch> { it.isCurrent }
+                .thenByDescending { epochOfIso(it.headDate) ?: Long.MIN_VALUE }
+                .thenBy { it.name }
+        )
+    val seen = HashSet<String>()
+    val rows = ArrayList<CanvasGitLatest>()
+    sorted.forEach { b ->
+        val key = b.headShort.ifBlank { b.headSubject }
+        if (seen.add(key)) {
+            rows += CanvasGitLatest(
+                hash = b.headShort.ifBlank { "?" },
+                subject = b.headSubject.ifBlank { "?" },
+                refLabel = b.name.ifBlank { "?" },
+                time = clockLabelIso(b.headDate).takeIf { it != "?" } ?: b.headAgo.ifBlank { "?" },
+                lane = rows.size % 2,
+            )
+        }
+    }
+    return rows.take(limit)
+}
+
+// ── Git Tree 模型（父子关系来自引擎 git log 输出；分支泳道由纯函数排版）──
+
+enum class GitRefKind { CURRENT, REMOTE, TAG, BRANCH }
+
+data class GitRefChip(val label: String, val kind: GitRefKind)
+
+data class GitTreeRow(
+    val hash: String,
+    val short: String,
+    val subject: String,
+    val author: String,
+    val time: String,
+    val refs: List<GitRefChip>,
+    val lane: Int,
+    val merge: Boolean,
+)
+
+data class GitTreeEdge(val fromRow: Int, val toRow: Int, val fromLane: Int, val toLane: Int)
+
+data class GitTreeData(
+    val rows: List<GitTreeRow>,
+    val edges: List<GitTreeEdge>,
+    val laneCount: Int,
+    val branchNames: List<String>,
+    val truncated: Boolean,
+)
+
+fun parseGitRefs(raw: List<String>, currentBranch: String): List<GitRefChip> {
+    val parts = raw.flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }
+    return parts.map { r ->
+        when {
+            r.startsWith("HEAD ->") || r == "HEAD" -> GitRefChip(r.replace(" -> ", " → "), GitRefKind.CURRENT)
+            r.startsWith("tag:") || r.startsWith("tag ") -> {
+                val name = r.removePrefix("tag:").removePrefix("tag ").trim()
+                GitRefChip("tag ${name.ifBlank { "?" }}", GitRefKind.TAG)
+            }
+            r.startsWith("origin/") || r.startsWith("upstream/") -> GitRefChip(r, GitRefKind.REMOTE)
+            r == currentBranch -> GitRefChip(r, GitRefKind.CURRENT)
+            else -> GitRefChip(r, GitRefKind.BRANCH)
+        }
+    }
+}
+
+fun buildGitTree(payload: GitLogPayload, currentBranch: String): GitTreeData {
+    val commits = payload.commits
+    if (commits.isEmpty()) {
+        return GitTreeData(emptyList(), emptyList(), 0, payload.branches.map { it.name }.filter { it.isNotBlank() }, payload.truncated == true)
+    }
+    val pending = ArrayList<String?>()
+    val lanes = IntArray(commits.size) { -1 }
+    for (i in commits.indices) {
+        val c = commits[i]
+        var lane = pending.indexOf(c.hash)
+        if (lane < 0) {
+            lane = pending.indexOfFirst { it == null }
+            if (lane < 0) {
+                lane = pending.size
+                pending.add(null)
+            }
+        }
+        lanes[i] = lane
+        // 任何正在等待该提交的泳道都在这里汇合，清空避免陈旧预期误配后续提交
+        for (k in pending.indices) if (pending[k] == c.hash) pending[k] = null
+        val parents = c.parents.filter { it.isNotBlank() }
+        if (parents.isNotEmpty()) {
+            val first = parents.first()
+            val existing = pending.indexOfFirst { it == first }
+            // 父提交已在别的泳道等待（分叉汇合）：本泳道收束，不重复占用
+            pending[lane] = if (existing >= 0 && existing != lane) null else first
+            for (p in parents.drop(1)) {
+                if (pending.contains(p)) continue
+                val free = (0 until pending.size).firstOrNull { k -> k != lane && pending[k] == null } ?: -1
+                if (free >= 0) pending[free] = p else pending.add(p)
+            }
+        }
+    }
+    val indexByHash = HashMap<String, Pair<Int, Int>>()
+    commits.forEachIndexed { i, c ->
+        if (c.hash.isNotBlank()) indexByHash.putIfAbsent(c.hash, i to lanes[i])
+    }
+    val rows = commits.mapIndexed { i, c ->
+        GitTreeRow(
+            hash = c.hash,
+            short = c.short.ifBlank { c.hash.take(7) }.ifBlank { "?" },
+            subject = c.subject.ifBlank { "?" },
+            author = c.author.ifBlank { "?" },
+            time = clockLabelIso(c.date).takeIf { it != "?" } ?: c.date.take(16).ifBlank { "?" },
+            refs = parseGitRefs(c.refs, currentBranch),
+            lane = lanes[i],
+            merge = c.parents.size > 1,
+        )
+    }
+    val edges = ArrayList<GitTreeEdge>()
+    commits.forEachIndexed { i, c ->
+        c.parents.filter { it.isNotBlank() }.forEach { p ->
+            val target = indexByHash[p] ?: return@forEach
+            edges += GitTreeEdge(i, target.first, lanes[i], target.second)
+        }
+    }
+    val branchNames = payload.branches.map { it.name }.filter { it.isNotBlank() }
+        .ifEmpty { listOf(currentBranch.ifBlank { "?" }) }
+    val laneCount = (lanes.maxOrNull() ?: 0) + 1
+    return GitTreeData(rows, edges, laneCount, branchNames, payload.truncated == true)
+}
+
+/** Git Tree 加载失败/引擎不支持时的分支头快照（只展示事实，不画父子连线）。 */
+fun branchHeadSnapshot(project: Project?): List<GitTreeRow> {
+    if (project == null || !project.isReadable) return emptyList()
+    return project.branches
+        .filter { it.headShort.isNotBlank() || it.headSubject.isNotBlank() }
+        .sortedWith(compareByDescending<Branch> { it.isCurrent }.thenByDescending { epochOfIso(it.headDate) ?: Long.MIN_VALUE })
+        .mapIndexed { i, b ->
+            GitTreeRow(
+                hash = b.head,
+                short = b.headShort.ifBlank { "?" },
+                subject = b.headSubject.ifBlank { "?" },
+                author = "?",
+                time = clockLabelIso(b.headDate).takeIf { it != "?" } ?: b.headAgo.ifBlank { "?" },
+                refs = listOf(GitRefChip(b.name.ifBlank { "?" }, if (b.isCurrent) GitRefKind.CURRENT else GitRefKind.BRANCH)),
+                lane = i % 2,
+                merge = false,
+            )
+        }
+}
+
+// ══════════════════ 项目说明（子组件事实摘要）══════════════════
+
+data class CanvasBriefFacts(
+    val docsManaged: Int,
+    val docsCurrent: Int,
+    val docsMissing: Int,
+    val opCount: Int,
+    val aiCount: Int,
+    val gitCount: Int,
+    val latestCommit: CanvasGitLatest?,
+    val pulse: PulseFacts,
+    val coverage: Int?,
+)
+
+fun canvasBriefFacts(project: Project?, docs: DocsPayload?, rows: List<CanvasOpRow>, gitLog: GitLogPayload?): CanvasBriefFacts {
+    val entries = docSyncEntries(project, docs)
+    val latest = latestGitRows(project, gitLog, limit = 1).firstOrNull()
+    return CanvasBriefFacts(
+        docsManaged = entries.size,
+        docsCurrent = entries.count { it.state == DocSyncState.CURRENT },
+        docsMissing = entries.count { it.state == DocSyncState.MISSING },
+        opCount = rows.size,
+        aiCount = rows.count { it.kind == CanvasOpKind.AI },
+        gitCount = rows.count { it.kind == CanvasOpKind.GIT },
+        latestCommit = latest,
+        pulse = pulseFacts(project),
+        coverage = docCoveragePercent(project),
+    )
+}

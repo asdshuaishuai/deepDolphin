@@ -295,7 +295,7 @@ class DesktopV4Test {
         assertEquals(174, DesktopDims.RepoCardHeight)
         assertEquals(100, DesktopDims.MilestoneCardHeight)
         assertEquals(292, DesktopDims.MilestoneDetailWidth)
-        assertEquals(900f, CANVAS_W)
+        assertEquals(920f, CANVAS_W)
         assertEquals(620f, CANVAS_H)
         // 14 套皮肤都有专属签名（不允许落进统一兜底；14 个映射互不相同）
         val flavors = Skins.all.map { d4SkinFlavor(it.id) }

@@ -1,0 +1,38 @@
+{
+  "project": "gameflow",
+  "ok": true,
+  "branch": "main",
+  "branches": [
+    {
+      "name": "main",
+      "current": true,
+      "head": "aee5ef31"
+    }
+  ],
+  "commits": [
+    {
+      "hash": "aee5ef31a0bb77e24445b7f69eb9014085442550",
+      "short": "aee5ef3",
+      "author": "kelthas",
+      "date": "2026-12-16T10:47:40+08:00",
+      "subject": "docs: add MIT license and open source metadata",
+      "parents": [
+        "64a4ad2554fdb163c61a13be70961be9eefc5366"
+      ],
+      "refs": [
+        "HEAD -> main",
+        "origin/main"
+      ]
+    },
+    {
+      "hash": "64a4ad2554fdb163c61a13be70961be9eefc5366",
+      "short": "64a4ad2",
+      "author": "kelthas",
+      "date": "2026-12-16T10:42:58+08:00",
+      "subject": "feat: initial GameFlow workflow client",
+      "parents": [],
+      "refs": []
+    }
+  ],
+  "truncated": false
+}
