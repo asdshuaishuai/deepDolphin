@@ -935,7 +935,7 @@ internal val L10N_CMP_ZH_CN: Map<String, String> = mapOf(
     "cmp.d4.canvas.tree.order" to "父子关系 · 时间倒序",
     "cmp.d4.canvas.tree.retry" to "重试读取",
     "cmp.d4.canvas.tree.unavailable" to "引擎暂不支持结构化 Git Tree：%s（只读历史需引擎提供 git log --json）",
-    "cmp.d4.canvas.stageHint" to "拖动空白平移画布 · 点击内容在画板展开关联子组件 · 连线指向来源 · Esc 收起"
+    "cmp.d4.canvas.stageHint" to "拖动空白平移画布 · 点击内容可在画板展开多个子组件 · 连线指向来源 · Esc 收起最近面板"
 )
 
 /** CMP 特有键 · English。 */
@@ -1840,7 +1840,7 @@ internal val L10N_CMP_EN: Map<String, String> = mapOf(
     "cmp.d4.canvas.tree.order" to "Parentage · newest first",
     "cmp.d4.canvas.tree.retry" to "Retry",
     "cmp.d4.canvas.tree.unavailable" to "The engine does not support structured Git Tree yet: %s (read-only history needs git log --json from the engine)",
-    "cmp.d4.canvas.stageHint" to "Drag empty space to pan · click content to expand a linked panel · wires point to the source · Esc closes"
+    "cmp.d4.canvas.stageHint" to "Drag empty space to pan · click content to expand multiple linked panels on the board · wires point to the source · Esc closes the latest panel"
 )
 
 /** CMP 特有键 · 繁體中文。 */
@@ -2745,7 +2745,7 @@ internal val L10N_CMP_ZH_TW: Map<String, String> = mapOf(
     "cmp.d4.canvas.tree.order" to "父子關系 · 時間倒序",
     "cmp.d4.canvas.tree.retry" to "重試讀取",
     "cmp.d4.canvas.tree.unavailable" to "引擎暫不支持結構化 Git Tree：%s（只讀歷史需引擎提供 git log --json）",
-    "cmp.d4.canvas.stageHint" to "拖動空白平移画布 · 點击内容在画板展開關联子組件 · 連線指向來源 · Esc 收起"
+    "cmp.d4.canvas.stageHint" to "拖動空白平移畫布 · 點擊內容可在畫板展開多個子元件 · 連線指向來源 · Esc 收起最近面板"
 )
 
 /** CMP 特有键 · 日本語。 */
@@ -3650,5 +3650,5 @@ internal val L10N_CMP_JA: Map<String, String> = mapOf(
     "cmp.d4.canvas.tree.order" to "Parentage · newest first",
     "cmp.d4.canvas.tree.retry" to "Retry",
     "cmp.d4.canvas.tree.unavailable" to "The engine does not support structured Git Tree yet: %s (read-only history needs git log --json from the engine)",
-    "cmp.d4.canvas.stageHint" to "Drag empty space to pan · click content to expand a linked panel · wires point to the source · Esc closes"
+    "cmp.d4.canvas.stageHint" to "空白をドラッグで移動 · 内容クリックで複数の関連パネルを展開 · 線は出典を指す · Esc で直近のパネルを閉じる"
 )

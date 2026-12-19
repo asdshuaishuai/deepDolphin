@@ -45,6 +45,7 @@ import kotlin.concurrent.thread
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -214,19 +215,26 @@ class DesktopCanvasUiTest {
             assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.missingPlaceholder")), "点击 CLAUDE.md 标签后应定位到缺失占位")
             capture(captureDir, "ui-doc-sync-claude")
 
-            // 关闭后打开 Git 操作 → 提交表单
-            onNodeWithContentDescription(L10n.t("common.close")).performClick()
-            settle()
+            // 不关文档面板，直接点 Git 胶囊：同一仓库同时打开多个子面板（并排、各自连线）
             onNodeWithText(gitPill, useUnmergedTree = true).performClick()
             settle()
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "应展开 Git 操作子组件")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.title")), "打开 Git 面板后文档面板应仍然保留")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "应新增 Git 操作子组件并与文档面板并排")
+            val closeButtons = onAllNodesWithContentDescription(L10n.t("common.close"), useUnmergedTree = true)
+            assertEquals(2, closeButtons.fetchSemanticsNodes().size, "应有两个面板各自的关闭按钮")
+            capture(captureDir, "ui-multi-panel")
+            // 只关文档面板，Git 面板保留
+            closeButtons[0].performClick()
+            settle()
+            assertFalse(hasAnyText(L10n.t("cmp.d4.canvas.doc.title")), "关闭文档面板后不应残留")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "关闭文档面板不应影响同时打开的 Git 面板")
             capture(captureDir, "ui-git")
             onNodeWithText(L10n.t("cmp.d4.canvas.git.commitEntry"), useUnmergedTree = true).performClick()
             settle()
             assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.commitSubmit")), "提交表单应内联在 Git 子组件里")
             assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.commitType")), "提交表单应显示类型 chips")
             capture(captureDir, "ui-commit-form")
-            // 不实际提交（避免写仓库）：关闭子组件，再从 Git 最新提交小栏目打开 Git Tree
+            // 不实际提交（避免写仓库）：关闭 Git 子组件，再从 Git 最新提交小栏目打开 Git Tree
             onNodeWithContentDescription(L10n.t("common.close")).performClick()
             settle()
             onNodeWithText(L10n.t("cmp.d4.canvas.git.fullTree"), useUnmergedTree = true).performClick()

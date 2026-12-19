@@ -111,7 +111,17 @@ data class ActiveChild(
     val runId: String? = null,
     val opId: String? = null,
     val hash: String? = null,
-)
+) {
+    /** 同一类面板的可替换键：文档同步/ Git / Git Tree / 项目说明各唯一；操作详情与每次 Agent 执行可并存。 */
+    val panelKey: String get() = when (kind) {
+        CanvasChildKind.DOC -> "doc"
+        CanvasChildKind.GIT -> "git"
+        CanvasChildKind.GITTREE -> "gittree"
+        CanvasChildKind.BRIEF -> "brief"
+        CanvasChildKind.OP_DETAIL -> "op:${opId ?: sourceKey ?: "?"}"
+        CanvasChildKind.AGENT -> "agent:${runKey ?: runId ?: opId ?: "pending"}"
+    }
+}
 
 private fun resolveSourceRect(
     active: ActiveChild,
@@ -243,46 +253,62 @@ fun DesktopCanvasPage(
     var filter by remember(repoName) { mutableStateOf(CanvasOpFilter.ALL) }
     val counts = remember(opRows) { operationFilterCounts(opRows) }
     val filteredRows = remember(opRows, filter) { filterOperationRows(opRows, filter) }
-    var activeChild by remember(repoName) { mutableStateOf<ActiveChild?>(null) }
-    val childOpen = activeChild != null
-    // 筛选把当前来源行藏掉时收起子组件（与设计稿「来源不可见则收起」一致）。
-    LaunchedEffect(filter, opRows, activeChild) {
-        val cur = activeChild
-        if (cur != null && cur.source == CanvasChildSource.OP_ROW && cur.sourceKey != null) {
-            if (filteredRows.none { it.id == cur.sourceKey } && opRows.none { it.id == cur.sourceKey }) activeChild = null
-        }
-    }
-    var zoomFactor by remember(repoName) { mutableStateOf(1f) }
-    var pan by remember(repoName) { mutableStateOf(Offset.Zero) }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
-    val scene = remember(childOpen) { canvasScene(childOpen) }
-    val geo = sceneGeometry(viewport.width.toFloat(), viewport.height.toFloat(), zoomFactor, pan.x, pan.y, childOpen)
-    fun fit() { zoomFactor = 1f; pan = Offset.Zero }
+    // 画板可同时展开多个子组件：按 panelKey 去重，点击未打开的新来源就追加一个面板。
+    var openChildren by remember(repoName) { mutableStateOf<List<ActiveChild>>(emptyList()) }
+    var focusedKey by remember(repoName) { mutableStateOf<String?>(null) }
+    val panelCount = openChildren.size
+    val panelOpen = panelCount > 0
+    // 平移/缩放存 State 对象、只在 graphicsLayer / 指针回调 / 独立重组域里读；
+    // 拖拽与滚轮不再重组整棵画布树（旧实现每帧改 composition 里的 geo，整页重组导致卡顿）。
+    val zoomState = remember(repoName) { mutableStateOf(1f) }
+    val panState = remember(repoName) { mutableStateOf(Offset.Zero) }
+    val viewportState = remember { mutableStateOf(IntSize.Zero) }
+    val scene = remember(panelCount) { canvasScene(panelCount) }
+    fun fit() { zoomState.value = 1f; panState.value = Offset.Zero }
     fun zoomBy(factor: Float) {
-        val w = viewport.width.toFloat()
-        val h = viewport.height.toFloat()
+        val vp = viewportState.value
+        val w = vp.width.toFloat()
+        val h = vp.height.toFloat()
         if (w > 0f && h > 0f) {
-            val (nz, np) = sceneZoomAtPoint(w, h, zoomFactor, pan.x, pan.y, factor, Offset(w / 2f, h / 2f), childOpen)
-            zoomFactor = nz
-            pan = np
+            val p = panState.value
+            val (nz, np) = sceneZoomAtPoint(w, h, zoomState.value, p.x, p.y, factor, Offset(w / 2f, h / 2f), panelCount)
+            zoomState.value = nz
+            panState.value = np
         }
     }
-    LaunchedEffect(childOpen) { fit() }
+    fun openPanel(child: ActiveChild) {
+        val key = child.panelKey
+        openChildren = if (openChildren.any { it.panelKey == key }) {
+            openChildren.map { if (it.panelKey == key) child else it }
+        } else openChildren + child
+        focusedKey = key
+    }
+    fun closePanel(key: String) {
+        openChildren = openChildren.filterNot { it.panelKey == key }
+        if (focusedKey == key) focusedKey = openChildren.lastOrNull()?.panelKey
+    }
+    LaunchedEffect(panelCount) { fit() }
     LaunchedEffect(repoName) { model.loadGitLog(repoName) }
 
-    val sourceRect = activeChild?.let { resolveSourceRect(it, layout, filteredRows, docEntries, runs) }
-    val sourceZone = sourceRect?.let { canvasSourceZone(it) }
-    val activeAccent = activeChild?.let { childAccent(it, runs, opRows) } ?: Palette.Accent
+    val resolvedSources = remember(openChildren, layout, filteredRows, docEntries, runs) {
+        openChildren.associate { it.panelKey to resolveSourceRect(it, layout, filteredRows, docEntries, runs) }
+    }
+    val activeDoc = openChildren.lastOrNull { it.kind == CanvasChildKind.DOC }?.doc
+    val activeRunIds = remember(openChildren, runs) {
+        openChildren.filter { it.kind == CanvasChildKind.AGENT }
+            .mapNotNull { resolveActiveRun(it, runs)?.id }.toSet()
+    }
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(activeChild) { if (activeChild != null) runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(panelCount, focusedKey) { if (panelOpen) runCatching { focusRequester.requestFocus() } }
 
     Column(
         Modifier.fillMaxSize()
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && activeChild != null) {
-                    activeChild = null
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && panelOpen) {
+                    val key = focusedKey ?: openChildren.lastOrNull()?.panelKey
+                    if (key != null) closePanel(key)
                     true
                 } else false
             }
@@ -296,7 +322,10 @@ fun DesktopCanvasPage(
             metaLine = metaLine,
             graphRendering = graphRendering,
             refreshing = refreshing,
-            zoomPercent = (geo.scale * 100).roundToInt(),
+            zoomPercent = {
+                val vp = viewportState.value
+                (sceneScale(vp.width.toFloat(), vp.height.toFloat(), zoomState.value, panelCount) * 100).roundToInt()
+            },
             onZoomOut = { zoomBy(0.9f) },
             onZoomIn = { zoomBy(1.1f) },
             onFit = { fit() },
@@ -332,8 +361,8 @@ fun DesktopCanvasPage(
                 .background(if (flavor.isGlassy()) Palette.BgBase.copy(alpha = 0.45f) else Palette.BgBase)
                 .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.panel))
                 .clipToBounds()
-                .onSizeChanged { viewport = it }
-                .pointerInput(repoName, childOpen) {
+                .onSizeChanged { viewportState.value = it }
+                .pointerInput(repoName, panelCount) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -342,56 +371,47 @@ fun DesktopCanvasPage(
                                 val delta = change.scrollDelta
                                 if (delta.x == 0f && delta.y == 0f) continue
                                 event.changes.forEach { it.consume() }
-                                val w = viewport.width.toFloat()
-                                val h = viewport.height.toFloat()
+                                val vp = viewportState.value
+                                val w = vp.width.toFloat()
+                                val h = vp.height.toFloat()
                                 if (w <= 0f || h <= 0f) continue
+                                val curPan = panState.value
                                 val zoomModifier = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
                                 if (zoomModifier) {
                                     if (delta.y != 0f) {
                                         val factor = if (delta.y < 0f) 1.08f else 0.92f
-                                        val (nextZoom, nextPan) = sceneZoomAtPoint(w, h, zoomFactor, pan.x, pan.y, factor, change.position, childOpen)
-                                        zoomFactor = nextZoom
-                                        pan = nextPan
+                                        val (nextZoom, nextPan) = sceneZoomAtPoint(
+                                            w, h, zoomState.value, curPan.x, curPan.y, factor, change.position, panelCount,
+                                        )
+                                        zoomState.value = nextZoom
+                                        panState.value = nextPan
                                     }
                                 } else {
-                                    val g = sceneGeometry(w, h, zoomFactor, pan.x, pan.y, childOpen)
-                                    val nextX = pan.x - delta.x * 48f
-                                    val nextY = pan.y - delta.y * 48f
-                                    val sc = canvasScene(childOpen)
+                                    val g = sceneGeometry(w, h, zoomState.value, curPan.x, curPan.y, panelCount)
+                                    val nextX = curPan.x - delta.x * 48f
+                                    val nextY = curPan.y - delta.y * 48f
+                                    val sc = canvasScene(panelCount)
                                     val c = clampPan(g.centeredX + nextX, g.centeredY + nextY, sc.width * g.scale, sc.height * g.scale, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
-                                    pan = Offset(c.first - g.centeredX, c.second - g.centeredY)
+                                    panState.value = Offset(c.first - g.centeredX, c.second - g.centeredY)
                                 }
                             }
                         }
                     }
                 }
-                .pointerInput(repoName, childOpen) {
+                .pointerInput(repoName, panelCount) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        val w = viewport.width.toFloat()
-                        val h = viewport.height.toFloat()
+                        val vp = viewportState.value
+                        val w = vp.width.toFloat()
+                        val h = vp.height.toFloat()
                         if (w <= 0f || h <= 0f) return@detectDragGestures
-                        val g = sceneGeometry(w, h, zoomFactor, pan.x, pan.y, childOpen)
-                        val nextX = pan.x + drag.x
-                        val nextY = pan.y + drag.y
-                        val sc = canvasScene(childOpen)
+                        val curPan = panState.value
+                        val g = sceneGeometry(w, h, zoomState.value, curPan.x, curPan.y, panelCount)
+                        val nextX = curPan.x + drag.x
+                        val nextY = curPan.y + drag.y
+                        val sc = canvasScene(panelCount)
                         val c = clampPan(g.centeredX + nextX, g.centeredY + nextY, sc.width * g.scale, sc.height * g.scale, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
-                        pan = Offset(c.first - g.centeredX, c.second - g.centeredY)
-                    }
-                }
-                .pointerInput(repoName, childOpen) {
-                    detectTapGestures { pos ->
-                        if (!childOpen) return@detectTapGestures
-                        val w = viewport.width.toFloat()
-                        val h = viewport.height.toFloat()
-                        if (w <= 0f || h <= 0f) return@detectTapGestures
-                        val g = sceneGeometry(w, h, zoomFactor, pan.x, pan.y, true)
-                        val sc = canvasScene(true)
-                        val left = g.offsetX
-                        val top = g.offsetY
-                        val right = left + sc.width * g.scale
-                        val bottom = top + sc.height * g.scale
-                        if (pos.x < left || pos.x > right || pos.y < top || pos.y > bottom) activeChild = null
+                        panState.value = Offset(c.first - g.centeredX, c.second - g.centeredY)
                     }
                 },
         ) {
@@ -405,11 +425,16 @@ fun DesktopCanvasPage(
                     val placeable = measurable.measure(Constraints.fixed(w, h))
                     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
                 }.graphicsLayer {
+                    val vp = viewportState.value
+                    val g = sceneGeometry(
+                        vp.width.toFloat(), vp.height.toFloat(),
+                        zoomState.value, panState.value.x, panState.value.y, panelCount,
+                    )
                     transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = geo.scale
-                    scaleY = geo.scale
-                    translationX = geo.offsetX
-                    translationY = geo.offsetY
+                    scaleX = g.scale
+                    scaleY = g.scale
+                    translationX = g.offsetX
+                    translationY = g.offsetY
                 },
             ) {
                 // ── 根画板 920×620 ──
@@ -446,12 +471,12 @@ fun DesktopCanvasPage(
                     }
                     CanvasObjectHost(layout.getValue(CanvasObjectId.BRIEF)) {
                         BriefNoteCard(onBrief = {
-                            activeChild = ActiveChild(
+                            openPanel(ActiveChild(
                                 kind = CanvasChildKind.BRIEF,
                                 source = CanvasChildSource.BRIEF_LINK,
                                 sourceLabel = L10n.t("cmp.d4.canvas.brief.fromNote"),
                                 sourceRect = briefLinkRect(layout),
-                            )
+                            ))
                         })
                     }
                     CanvasObjectHost(layout.getValue(CanvasObjectId.STAMP)) {
@@ -463,22 +488,22 @@ fun DesktopCanvasPage(
                             rows = filteredRows,
                             counts = counts,
                             filter = filter,
-                            activeChild = activeChild,
+                            openChildren = openChildren,
                             gitLog = gitLog,
                             hasAgents = hasAgents,
                             busy = busy,
                             onFilter = { filter = it },
                             onGitPill = {
-                                activeChild = ActiveChild(
+                                openPanel(ActiveChild(
                                     kind = CanvasChildKind.GIT,
                                     source = CanvasChildSource.GIT_PILL,
                                     sourceLabel = L10n.t("cmp.d4.canvas.git.fromPill"),
                                     sourceRect = gitPillRect(layout),
-                                )
+                                ))
                             },
                             onRow = { row, index ->
                                 val rect = opRowRect(layout, index)
-                                activeChild = when (row.target) {
+                                openPanel(when (row.target) {
                                     CanvasOpTarget.AGENT -> ActiveChild(
                                         kind = CanvasChildKind.AGENT,
                                         source = CanvasChildSource.OP_ROW,
@@ -502,10 +527,10 @@ fun DesktopCanvasPage(
                                         sourceRect = rect,
                                         opId = row.id,
                                     )
-                                }
+                                })
                             },
                             onLatestRow = { hash, index ->
-                                activeChild = ActiveChild(
+                                openPanel(ActiveChild(
                                     kind = CanvasChildKind.GITTREE,
                                     source = CanvasChildSource.GIT_ROW,
                                     sourceKey = hash,
@@ -513,11 +538,11 @@ fun DesktopCanvasPage(
                                     sourceLabel = L10n.t("cmp.d4.canvas.git.fromMini"),
                                     sourceRect = gitLatestRowRect(layout, index),
                                     hash = hash,
-                                )
+                                ))
                             },
                             onGitTreeLink = {
                                 val first = latestRows.firstOrNull()
-                                activeChild = ActiveChild(
+                                openPanel(ActiveChild(
                                     kind = CanvasChildKind.GITTREE,
                                     source = CanvasChildSource.GIT_ROW,
                                     sourceKey = first?.hash,
@@ -525,7 +550,7 @@ fun DesktopCanvasPage(
                                     sourceLabel = L10n.t("cmp.d4.canvas.git.fromTreeLink"),
                                     sourceRect = latestRows.firstOrNull()?.let { gitLatestRowRect(layout, 0) } ?: gitMiniRect(layout),
                                     hash = first?.hash,
-                                )
+                                ))
                             },
                         )
                     }
@@ -534,10 +559,10 @@ fun DesktopCanvasPage(
                             runs = runs,
                             layout = layout,
                             busy = busy,
-                            activeRunId = activeChild?.takeIf { it.kind == CanvasChildKind.AGENT }?.let { resolveActiveRun(it, runs)?.id },
+                            activeRunIds = activeRunIds,
                             onStop = { model.stopUpdate() },
                             onOpenRun = { run, index ->
-                                activeChild = ActiveChild(
+                                openPanel(ActiveChild(
                                     kind = CanvasChildKind.AGENT,
                                     source = CanvasChildSource.AGENT_CARD,
                                     sourceKey = run.id,
@@ -545,7 +570,7 @@ fun DesktopCanvasPage(
                                     sourceRect = agentCardRect(layout, index),
                                     runKey = run.id,
                                     runId = run.runId,
-                                )
+                                ))
                             },
                         )
                     }
@@ -553,16 +578,16 @@ fun DesktopCanvasPage(
                         DocsStackCard(
                             entries = docEntries,
                             layout = layout,
-                            activeDoc = activeChild?.takeIf { it.kind == CanvasChildKind.DOC }?.doc,
+                            activeDoc = activeDoc,
                             onOpenDoc = { entry, index ->
-                                activeChild = ActiveChild(
+                                openPanel(ActiveChild(
                                     kind = CanvasChildKind.DOC,
                                     source = CanvasChildSource.DOC_ROW,
                                     sourceKey = entry.file,
                                     sourceLabel = L10n.t("cmp.d4.canvas.doc.fromStack", docEntries.size),
                                     sourceRect = docRowRect(layout, index),
                                     doc = entry.file,
-                                )
+                                ))
                             },
                         )
                     }
@@ -573,82 +598,82 @@ fun DesktopCanvasPage(
                         layout = layout,
                         rows = filteredRows,
                         runs = runs,
-                        activeChild = activeChild,
+                        openChildren = openChildren,
                     )
                 }
 
-                // ── 右侧关联子组件（316×620，非弹窗）──
-                val ac = activeChild
-                if (ac != null) {
-                    val childRect = scene.child
-                    if (childRect != null) {
-                        val enter = remember(ac) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
-                        LaunchedEffect(ac) {
-                            if (Motion.reducedMotion) enter.snapTo(1f)
-                            else enter.animateTo(1f, tween(Motion.duration(220), easing = Motion.easeOut))
-                        }
-                        val childShape = RoundedCornerShape(Radius.panel)
-                        Box(
-                            Modifier.offset(childRect.x.dp, childRect.y.dp).size(CANVAS_CHILD_W.dp, CANVAS_H.dp)
-                                .graphicsLayer {
-                                    alpha = enter.value
-                                    translationX = (1f - enter.value) * 8.dp.toPx()
-                                }
-                                .skinShadow(Radius.panel)
-                                .clip(childShape)
-                                .background(Palette.Panel)
-                                .border(
-                                    Material.borderWidth,
-                                    activeAccent.copy(alpha = 0.42f).compositeOver(Palette.Stroke),
-                                    childShape,
-                                ),
-                        ) {
-                            key(ac.kind, ac.sourceKey, ac.doc, ac.runKey, ac.hash) {
-                                CanvasChildHost(
-                                    active = ac,
-                                    accent = activeAccent,
-                                    repoName = repoName,
-                                    project = liveProject,
-                                    docs = docsPayload,
-                                    docEntries = docEntries,
-                                    rows = opRows,
-                                    runs = runs,
-                                    gitLog = gitLog,
-                                    gitLogState = gitLogState,
-                                    pending = pendingPermission,
-                                    gitStatus = gitStatus,
-                                    gitFeedback = fbModel,
-                                    busy = busy,
-                                    onClose = { activeChild = null },
-                                    onOpenDoc = { file ->
-                                        activeChild = ActiveChild(
-                                            kind = CanvasChildKind.DOC,
-                                            source = ac.source,
-                                            sourceKey = ac.sourceKey,
-                                            sourceLabel = L10n.t("cmp.d4.canvas.doc.fromOp", file),
-                                            sourceRect = ac.sourceRect,
-                                            doc = file,
-                                        )
-                                    },
-                                    onRetryGitLog = { model.loadGitLog(repoName, force = true) },
-                                    onGitOp = { op -> model.gitOp(op, repoName) },
-                                    onCommit = { msg -> model.gitOp("commit", repoName, msg) },
-                                    onRunBrief = { focus -> model.runBrief(repoName, focus) },
-                                    onStop = { model.stopUpdate() },
-                                )
+                // ── 右侧关联子组件（多面板并排，316×620/个，非弹窗）──
+                openChildren.forEachIndexed { panelIndex, child ->
+                    val childRect = scene.children.getOrNull(panelIndex) ?: return@forEachIndexed
+                    val accent = childAccent(child, runs, opRows)
+                    val focused = child.panelKey == focusedKey
+                    val enter = remember(child.panelKey) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
+                    LaunchedEffect(child.panelKey) {
+                        if (Motion.reducedMotion) enter.snapTo(1f)
+                        else enter.animateTo(1f, tween(Motion.duration(220), easing = Motion.easeOut))
+                    }
+                    val childShape = RoundedCornerShape(Radius.panel)
+                    Box(
+                        Modifier.offset(childRect.x.dp, childRect.y.dp).size(CANVAS_CHILD_W.dp, CANVAS_H.dp)
+                            .graphicsLayer {
+                                alpha = enter.value
+                                translationX = (1f - enter.value) * 8.dp.toPx()
                             }
+                            .skinShadow(Radius.panel)
+                            .clip(childShape)
+                            .background(Palette.Panel)
+                            .border(
+                                Material.borderWidth,
+                                accent.copy(alpha = if (focused) 0.62f else 0.38f).compositeOver(Palette.Stroke),
+                                childShape,
+                            ),
+                    ) {
+                        key(child.kind, child.sourceKey, child.doc, child.runKey, child.hash) {
+                            CanvasChildHost(
+                                active = child,
+                                accent = accent,
+                                repoName = repoName,
+                                project = liveProject,
+                                docs = docsPayload,
+                                docEntries = docEntries,
+                                rows = opRows,
+                                runs = runs,
+                                gitLog = gitLog,
+                                gitLogState = gitLogState,
+                                pending = pendingPermission,
+                                gitStatus = gitStatus,
+                                gitFeedback = fbModel,
+                                busy = busy,
+                                onClose = { closePanel(child.panelKey) },
+                                onOpenDoc = { file ->
+                                    openPanel(ActiveChild(
+                                        kind = CanvasChildKind.DOC,
+                                        source = child.source,
+                                        sourceKey = child.sourceKey,
+                                        sourceLabel = L10n.t("cmp.d4.canvas.doc.fromOp", file),
+                                        sourceRect = child.sourceRect,
+                                        doc = file,
+                                    ))
+                                },
+                                onRetryGitLog = { model.loadGitLog(repoName, force = true) },
+                                onGitOp = { op -> model.gitOp(op, repoName) },
+                                onCommit = { msg -> model.gitOp("commit", repoName, msg) },
+                                onRunBrief = { focus -> model.runBrief(repoName, focus) },
+                                onStop = { model.stopUpdate() },
+                            )
                         }
                     }
                 }
 
-                // ── 活动连线（在根画板与子组件上层；端口落在子组件左缘）──
-                val wireChild = activeChild
-                if (wireChild != null && sourceRect != null) {
+                // ── 活动连线：每个已打开面板各一条（端口落在对应子组件左缘）──
+                openChildren.forEachIndexed { panelIndex, child ->
+                    val src = resolvedSources[child.panelKey] ?: return@forEachIndexed
                     ActiveWireOverlay(
-                        key = "${wireChild.kind}-${wireChild.sourceKey}-${wireChild.hash}",
-                        sourceRect = sourceRect,
-                        zone = sourceZone ?: CanvasSourceZone.CENTER,
-                        color = activeAccent,
+                        key = child.panelKey,
+                        sourceRect = src,
+                        panelIndex = panelIndex,
+                        zone = canvasSourceZone(src),
+                        color = childAccent(child, runs, opRows),
                     )
                 }
             }
@@ -675,13 +700,14 @@ private fun CanvasPageHeader(
     metaLine: String,
     graphRendering: String?,
     refreshing: Boolean,
-    zoomPercent: Int,
+    zoomPercent: () -> Int,
     onZoomOut: () -> Unit,
     onZoomIn: () -> Unit,
     onFit: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val headerShape = RoundedCornerShape(Radius.panel)
+    val zoomPercentText = "${zoomPercent()}%"
     Row(
         Modifier.fillMaxWidth().height(50.dp).clip(headerShape)
             .background(Palette.Panel)
@@ -735,7 +761,7 @@ private fun CanvasPageHeader(
             Box(Modifier.width(1.dp).height(14.dp).background(Palette.Stroke))
             ZoomGlyphButton(minus = true, onClick = onZoomOut, description = L10n.t("cmp.d4.canvas.zoomOut"))
             Text(
-                "$zoomPercent%",
+                zoomPercentText,
                 style = Type.label.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp),
                 color = Palette.TextPrimary,
                 modifier = Modifier.width(36.dp).padding(horizontal = 2.dp),
@@ -905,14 +931,14 @@ private fun DrawScope.roundedOrthoPath(raw: List<Offset>, radius: Float): Path {
 }
 
 @Composable
-private fun ActiveWireOverlay(key: String, sourceRect: CanvasRect, zone: CanvasSourceZone, color: Color) {
+private fun ActiveWireOverlay(key: String, sourceRect: CanvasRect, panelIndex: Int, zone: CanvasSourceZone, color: Color) {
     val enter = remember(key) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
     LaunchedEffect(key) {
         if (Motion.reducedMotion) enter.snapTo(1f)
         else enter.animateTo(1f, tween(Motion.duration(220), easing = Motion.easeOut))
     }
     Canvas(Modifier.fillMaxSize()) {
-        val wire = canvasWire(sourceRect, zone)
+        val wire = canvasWire(sourceRect, zone, panelIndex)
         val d = density
         val pts = wire.points.map { Offset(it.x * d, it.y * d) }
         val alpha = enter.value
@@ -937,7 +963,7 @@ private fun SheetWiresOverlay(
     layout: Map<CanvasObjectId, CanvasRect>,
     rows: List<CanvasOpRow>,
     runs: List<CanvasAgentRun>,
-    activeChild: ActiveChild?,
+    openChildren: List<ActiveChild>,
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val d = density
@@ -946,7 +972,7 @@ private fun SheetWiresOverlay(
             if (row.kind != CanvasOpKind.AI) return@forEachIndexed
             val r = opRowRect(layout, idx)
             if (r.y + r.h > miniTop) return@forEachIndexed
-            if (activeChild?.source == CanvasChildSource.OP_ROW && activeChild.sourceKey == row.id) return@forEachIndexed
+            if (openChildren.any { it.source == CanvasChildSource.OP_ROW && it.sourceKey == row.id }) return@forEachIndexed
             val runIdx = runs.indexOfFirst { it.runId != null && it.runId == row.aiRunId }
                 .takeIf { it >= 0 } ?: runs.indexOfFirst { it.waiting }
             if (runIdx < 0 || runIdx > 1) return@forEachIndexed
@@ -1335,7 +1361,7 @@ private fun OperationLogPanel(
     rows: List<CanvasOpRow>,
     counts: Map<CanvasOpFilter, Int>,
     filter: CanvasOpFilter,
-    activeChild: ActiveChild?,
+    openChildren: List<ActiveChild>,
     gitLog: canopy.engine.GitLogPayload?,
     hasAgents: Boolean,
     busy: Boolean,
@@ -1449,7 +1475,7 @@ private fun OperationLogPanel(
                 rows.forEachIndexed { idx, row ->
                     CanvasOpRowView(
                         row = row,
-                        selected = activeChild?.let { it.source == CanvasChildSource.OP_ROW && it.sourceKey == row.id } == true,
+                        selected = openChildren.any { it.source == CanvasChildSource.OP_ROW && it.sourceKey == row.id },
                         onClick = { onRow(row, idx) },
                     )
                 }
@@ -1704,7 +1730,7 @@ private fun AgentLaneCard(
     runs: List<CanvasAgentRun>,
     layout: Map<CanvasObjectId, CanvasRect>,
     busy: Boolean,
-    activeRunId: String?,
+    activeRunIds: Set<String>,
     onStop: () -> Unit,
     onOpenRun: (run: CanvasAgentRun, index: Int) -> Unit,
 ) {
@@ -1767,7 +1793,7 @@ private fun AgentLaneCard(
                 runs.take(2).forEachIndexed { idx, run ->
                     AgentRunCard(
                         run = run,
-                        selected = activeRunId == run.id,
+                        selected = run.id in activeRunIds,
                         onClick = { onOpenRun(run, idx) },
                     )
                 }

@@ -407,7 +407,8 @@ private fun DesktopContentBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Canopy", style = Type.label, color = Palette.TextSecondary, maxLines = 1)
-            Text(" / ", style = Type.label, color = Palette.TextTertiary, maxLines = 1)
+            // 分隔符也是会被读到的文字：neo 等浅色皮肤下 TextTertiary 在该表面贴 3.0 线，离屏像素估色后实测 2.96 冲突；升到 TextSecondary。
+            Text(" / ", style = Type.label, color = Palette.TextSecondary, maxLines = 1)
             Text(title, style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
                 Spacer(Modifier.width(Space.sm))

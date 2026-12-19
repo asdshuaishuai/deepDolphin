@@ -9,7 +9,8 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 引擎用本轮构建的 `../moongit/target/release/bin/main` 包装器（含 `git log --json`）。
 `DISPLAY=:0` 下按**窗口 ID** 捕获（`import -window <id>`，非屏幕合成）；桌面会话确认未锁屏
 （`LockedHint=no`）后才发送交互点击，点击全部落在这个应用窗口内。窗口默认 **1270×830**，
-并重设到设计稿标称 **1600×1000** 重拍展开态（展开态为 95% 适配：画板 920×620 + 子组件 316×620）。
+并重设到设计稿标称 **1600×1000** 重拍展开态（单面板展开态 95% 适配：画板 920×620 + 子组件 316×620；
+多面板按场景总宽自动适配：2 面板 75%、3 面板 62%）。`01/02` 已换成本轮多面板/间距复核构建的实拍。
 
 - `real/01-main-1270.png` — 默认窗口尺寸主画板：左列 RAIL 206 / PORTAL 116 / NOTE 86 / STAMP 56，
   中列操作记录 352×500（6 行 + 底部 GIT·最新提交小栏目 + 底栏），右列无 AI 时执行轨道收成 84 高，
@@ -28,6 +29,13 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 - `real/07-op-detail.png` — 点击非 AI 操作行（深更新）→ 操作详情子组件（仓库/分支/动作/结果/提交数 + 说明）。
 - `real/08-brief.png` — 点击 NOTE「生成说明 →」→ 项目说明子组件（范围、关注点 chips、生成后行为、
   将读取的引擎事实：受管文档/操作/提交/脉搏）；不点击「开始生成」，未触发 AI 任务。
+- `real/16-multi-doc-git.png` — 1600×1000：点 README.md 行展开文档同步子组件后**不关闭**，再点操作记录
+  标题右 Git 胶囊 → 同一仓库同时并排打开 2 个子组件（文档 y=357 / Git y=357，各 316×620，间距 16），
+  文档连线（青）从 STACK README 行经右列直连，Git 连线（琥珀）从 Git 胶囊经板顶走廊折入第二面板端口；
+  75% 适配完整居中，两个面板各有自己的关闭按钮与焦点描边；工作区「1 修改 / 0 未跟踪」与操作记录同源。
+- `real/17-multi-three.png` — 在上述 2 面板状态再点 `完整 Git Tree ↑` → 3 个面板并排（文档 / Git / Git Tree，
+  场景 1926×660 → 62% 适配）；Git Tree 面板显示真实引擎 `git log --json` 的 2 条提交与分支头快照
+  （main + HEAD → main，无虚假树线）。随后按真实 Esc 关闭焦点面板（Git Tree），回到 2 面板 75%。
 
 ## 2. UI 测试取证（`ui-fixture/`）
 
@@ -45,6 +53,9 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
   运行中、摘要 3/4 步正在执行、时间线第 4 步为写入文档、显示「已允许一次」结果条。
 - `ui-fixture/13-git-ui.png` / `14-commit-form-ui.png` / `15-git-tree-ui.png` — 同一 fixture 下 Git 操作、
   内联提交表单与 Git Tree（4 提交、2 泳道、合并/分叉曲线、tag v0.2.0、feat/unified-login）。
+- `ui-fixture/16-multi-panel.png` — 不改测试树、同一 1440×900 离屏上下文：文档同步面板保持打开时点
+  Git 胶囊，文档 + Git 两个子组件并排同时存在（79% 适配），各有一条活动连线，两个独立关闭按钮；
+  断言随后只关文档面板，Git 面板仍保留。
 
 样本数据是测试 fixture（fake engine），不是用户仓库内容；真实仓库口径见第 1 节。
 
@@ -52,14 +63,18 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 
 `CANOPY_SKIN_AUDIT_PAGES=project CANOPY_SKIN_AUDIT_PROJECT=gameflow` 对整页（含外壳/侧栏）逐皮肤离屏渲染：
 
-- 14 套皮肤 × 128 段文字 = **1792 段文字，冲突（<3.0）0**，偏弱（3.0–4.5）**25**；
-  偏弱分布：fluent 0 / glass 0 / liquid 0 / neo 6 / clay 3 / neobrutal 0 / brutal 2 / y2k 0 / frutiger 0 /
-  skeuo 2 / vernacular 1 / aqua 2 / aero 5 / minimal 5。
-- 修复前同一页：冲突 26、偏弱 161（新画布引入了 9.5–11sp 小字与把语义基色当文字色、半透明空态底等问题）。
+- 本轮最新（多面板补充轮，2026-12-19 23:30 重跑，`CANOPY_SKIN_AUDIT_SETTLE_MS=2600`）：
+  14 套皮肤 × 128 段文字 = **1792 段文字，冲突（<3.0）0**，偏弱（3.0–4.5，`summary.txt` 口径）**27**；
+  偏弱分布：fluent 0 / glass 0 / liquid 0 / neo 5 / clay 3 / neobrutal 1 / brutal 3 / y2k 0 / frutiger 1 /
+  skeuo 2 / vernacular 1 / aqua 2 / aero 5 / minimal 4。
+- 历史对照：`f31057f` 轮为冲突 0、偏弱 25；更早修复前同一页冲突 26、偏弱 161（新画布引入了 9.5–11sp
+  小字与把语义基色当文字色、半透明空态底等问题）。
 - 处理：画布与子组件文字统一提到 ≥12sp（多数 12sp / 行高 15–16），文字从 `TextTertiary` 提升到
   `TextSecondary`，Git 小栏目 hash 改用 `AccentText/DeepText`（不再用基色），无 AI 空态改用不透明
   `BgBase` 底，筛选计数加 SemiBold，操作记录/文档堆/脉搏/执行轨道补足内边距与页脚行高。
-- 产物：`theme-samples/<skin>-project.png`（14 张 1024×768）、`summary.txt`、`report.tsv`。
+  多面板补充轮复测发现顶栏面包屑分隔符 `/` 在 neo 皮肤下离屏估色 2.96（判为冲突）；它是会被读到的
+  文字，颜色由 `TextTertiary` 升为 `TextSecondary`，复测 neo 3.4（偏弱）、14 套冲突归零。
+- 产物：`theme-samples/<skin>-project.png`（14 张 1024×768）、`summary.txt`、`report.tsv`（已替换为本轮产物）。
 
 ## 4. 门禁与负控
 
@@ -72,8 +87,11 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 - 负控（临时改判定→判据真红→恢复）：
   1) `DesktopLogic.kt` 无 AI 执行轨道高度 `84 → 96`：`canvasLayoutPinsThreeColumnsAndNoAiCollapse` 红（line 103）；
   2) `DesktopCanvasLogic.kt` 右列判定阈值 `840 → 999`：`wireRoutingUsesDirectCurveForRightColumnAndGutterForLeftCenter` 红（line 183）；
-  3) `buildGitTree` 强制 `lane = 0`：`gitTreeLanesFollowParentageAndKeepRefKinds` 红。
-  三处均已恢复并比对原文件一致。
+  3) `buildGitTree` 强制 `lane = 0`：`gitTreeLanesFollowParentageAndKeepRefKinds` 红；
+  4) `openPanel` 临时把 `openChildren` 写成 `listOf(child)`（退回单活动面板）：
+     `DesktopCanvasUiTest.docSyncAndGitPanelsRenderAndCapture` 在「打开 Git 面板后文档面板应仍然保留」
+     真红；恢复原文件后复跑通过。
+  四处均已恢复并比对原文件一致。
 
 ## 5. 引擎依赖（已实现）
 
@@ -100,8 +118,10 @@ cambium git log <project> --json [--limit N]
   Git 小栏目 74（内部 4+16+2+2×22+8）+ 8 + 页脚 16；内边距左右 14 / 上 12 / 下 12。
 - 右列：AGENT_LANE 206（无 AI 收 84），DOCS / PULSE 各 135（无 AI 各 196）；卡片内边距 12 /
   10–12，文档行 21/4，脉搏格内边距 8/2，执行卡 74（内边距 8）。
-- 子组件：316×620，位于展开场景 1262×660 的右列（画板 y=32、子组件 y=32，走线走廊 262 / 630，
-  routeY=20，xEdge=子组件左侧 12，端口 y=43）；头 12 内边距，脚 12/8/12，正文 12/8，一律不贴边。
+- 子组件：每个 316×620 并排于画板右侧，间距 16（`canvasScene(N)`：首面板 x=946，其后每 +332；
+  场景宽 946+N×316+(N-1)×16 = 1262/1594/1926…，高 660；画板 y=32、子组件 y=32，走线走廊 262 / 630，
+  routeY=20，xEdge=子组件左侧 12，端口 y=43，第 i 个面板的端口在 `children[i]` 左缘）；头 12 内边距，
+  脚 12/8/12，正文 12/8，一律不贴边。
 - 字号：画布与子组件最小 12sp（标题 13–14sp，数值 15sp）；角色文字/语义墨走 `*Text` 令牌，
   不再用 `Accent/Deep/...` 基色当文字色。
 
@@ -115,3 +135,35 @@ cambium git log <project> --json [--limit N]
   `optionId=allow_1`。
 - 引擎命令已写入 `../moongit` 并构建，但客户端仓库不包含引擎源码；旧版已安装引擎需更新后才会有
   `git log --json`。
+
+## 8. 多面板 / 平移缩放流畅度 / 尺寸复核（2026-12-19 追加）
+
+用户反馈三件事：卡顿、同一仓库应能同时打开多个面板、以及「组件与文字尺寸/间距修复没做」。
+第三点先说明口径：用户附的 20:44 截图是 `f31057f` 之前的旧窗口；间距/字号修复本身已随
+`f31057f` 提交（第 3、6 节），本轮用新构建重新实拍了 `real/01`、`real/02` 供核对——画板标题完整/
+居中、操作记录底栏「共 6 条 · 仅本仓库」与 STACK/PULSE 底边距均为 12dp 以上、无压边与裁切。
+本轮实际改动如下：
+
+- **多面板**：`openChildren: List<ActiveChild>` 取代单 `activeChild`；`ActiveChild.panelKey` 按类型身份
+  去重（`doc` / `git` / `gittree` / `brief` / `op:<id>` / `agent:<runId>`），点击未打开来源追加、
+  点击已打开来源更新并聚焦，关闭只移出自身；`scene.children[i]` 按序并排（见第 6 节）；
+  `canvasWire(..., panelIndex)` 每条活动连线落到 own panel 的左缘端口；`focusedKey` 决定描边亮度，
+  Esc 先收焦点面板、否则收最近面板；`activeDoc`/`activeRunIds` 仍按 key 从列表派生（文档同步仍只有
+  一个面板，切另一份文档只更新内容）。UI fixture 取证 `ui-fixture/16-multi-panel.png`，真窗口取证
+  `real/16-multi-doc-git.png`（2 面板）/`real/17-multi-three.png`（3 面板）。
+- **流畅度**：旧实现把 `zoom/pan/viewport` 放在 composition 的 `mutableStateOf` 里，拖拽/滚轮每帧触发
+  整棵画布树重组。现改为 `zoomState/panState/viewportState` State 对象：只在 `graphicsLayer` 块、
+  两处 `pointerInput` 回调、页头 `zoomPercent` 小域（仅读 viewport/zoom，不读 pan）里读 `.value`；
+  平移/滚轮只失效图层与绘制，不再重漫画布子树。子面板入场 `Animatable` 同样只在 `graphicsLayer`
+  里读 alpha/translationX。`DesktopCanvasLogicTest` 守住 `sceneGeometry/sceneScale/sceneZoomAtPoint`
+  的纯逻辑几何（视口适配、居中、限幅、以指针为锚缩放）；真窗口交互验证拖拽起点/缩放按钮/适配。
+- **尺寸/间距复核**：本轮只改多面板场景与焦点描边，组件内部尺寸/字号沿用第 3、6 节修复后的契约；
+  新构建再跑 14 主题 project 页对比度体检：**1792 段文字，冲突 0，偏弱 27**（并修掉 neo 面包屑
+  `/` 的 2.96 冲突，见第 3 节），并重拍真窗口 1270/1600 主画板与多面板实拍确认小面板缩放后文字/页脚
+  仍不贴边。
+- **门禁**：`gradle jvmTest --rerun-tasks --no-build-cache` **500 项，499 passed / 1 skipped / 0 failed**
+  （同上，1 skipped 为手动体检）；多面板负控见第 4 节第 4 条，真红后恢复。
+- **边界**：同仓库多面板上限未设硬上限，只受场景宽度与 25% 最小缩放限制——面板过多时需平移查看
+  （提示条已写明「拖动空白平移画布 · 点击内容可在画板展开多个子组件 · Esc 收起最近面板」）；
+  同类型唯一面板（文档 / Git / Git Tree / 说明各 1 个），Op 详情与 Agent 可按来源同时多个；
+  子组件跨皮肤展开态仍以离屏体检+样张为准。

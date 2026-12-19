@@ -2057,3 +2057,44 @@ sidecar），不提供裸 deb 作为发行路径。
   真数据依赖更新后的引擎（旧已安装引擎需另装，否则子组件走降级说明）；文档内宽表格沿用既有
   `MarkdownText` 横向滚动；引擎无步骤比例/线程进度字段，步骤条来自日志步骤数不造假百分比。
 
+
+## v0.5 画布补充：同仓库多面板 + 平移/缩放流畅度 + 尺寸复核（2026-12-19）
+
+用户验收 v0.5 后提出：画布有些卡顿；既然是画板，同一仓库应能同时打开多个子面板；并附旧 20:44
+窗口截图追问组件尺寸/文字间距修复。口径：旧截图取自 `f31057f` 之前的构建，间距/字号修复已在
+`f31057f` 中；本轮重拍新构建供核对，并补做多面板与性能两项。
+
+- **多面板（取代单活动子组件）**：`DesktopCanvasLogic` 新增 `CanvasScene.children` 与
+  `canvasScene(panelCount)`（首面板 x=946，每个 316×620，间距 16，y=32；场景宽 946+N×316+(N-1)×16
+  = 1262/1594/1926…，高 660；`CanvasScene.child` 保留为兼容首面板）。`sceneScale/sceneGeometry/
+  sceneZoomAtPoint` 增加 `Int panelCount` 重载（原 Boolean 重载保留）。`canvasWire(..., panelIndex)`
+  把第 i 条活动连线落到 `children[i]` 左缘端口；`resolvedSources` 按 `panelKey` 解析来源。
+  视图 `openChildren: List<ActiveChild>` + `focusedKey`：`ActiveChild.panelKey`（`doc` / `git` /
+  `gittree` / `brief` / `op:<id>` / `agent:<runId>`）去重；点新来源追加、点已有来源更新并聚焦；
+  每面板独立关闭按钮与焦点描边；Esc 先关焦点面板、否则关最近面板；聚焦状态变化触发
+  `focusRequester`；`activeDoc`/`activeRunIds` 从列表派生（文档同步仍单面板，点另一份文档仅切内容）。
+  面板增加时 `LaunchedEffect(panelCount){ fit() }` 重新居中适配（2 面板 1440×900 → 79%，1600×1000 →
+  75%，3 面板 1600×1000 → 62%）。
+- **流畅度**：旧实现把 `zoomState/panState/viewportState` 放在 composition 的 `mutableStateOf` 且
+  `sceneGeometry` 在组合期读取，拖拽/滚轮每事件触发整棵画布树重组。现改为 State 对象只在
+  `graphicsLayer` 块（变换）、两个 `pointerInput` 回调（scroll/drag，读 `panState.value` 并写回）、
+  页头 `zoomPercent` lambda 小域（只读 viewport/zoom）里读 `.value`；页头不读 pan；子面板入场
+  `Animatable` 的 alpha/translationX 也只在 `graphicsLayer` 读。指针 `pointerInput` key 为
+  `(repoName, panelCount)`，开合面板时重建回调以用最新面板数几何；平移/滚轮不再重漫画布子树。
+- **尺寸/间距复核**：只改多面板场景与焦点描边，组件内部沿用 `f31057f` 的 ≥12sp 与 12–14dp 边距/
+  页脚 16 行高契约；新构建重拍真窗口 1270×830 / 1600×1000 主画板（`real/01`/`02`）核对标题完整居中、
+  操作记录与 STACK/PULSE 底边距。重跑 14 主题 project 页对比度体检：1792 段文字 **冲突 0、偏弱 27**
+  （`summary.txt` 口径）；复测发现顶栏面包屑分隔符 `/` 在 neo 浅色皮肤下离屏估色 2.96 判冲突，它是
+  会被读到的文字，颜色由 `TextTertiary` 升为 `TextSecondary`（`DesktopV4App.kt`），复测 neo 3.4 偏弱、
+  14 套冲突 0；`theme-samples/` 已替换为本轮产物。
+- **判据与负控**：`DesktopCanvasLogicTest` 增加 2/3 面板场景坐标/宽度/适配/第二面板连线端口断言；
+  `DesktopCanvasUiTest` 改为不关文档面板点 Git 胶囊，断言文档+Git 共存、2 个关闭按钮、捕获
+  `ui-multi-panel`，随后只关文档面板验证 Git 保留（其余 09–15 同步刷新）。负控：`openPanel` 临时
+  写成 `openChildren = listOf(child)` → 该 UI 判据真红（文档面板消失断言失败），恢复后复跑绿。
+  禁用缓存全量 `gradle jvmTest --rerun-tasks --no-build-cache` **500 项，499 passed / 1 skipped /
+  0 failed**（面包屑分隔符改色后再次禁用缓存全量复跑仍 500 / 499 passed / 1 skipped / 0 failed）。
+  真窗口（隔离 XDG_CONFIG_HOME、新引擎、未锁屏确认后点击本窗口）实拍 2 面板/3 面板/
+  Esc 收面板，归档 `docs/ui-cmp/2026-12-19-canvas-v5/real/16-multi-doc-git.png`、`17-multi-three.png`。
+- **边界**：面板数无硬上限（受 25% 最小缩放约束，超出需平移查看）；文档/Git/GitTree/说明同类型各
+  唯一一个，Op 详情与 Agent 可按来源多开；子组件展开态跨皮肤仍以离屏体检+样张为准；旧 20:44 截图
+  对应的修复说明以本轮 `real/01`/`02` 为准。

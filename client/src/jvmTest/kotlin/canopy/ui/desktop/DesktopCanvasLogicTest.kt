@@ -161,6 +161,20 @@ class DesktopCanvasLogicTest {
         assertEquals(1262f, open.width)
         assertEquals(660f, open.height)
         assertEquals(CanvasRect(946f, 32f, 316f, 620f), open.child)
+        assertEquals(1, open.children.size)
+        // 多面板：并排排列，场景宽度随面板数增长且互不重叠
+        val two = canvasScene(2)
+        assertEquals(listOf(CanvasRect(946f, 32f, 316f, 620f), CanvasRect(1278f, 32f, 316f, 620f)), two.children)
+        assertEquals(1594f, two.width)
+        assertEquals(660f, two.height)
+        val three = canvasScene(3)
+        assertEquals(3, three.children.size)
+        assertEquals(1594f + 332f, three.width)
+        assertEquals(1926f, three.children.last().let { it.x + it.w })
+        val gTwo = sceneGeometry(1440f, 900f, 1f, 0f, 0f, 2)
+        assertEquals(two.width * gTwo.scale, gTwo.contentW, 0.01f)
+        assertTrue(gTwo.offsetX >= 0f && gTwo.offsetY >= 0f, "两个面板并排也应完整落在 1440×900 视口内")
+        assertEquals(gTwo.scale, sceneScale(1440f, 900f, 1f, 2), 0.001f)
         val gOpen = sceneGeometry(1200f, 700f, 1f, 0f, 0f, true)
         assertTrue(gOpen.scale > 0f && gOpen.contentW == 1262f * gOpen.scale)
         assertTrue(gOpen.offsetX >= 0f && gOpen.offsetY >= 0f, "适配后的展开场景应完整落在视口内")
@@ -203,6 +217,10 @@ class DesktopCanvasLogicTest {
         assertEquals(direct.end, leftWire.end)
         val centerWire = canvasWire(op, CanvasSourceZone.CENTER)
         assertEquals(630f, centerWire.points[1].x, "中列走线在 x=630 走廊折上")
+        // 第二个面板的端口落到第二个子组件左缘，不复用第一面板
+        val secondWire = canvasWire(doc, CanvasSourceZone.RIGHT, panelIndex = 1)
+        assertEquals(canvasScene(2).children[1].x, secondWire.end.x, 0.001f)
+        assertEquals(canvasScene(2).children[1].y + CANVAS_CHILD_ANCHOR_Y, secondWire.end.y, 0.001f)
 
         // 常驻细线：AI 行右缘 → 执行卡左缘
         val (a, b) = aiLinkEndpoints(0, 0, layout)
