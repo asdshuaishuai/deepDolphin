@@ -19,6 +19,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -195,6 +196,21 @@ class DesktopCanvasUiTest {
             }
             waitFor { model.gitLogState.value !is LoadState.Loading }
             settle()
+            // 脉搏四格等宽且行列对齐：weight 只分高度，PulseCell 必须 fillMaxWidth，否则宽度跟文字长短走
+            val pulseCells = listOf("branches", "commits", "dirty", "coverage").map { tag ->
+                onNodeWithTag("pulse-cell-$tag", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            }
+            val cellWidths = pulseCells.map { it.width }
+            assertTrue(
+                cellWidths.max() - cellWidths.min() <= 1f,
+                "四个脉搏格应等宽铺满各自半列，实际宽度=$cellWidths",
+            )
+            assertEquals(pulseCells[0].left, pulseCells[1].left, 1f, "左列两格左缘应对齐")
+            assertEquals(pulseCells[2].left, pulseCells[3].left, 1f, "右列两格左缘应对齐")
+            assertEquals(pulseCells[0].top, pulseCells[2].top, 1f, "上排两格顶缘应对齐")
+            assertEquals(pulseCells[1].top, pulseCells[3].top, 1f, "下排两格顶缘应对齐")
+            assertEquals(pulseCells[0].height, pulseCells[1].height, 1f, "左列两格高度应一致")
+            assertEquals(pulseCells[2].height, pulseCells[3].height, 1f, "右列两格高度应一致")
             // 主画板：操作记录里应有 文档同步 README.md 行 + Git 胶囊（2 修改 / 1 未跟踪）
             assertTrue(hasAnyText("README.md"))
             val gitPill = L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)

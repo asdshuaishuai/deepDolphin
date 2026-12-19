@@ -2095,6 +2095,13 @@ sidecar），不提供裸 deb 作为发行路径。
   0 failed**（面包屑分隔符改色后再次禁用缓存全量复跑仍 500 / 499 passed / 1 skipped / 0 failed）。
   真窗口（隔离 XDG_CONFIG_HOME、新引擎、未锁屏确认后点击本窗口）实拍 2 面板/3 面板/
   Esc 收面板，归档 `docs/ui-cmp/2026-12-19-canvas-v5/real/16-multi-doc-git.png`、`17-multi-three.png`。
+- **PULSE 四格尺寸返修（用户二次实拍指出）**：`PulseCard` 的 `Column(Modifier.weight(1f))` 只分主轴
+  高度，`PulseCell` 未 `fillMaxWidth()`，格宽随内容文字长度收缩（`1 分支` 窄、`2 近期提交`/`100%
+  覆盖率` 宽），四格宽窄不一、边框错位。修复：`PulseCell` 加 `.fillMaxWidth()` 并在 `weight` 后挂
+  `testTag("pulse-cell-<key>")`，四格各铺满左右半列；`DesktopCanvasUiTest` 增判据：四格宽度差 ≤1px、
+  左右两列左缘对齐、上下两排顶缘和格高一致（未修时宽度 47.15 / 74.75 / 60.95 / 60.95）。负控去掉
+  `fillMaxWidth()` 判据真红，恢复后通过。真窗口与 UI fixture 截图已按修复后构建重拍（`real/01`、`02`、
+  `16`、`17`、`ui-fixture/09–16`），另写进 `docs/ui-cmp/2026-12-19-canvas-v5/README.md` 第 8 节。
 - **边界**：面板数无硬上限（受 25% 最小缩放约束，超出需平移查看）；文档/Git/GitTree/说明同类型各
   唯一一个，Op 详情与 Agent 可按来源多开；子组件展开态跨皮肤仍以离屏体检+样张为准；旧 20:44 截图
   对应的修复说明以本轮 `real/01`/`02` 为准。

@@ -90,8 +90,10 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
   3) `buildGitTree` 强制 `lane = 0`：`gitTreeLanesFollowParentageAndKeepRefKinds` 红；
   4) `openPanel` 临时把 `openChildren` 写成 `listOf(child)`（退回单活动面板）：
      `DesktopCanvasUiTest.docSyncAndGitPanelsRenderAndCapture` 在「打开 Git 面板后文档面板应仍然保留」
-     真红；恢复原文件后复跑通过。
-  四处均已恢复并比对原文件一致。
+     真红；恢复原文件后复跑通过；
+  5) `PulseCell` 临时去掉 `.fillMaxWidth()`：同一 UI 判据在「四个脉搏格应等宽铺满各自半列」断言真红，
+     实测宽度 `[47.15, 74.75, 60.95, 60.95]`；恢复原文件后复跑通过。
+  五处均已恢复并比对原文件一致。
 
 ## 5. 引擎依赖（已实现）
 
@@ -117,7 +119,8 @@ cambium git log <project> --json [--limit N]
 - 中列：OPS 352×500：标题行 40 + 筛选 22 + 间距（4/8）+ 操作行 46/4（最多 6 行不滚动即满）+ 8 +
   Git 小栏目 74（内部 4+16+2+2×22+8）+ 8 + 页脚 16；内边距左右 14 / 上 12 / 下 12。
 - 右列：AGENT_LANE 206（无 AI 收 84），DOCS / PULSE 各 135（无 AI 各 196）；卡片内边距 12 /
-  10–12，文档行 21/4，脉搏格内边距 8/2，执行卡 74（内边距 8）。
+  10–12，文档行 21/4，脉搏格内边距 8/2，执行卡 74（内边距 8）。PULSE 四格各 `fillMaxWidth()` 铺满
+  自己的半列（仅 `weight(1f)` 只分高度、不补宽度，格宽会跟着文字长度一宽一窄对不齐），2×2 等宽等高。
 - 子组件：每个 316×620 并排于画板右侧，间距 16（`canvasScene(N)`：首面板 x=946，其后每 +332；
   场景宽 946+N×316+(N-1)×16 = 1262/1594/1926…，高 660；画板 y=32、子组件 y=32，走线走廊 262 / 630，
   routeY=20，xEdge=子组件左侧 12，端口 y=43，第 i 个面板的端口在 `children[i]` 左缘）；头 12 内边距，
@@ -163,6 +166,13 @@ cambium git log <project> --json [--limit N]
   仍不贴边。
 - **门禁**：`gradle jvmTest --rerun-tasks --no-build-cache` **500 项，499 passed / 1 skipped / 0 failed**
   （同上，1 skipped 为手动体检）；多面板负控见第 4 节第 4 条，真红后恢复。
+- **PULSE 格子尺寸修复（用户二次实拍指出）**：用户截图红框里左上「1 分支」、右下「100% 覆盖率」等
+  四个脉搏格宽窄不一、边缘对不齐。根因是 `PulseCard` 里 `Column(Modifier.weight(1f))` 只把主轴高度
+  分给两行，`PulseCell` 自己没有 `fillMaxWidth()`，于是每格宽度随自身文字长短收缩（`1 分支` 窄、
+  `2 近期提交` 宽、`100% 覆盖率` 宽）。修复：`PulseCell` 加 `.fillMaxWidth()` 并挂稳定 `testTag`，
+  四格均分左右半列；`DesktopCanvasUiTest` 新增判据断言四格宽度差 ≤1px、左右列左缘对齐、上下排顶缘/
+  高度一致；负控去掉 `fillMaxWidth()` 后判据真红（实测四格宽 47.15 / 74.75 / 60.95 / 60.95）。重拍真窗口
+  `real/01`、`real/02`、`real/16`、`real/17` 与 `ui-fixture/09–16`，PULSE 四格等宽对齐。
 - **边界**：同仓库多面板上限未设硬上限，只受场景宽度与 25% 最小缩放限制——面板过多时需平移查看
   （提示条已写明「拖动空白平移画布 · 点击内容可在画板展开多个子组件 · Esc 收起最近面板」）；
   同类型唯一面板（文档 / Git / Git Tree / 说明各 1 个），Op 详情与 Agent 可按来源同时多个；

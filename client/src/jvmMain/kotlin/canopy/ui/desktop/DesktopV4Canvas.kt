@@ -57,6 +57,7 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1946,22 +1947,24 @@ private fun PulseCard(project: Project?) {
         Spacer(Modifier.height(Space.xs))
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                PulseCell(facts.branches?.toString() ?: "?", L10n.t("cmp.d4.canvas.pulseBranches"), Modifier.weight(1f))
-                PulseCell(facts.commits?.toString() ?: "?", L10n.t("cmp.d4.canvas.pulseCommits"), Modifier.weight(1f))
+                PulseCell(facts.branches?.toString() ?: "?", L10n.t("cmp.d4.canvas.pulseBranches"), Modifier.weight(1f), "branches")
+                PulseCell(facts.commits?.toString() ?: "?", L10n.t("cmp.d4.canvas.pulseCommits"), Modifier.weight(1f), "commits")
             }
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                PulseCell(facts.dirty?.toString() ?: "?", L10n.t("cmp.d4.canvas.pulseDirty"), Modifier.weight(1f))
-                PulseCell(coverage?.let { "$it%" } ?: "?", L10n.t("cmp.d4.canvas.pulseCoverage"), Modifier.weight(1f))
+                PulseCell(facts.dirty?.toString() ?: "?", L10n.t("cmp.d4.canvas.pulseDirty"), Modifier.weight(1f), "dirty")
+                PulseCell(coverage?.let { "$it%" } ?: "?", L10n.t("cmp.d4.canvas.pulseCoverage"), Modifier.weight(1f), "coverage")
             }
         }
     }
 }
 
 @Composable
-private fun PulseCell(value: String, label: String, modifier: Modifier) {
+private fun PulseCell(value: String, label: String, modifier: Modifier, tag: String) {
     val shape = RoundedCornerShape(Radius.tile)
     Column(
-        modifier.clip(shape).background(Palette.Inset)
+        // weight 只分配主轴高度，不补宽度：不 fillMaxWidth 时格子宽度跟着文字长短走，
+        // 四个脉搏格会一宽一窄对不齐、贴边也不一致（用户实拍指出）；这里让格子铺满各自的半列。
+        modifier.fillMaxWidth().testTag("pulse-cell-$tag").clip(shape).background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
             .padding(horizontal = Space.sm, vertical = 2.dp),
         verticalArrangement = Arrangement.Center,
