@@ -36,6 +36,10 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 - `real/20-resize-before.png` / `21-resize-mid-drag.png` / `22-resize-after.png` — 真窗口（xdotool 真鼠标事件流，
   71% 缩放）：拖角点前 316×620 面板 → 拖拽中（内容冻结在起点尺寸，外框实时跟随，右缘 1204→1232→1264、
   底缘 716→738→755，与鼠标 60×36px 位移 1:1；缩放锁定 71% 不变）→ 松手后内容按新尺寸重排。
+- `real/23-installed-resize-before.png` / `24-installed-resize-mid-drag.png` / `25-installed-resize-after.png` —
+  **安装版**（`~/.local/opt/canopy`，1600×1000，79%）：文档面板右下角拖 80×64px——拖拽中外框右缘
+  1514→1554、底缘 870→902 跟手（内容冻结在起点尺寸，右侧/底部先留白），松手后右缘到窗口边、底缘
+  870→934（+64，1:1），内容按新宽度重排（表格列与路径文字全部展开），缩放全程锁定 79%。
 - `real/17-multi-three.png` — 在上述 2 面板状态再点 `完整 Git Tree ↑` → 3 个面板并排（文档 / Git / Git Tree，
   场景 1926×660 → 62% 适配）；Git Tree 面板显示真实引擎 `git log --json` 的 2 条提交与分支头快照
   （main + HEAD → main，无虚假树线）。随后按真实 Esc 关闭焦点面板（Git Tree），回到 2 面板 75%。
