@@ -2194,3 +2194,47 @@ sidecar），不提供裸 deb 作为发行路径。
   `bak-20261229-pre-gitlog-rebase`）并重打包安装；`dev` 分支保持 = origin/dev，未推送。
 - **边界**：跨度按 panelKey 记忆、切仓库重置；面板拖大不自动改缩放（可点「适配」）；主画板物件
   仍按设计稿固定尺寸；其余页面未复查。
+
+## v0.5 画布补充：主画板可拖拽等比缩放 + 贴边文字 12dp 纪律（2026-12-30）
+
+用户：「主面板也要可以放大缩小；所有贴边文字都和边缘存在至少三个单位的间隙」。「单位」按本仓的
+4dp 网格计（`spacingStaysOnTheFourPixelGrid` 判据的同一把尺）：三个单位 = **12dp**。
+
+- **主画板调尺寸 = 等比缩放，不拉伸**。画板内部是固定 920×620 的三列构图，按任意尺寸重排等于重新
+  设计整块看板，非等比拉伸会让文字变形——所以宽高锁定 920:620：拖右缘只有宽跟鼠标，拖底缘只有高
+  跟鼠标，拖角点取相对位移更大的那边定倍率，另一边按比例锁死（纯函数 `canvasSheetScaleFromDrag`）。
+  钳制 `canvasSheetScaleClamp`：0.6（552×372，再小 12sp 文字读不了）– 2.0（1840×1240）。
+- **实现**：`canvasScene(panelCount, panelSpans, sheetScale)` 把画板矩形按倍率放大、子面板从放大后的
+  画板右缘起排；`sceneScale/sceneGeometry/sceneGeometryAtScale/scenePanForOffset/sceneZoomAtScale/
+  sceneZoomAtPoint/canvasWire` 都多一个 `sheetScale`（默认 1，旧调用点不变），连线端口与走廊位置按
+  倍率换算（仍落在同一张卡片上）。视图侧 `sheetScaleState`（repoName 记忆）：画板外框用
+  `Modifier.layout` 在布局期读倍率定尺寸、`offset {}` 定位；内容 `requiredSize(920×620)` 固定按设计
+  坐标排版，再由 `graphicsLayer { scale }` 等比放大（Skia 按最终倍率重新栅格化文字，不糊；卡片
+  不重排）——拖拽调画板不重组主画板卡片树。三枚手柄与子面板同一套 `PanelResizeGrip`（起点跨度改为
+  `State` 传，避免在组合里读倍率），复用同一把绝对缩放锁与锚点（`beginPanelResize/endPanelResize`，
+  `holdResizeAnchor` 抽出共用）：画板左上角钉在起拖位置、屏幕尺寸 1:1 跟手、场景缩放百分比不变；
+  「适配」按新画板尺寸重算。
+- **贴边文字 ≥ 12dp 的范围**：卡片 / 面板 / 带描边的信息盒边框到其中文字的布局内边距 ≥ 12dp。
+  主画板：NOTE 卡上 8/下 10 → 12（四行文字 70 + 24 = 94，布局 `canvasLayout` NOTE 86 → 94，多出的
+  8dp 从 RAIL 卡 206 → 198 的弹性留白里等量让出，PORTAL/STAMP 不动）；执行轨道 / 文档堆 / 脉搏
+  上 10 → 12；Git 小栏目上 4 → 12、左右 8 → 12（高度 74 → 82，8dp 从标题行 40 → 36 与行区下间距
+  8 → 4 换回，6 行操作仍完整可见）；操作记录标题行、底栏、操作行、RAIL 行、文档行、脉搏格、执行卡、
+  最新提交行左右一律 12；页内提示条（D4Inset）上下 12。子面板：头 / 尾分隔线上下 12、各滚动区
+  上下 12、详情框 / 摘要框 / 权限盒 / 已裁决盒 / 文档分组卡 / 正文盒 / 回执条 / 简报正文盒 12；
+  Git 操作行与分支头快照行 36/38 → 40 高（单行文字到行框四边 ≥ 12）、左右 12；提交行右 12。
+- **明确不动的**：胶囊 / 标签（CanvasTag、筛选片、页头胶囊）是 chip，自带 1–4dp 内边距是 chip 的形；
+  固定高度的密排行（操作行 46、文档行 21、最新提交行 22、RAIL 行 52）只抬左右到 12、纵向保持
+  中线居中——500 高的中列预算下 6 行操作可见是设计稿的硬指标，再抬纵向就得少显示一行。
+- **判据**：`DesktopCanvasLogicTest` 新增 `gitMiniKeepsTwelveDpHeaderInsetWhileSixRowsStayVisible`
+  （小栏目标题 12 下开始、提交行左右 12、胶囊离顶 ≥ 12、6 行不压小栏目）、
+  `sheetScaleGrowsSceneMovesChildrenAndWiresProportionally`（关闭/展开/钳制/连线端口/几何随倍率）、
+  `sheetScaleFromDragLocksAspectRatioOnTheDominantAxis`；`canvasLayoutPinsThreeColumns…` 改钉
+  198/286/414×94。`DesktopCanvasUiTest` 新增 `sheetResizesByDragLikePanelsKeepingAspectRatio`
+  （拖角点屏幕宽 1:1 长大、宽高锁 920:620、左上角钉住、缩放百分比不变；拖右缘等比；反向拖底缘缩小；
+  适配后完整落回窗口）与 `edgeTextKeepsTwelveDpFromCardBorders`（在真实组件树上量：Git 小栏目标题
+  到顶/右边、底栏文字到卡片底/左边、NOTE 眉标到顶/左边、脉搏格文字到左右边，全部 ≥ 12dp × 实测
+  场景缩放）。负控：① `resizeSheet` 不写状态 → 拖拽判据红；② Git 小栏目上内边距改回 4 → 贴边判据红；
+  ③ `canvasScene` 无视 sheetScale → 几何判据红；恢复后全绿。
+- **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**512 项，511 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。
+- **边界**：主画板只等比、不重排（放大后卡片字也变大，不是「更大的画板放更多卡」）；画板拖大超出
+  视口后可平移 / 「适配」收回；倍率按仓库记忆，切仓库重置；密排行纵向内边距见上。

@@ -432,6 +432,152 @@ class DesktopCanvasUiTest {
     }
 
     @Test
+    fun sheetResizesByDragLikePanelsKeepingAspectRatio() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            // boundsInRoot 会被窗口裁切（画板长出窗口底部时量到的高度偏小）；宽高比一律用布局尺寸 size 量
+            // （size = 920×倍率 × 密度，不含场景缩放，不受裁切影响）。
+            data class SheetMeasure(val bounds: androidx.compose.ui.geometry.Rect, val size: androidx.compose.ui.unit.IntSize)
+            fun sheet(): SheetMeasure {
+                val n = onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode()
+                return SheetMeasure(n.boundsInRoot, n.size)
+            }
+            fun zoomLabel(): String = onNodeWithTag("canvas-zoom-label", useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.firstOrNull()?.text ?: ""
+            // 先缩两档，给画板留出放大的空间（角点不能被拖出窗口，否则事件丢失）
+            repeat(2) { onNodeWithContentDescription(L10n.t("cmp.d4.canvas.zoomOut"), useUnmergedTree = true).performClick() }
+            settle()
+            val before = sheet()
+            val zoomBefore = zoomLabel()
+            val aspect = CANVAS_H / CANVAS_W
+            // 1) 拖角点：画板屏幕尺寸 1:1 跟手（拖 160×100px → 宽至少长 120px），高按 920:620 锁死，
+            //    左上角钉在起拖位置（与子面板同一把绝对缩放锁 + 锚点）。
+            onNodeWithTag("canvas-sheet-resize-corner", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press(MouseButton.Primary)
+                repeat(20) { moveBy(Offset(8f, 5f)) }
+                release()
+            }
+            settle()
+            val grown = sheet()
+            assertTrue(grown.bounds.width - before.bounds.width >= 120f, "拖角点应让画板屏幕宽度 1:1 变大（拖 160px 至少长 120px）：${before.bounds} -> ${grown.bounds}")
+            val dw = (grown.size.width - before.size.width).toFloat()
+            val dh = (grown.size.height - before.size.height).toFloat()
+            assertTrue(abs(dh / dw - aspect) < 0.04f, "画板宽高应锁定 920:620（实测 dh/dw=${dh / dw}，期望 $aspect）")
+            assertTrue(abs(grown.bounds.left - before.bounds.left) <= 1.5f && abs(grown.bounds.top - before.bounds.top) <= 1.5f, "画板左上角应钉在起拖位置：${before.bounds} -> ${grown.bounds}")
+            assertEquals(zoomBefore, zoomLabel(), "拖画板只改画板倍率，不改场景缩放")
+            // 2) 拖右缘：只有宽跟鼠标走，高仍按比例跟着长（等比、不拉伸）
+            onNodeWithTag("canvas-sheet-resize-east", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press(MouseButton.Primary)
+                repeat(20) { moveBy(Offset(4f, 0f)) }
+                release()
+            }
+            settle()
+            val wider = sheet()
+            val dw2 = (wider.size.width - grown.size.width).toFloat()
+            val dh2 = (wider.size.height - grown.size.height).toFloat()
+            assertTrue(dw2 > 0f, "拖右缘应让画板变宽：${grown.size} -> ${wider.size}")
+            assertTrue(abs(dh2 / dw2 - aspect) < 0.06f, "拖右缘时高应按 920:620 同步变化（实测 dh/dw=${dh2 / dw2}）")
+            assertEquals(zoomBefore, zoomLabel(), "拖右缘同样不改场景缩放")
+            capture(captureDir, "ui-sheet-resized")
+            // 3) 画板长大后底缘可能已出窗口：先「适配」收回视口——整块画板重新完整落在窗口内
+            //    （初始适配被 1.15 上限截住，放大后的适配比例不同，所以不拿初始宽度比）。
+            onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
+            val fitted = sheet().bounds
+            assertTrue(fitted.top >= 0f && fitted.bottom <= 900f && fitted.left >= 0f && fitted.right <= 1440f, "适配后画板应完整落在窗口内：$fitted")
+            onNodeWithTag("canvas-sheet-resize-south", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press(MouseButton.Primary)
+                repeat(20) { moveBy(Offset(0f, -6f)) }
+                release()
+            }
+            settle()
+            val shrunk = sheet()
+            assertTrue(shrunk.size.height < wider.size.height && shrunk.size.width < wider.size.width, "反向拖底缘应等比缩小画板：${wider.size} -> ${shrunk.size}")
+            // 4) 再「适配」：同样完整落回窗口内
+            onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
+            val refitted = sheet().bounds
+            assertTrue(refitted.top >= 0f && refitted.bottom <= 900f && refitted.left >= 0f && refitted.right <= 1440f, "缩小后再适配应完整落在窗口内：$refitted")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    @Test
+    fun edgeTextKeepsTwelveDpFromCardBorders() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        // 「所有贴边文字都和边缘至少 3 个单位（4dp 网格 → 12dp）」：在真实组件树上量文字节点到卡片边框的距离。
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            fun bounds(tag: String): androidx.compose.ui.geometry.Rect =
+                onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            // 场景缩放（含密度）：用中列卡片实测宽度反推
+            val opsCard = bounds("ops-card")
+            val scale = opsCard.width / (352f * density.density)
+            val unit = 12f * scale
+            val mini = bounds("git-mini")
+            val miniTitle = bounds("git-mini-title")
+            assertTrue(miniTitle.top - mini.top >= unit - 1f, "Git 小栏目标题离顶边应 ≥ 12dp：${miniTitle.top - mini.top}（unit=$unit）")
+            assertTrue(mini.right - miniTitle.right >= unit - 1f, "Git 小栏目标题离右边应 ≥ 12dp（右侧链接在其右）：${mini.right - miniTitle.right}")
+            val foot = bounds("ops-foot-left")
+            assertTrue(opsCard.bottom - foot.bottom >= 16f * scale - 1f, "操作记录底栏文字离卡片底边应 ≥ 16dp：${opsCard.bottom - foot.bottom}")
+            assertTrue(foot.left - opsCard.left >= unit - 1f, "操作记录底栏文字离卡片左边应 ≥ 12dp（实际 14）：${foot.left - opsCard.left}")
+            val note = bounds("note-card")
+            val eyebrow = bounds("note-eyebrow")
+            assertTrue(eyebrow.top - note.top >= unit - 1f, "NOTE 眉标离卡片顶边应 ≥ 12dp：${eyebrow.top - note.top}")
+            assertTrue(eyebrow.left - note.left >= unit - 1f, "NOTE 眉标离卡片左边应 ≥ 12dp：${eyebrow.left - note.left}")
+            // 脉搏格：格内文字到格子左右边 ≥ 12dp
+            listOf("branches", "commits", "dirty", "coverage").forEach { tag ->
+                val cell = onNodeWithTag("pulse-cell-$tag", useUnmergedTree = true).fetchSemanticsNode()
+                val cb = cell.boundsInRoot
+                val texts = cell.children.filter { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text) }
+                assertTrue(texts.isNotEmpty(), "脉搏格 $tag 应有文字")
+                texts.forEach { t ->
+                    val tb = t.boundsInRoot
+                    assertTrue(tb.left - cb.left >= unit - 1f && cb.right - tb.right >= unit - 1f, "脉搏格 $tag 文字离格子左右边应 ≥ 12dp：cell=$cb text=$tb")
+                }
+            }
+            capture(captureDir, "ui-edge-insets")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    @Test
     fun agentPanelShowsInlinePermissionAndRunningState() = runDesktopComposeUiTest(width = 1440, height = 900) {
         val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
         val priorSkin = Skins.current

@@ -26,6 +26,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -49,6 +50,27 @@ const val CANVAS_DOC_CHILD_W = 560f
 const val CANVAS_DOC_CHILD_H = 720f
 const val SCENE_MIN_SCALE = 0.25f
 const val SCENE_MAX_SCALE = 1.6f
+/**
+ * 根画板也可以由用户拖拽调尺寸（右缘 / 底缘 / 角点，与子面板同一套手柄）。画板内部是固定
+ * 920×620 的三列构图，这里只做**等比**缩放、不拉伸：宽高锁定 920:620，拖任意一边都按同一比例走
+ * （拉伸会让文字变形，按任意尺寸重排则等于重新设计整块看板）。下限 0.6 ≈ 552×372，再小 12sp 的
+ * 文字读不了；上限 2 ≈ 1840×1240，再大场景失去比例感。
+ */
+const val CANVAS_SHEET_MIN_SCALE = 0.6f
+const val CANVAS_SHEET_MAX_SCALE = 2f
+fun canvasSheetScaleClamp(scale: Float): Float = scale.coerceIn(CANVAS_SHEET_MIN_SCALE, CANVAS_SHEET_MAX_SCALE)
+
+/**
+ * 拖拽手柄报回的是「起点跨度 + 累计增量」的宽高（场景 dp），画板却只能等比走：
+ * 哪个方向相对位移大就按哪个方向定倍率——拖右缘只有宽在变、拖底缘只有高在变、拖角点取更明显的那边，
+ * 另一边由 920:620 锁死。current 是拖拽起点的倍率（钳制后）。
+ */
+fun canvasSheetScaleFromDrag(width: Float, height: Float, current: Float): Float {
+    val s0 = canvasSheetScaleClamp(current)
+    val dW = abs(width - CANVAS_W * s0) / CANVAS_W
+    val dH = abs(height - CANVAS_H * s0) / CANVAS_H
+    return canvasSheetScaleClamp(if (dW >= dH) width / CANVAS_W else height / CANVAS_H)
+}
 
 /**
  * 面板跨度（场景坐标）：width/height 都由用户拖拽或类型默认值决定；
@@ -63,17 +85,27 @@ fun canvasPanelDefaultSize(isDoc: Boolean): CanvasPanelSpan =
     if (isDoc) CanvasPanelSpan(CANVAS_DOC_CHILD_W, CANVAS_DOC_CHILD_H) else CanvasPanelSpan()
 
 /**
- * 画布场景：关闭面板时世界 = 920×620 的根画板；展开任意数量面板时根画板停在左、
- * 右侧按序并排 N 个子组件（面板间距 16，宽度/高度可由用户拖拽调整，场景随内容增长）。
+ * 画布场景：关闭面板时世界 = 根画板（默认 920×620，用户拖拽后按 [CanvasScene.sheetScale] 等比放大）；
+ * 展开任意数量面板时根画板停在左、右侧按序并排 N 个子组件（面板间距 16，宽度/高度可由用户拖拽
+ * 调整，场景随内容增长）。
  */
 data class CanvasScene(val sheet: CanvasRect, val children: List<CanvasRect>, val width: Float, val height: Float) {
     val child: CanvasRect? get() = children.firstOrNull()
+    /** 根画板的等比缩放（画板局部 920×620 坐标 → 场景坐标的倍率）。 */
+    val sheetScale: Float get() = sheet.w / CANVAS_W
 }
 
-fun canvasScene(panelCount: Int, panelSpans: List<CanvasPanelSpan> = emptyList()): CanvasScene {
+fun canvasScene(
+    panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
+): CanvasScene {
     val n = panelCount.coerceAtLeast(0)
-    if (n == 0) return CanvasScene(CanvasRect(0f, 0f, CANVAS_W, CANVAS_H), emptyList(), CANVAS_W, CANVAS_H)
-    val firstX = CANVAS_W + CANVAS_WIRE_GAP
+    val s = canvasSheetScaleClamp(sheetScale)
+    val sheetW = CANVAS_W * s
+    val sheetH = CANVAS_H * s
+    if (n == 0) return CanvasScene(CanvasRect(0f, 0f, sheetW, sheetH), emptyList(), sheetW, sheetH)
+    val firstX = sheetW + CANVAS_WIRE_GAP
     var cursor = firstX
     val children = List(n) { i ->
         val span = panelSpans.getOrNull(i) ?: CanvasPanelSpan()
@@ -83,8 +115,8 @@ fun canvasScene(panelCount: Int, panelSpans: List<CanvasPanelSpan> = emptyList()
         rect
     }
     val width = cursor - CANVAS_PANEL_GAP
-    val height = CANVAS_OPEN_TOP + max(CANVAS_H, children.maxOf { it.h }) + 8f
-    return CanvasScene(CanvasRect(0f, CANVAS_OPEN_TOP, CANVAS_W, CANVAS_H), children, width, height)
+    val height = CANVAS_OPEN_TOP + max(sheetH, children.maxOf { it.h }) + 8f
+    return CanvasScene(CanvasRect(0f, CANVAS_OPEN_TOP, sheetW, sheetH), children, width, height)
 }
 
 fun canvasScene(childOpen: Boolean): CanvasScene = canvasScene(if (childOpen) 1 else 0)
@@ -102,8 +134,9 @@ fun sceneScale(
     zoomFactor: Float,
     panelCount: Int,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): Float {
-    val scene = canvasScene(panelCount, panelSpans)
+    val scene = canvasScene(panelCount, panelSpans, sheetScale)
     val base = fitScaleFor(viewportW, viewportH, scene.width, scene.height, 0.895f)
     return (base * zoomFactor).coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
 }
@@ -117,9 +150,10 @@ fun sceneGeometry(
     panY: Float,
     panelCount: Int,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): CanvasGeometry {
-    val scene = canvasScene(panelCount, panelSpans)
-    val scale = sceneScale(viewportW, viewportH, zoomFactor, panelCount, panelSpans)
+    val scene = canvasScene(panelCount, panelSpans, sheetScale)
+    val scale = sceneScale(viewportW, viewportH, zoomFactor, panelCount, panelSpans, sheetScale)
     val contentW = scene.width * scale
     val contentH = scene.height * scale
     val centeredX = (viewportW - contentW) / 2f
@@ -153,8 +187,9 @@ fun sceneGeometryAtScale(
     panY: Float,
     panelCount: Int,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): CanvasGeometry {
-    val scene = canvasScene(panelCount, panelSpans)
+    val scene = canvasScene(panelCount, panelSpans, sheetScale)
     val s = scale.coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
     val contentW = scene.width * s
     val contentH = scene.height * s
@@ -179,9 +214,10 @@ fun scenePanForOffset(
     offsetY: Float,
     panelCount: Int,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): Offset {
-    val g = sceneGeometryAtScale(viewportW, viewportH, scale, 0f, 0f, panelCount, panelSpans)
-    val scene = canvasScene(panelCount, panelSpans)
+    val g = sceneGeometryAtScale(viewportW, viewportH, scale, 0f, 0f, panelCount, panelSpans, sheetScale)
+    val scene = canvasScene(panelCount, panelSpans, sheetScale)
     val (dx, dy) = clampPan(
         offsetX, offsetY,
         scene.width * g.scale, scene.height * g.scale,
@@ -201,17 +237,18 @@ fun sceneZoomAtScale(
     anchor: Offset,
     panelCount: Int,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): Pair<Float, Offset> {
-    val old = sceneGeometryAtScale(viewportW, viewportH, scale, panX, panY, panelCount, panelSpans)
+    val old = sceneGeometryAtScale(viewportW, viewportH, scale, panX, panY, panelCount, panelSpans, sheetScale)
     val newScale = (scale * factor).coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
-    val scene = canvasScene(panelCount, panelSpans)
+    val scene = canvasScene(panelCount, panelSpans, sheetScale)
     val contentX = (anchor.x - old.offsetX) / old.scale
     val contentY = (anchor.y - old.offsetY) / old.scale
     val newCenteredX = (viewportW - scene.width * newScale) / 2f
     val newCenteredY = (viewportH - scene.height * newScale) / 2f
     val rawPanX = anchor.x - contentX * newScale - newCenteredX
     val rawPanY = anchor.y - contentY * newScale - newCenteredY
-    val checked = sceneGeometryAtScale(viewportW, viewportH, newScale, rawPanX, rawPanY, panelCount, panelSpans)
+    val checked = sceneGeometryAtScale(viewportW, viewportH, newScale, rawPanX, rawPanY, panelCount, panelSpans, sheetScale)
     return checked.scale to Offset(checked.offsetX - checked.centeredX, checked.offsetY - checked.centeredY)
 }
 
@@ -226,11 +263,12 @@ fun sceneZoomAtPoint(
     anchor: Offset,
     panelCount: Int,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): Pair<Float, Offset> {
-    val old = sceneGeometry(viewportW, viewportH, oldZoomFactor, panX, panY, panelCount, panelSpans)
+    val old = sceneGeometry(viewportW, viewportH, oldZoomFactor, panX, panY, panelCount, panelSpans, sheetScale)
     val newZoom = clampZoom(oldZoomFactor * factor)
-    val scene = canvasScene(panelCount, panelSpans)
-    val newScale = sceneScale(viewportW, viewportH, newZoom, panelCount, panelSpans)
+    val scene = canvasScene(panelCount, panelSpans, sheetScale)
+    val newScale = sceneScale(viewportW, viewportH, newZoom, panelCount, panelSpans, sheetScale)
     val contentX = (anchor.x - old.offsetX) / old.scale
     val contentY = (anchor.y - old.offsetY) / old.scale
     val newW = scene.width * newScale
@@ -239,7 +277,7 @@ fun sceneZoomAtPoint(
     val newCenteredY = (viewportH - newH) / 2f
     val rawPanX = anchor.x - contentX * newScale - newCenteredX
     val rawPanY = anchor.y - contentY * newScale - newCenteredY
-    val checked = sceneGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY, panelCount, panelSpans)
+    val checked = sceneGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY, panelCount, panelSpans, sheetScale)
     return newZoom to Offset(checked.offsetX - newCenteredX, checked.offsetY - newCenteredY)
 }
 
@@ -260,18 +298,21 @@ fun sceneZoomAtPoint(
 private const val OPS_PAD_X = 14f
 private const val OPS_PAD_TOP = 12f
 private const val OPS_PAD_BOTTOM = 16f
-private const val OPS_HEAD_H = 40f
+private const val OPS_HEAD_H = 36f
 private const val OPS_FILTER_TOP = 4f
 private const val OPS_FILTER_H = 22f
 private const val OPS_HEAD_MB = 8f
 private const val OPS_ROW_H = 46f
 private const val OPS_ROW_GAP = 4f
 const val OPS_ROWS_START = OPS_PAD_TOP + OPS_HEAD_H + OPS_FILTER_TOP + OPS_FILTER_H + OPS_HEAD_MB
-const val GIT_MINI_H = 74f
+/** Git 小栏目 82 = 上 12 + 标题行 16 + 间距 2 + 两行提交 44 + 下 8：栏目标题不再贴着顶边（原 74 时只有 4dp）。 */
+const val GIT_MINI_H = 82f
 const val GIT_MINI_HEAD_H = 16f
 const val GIT_LATEST_ROW_H = 22f
 const val OPS_FOOT_H = 16f
 const val OPS_FOOT_GAP = 4f
+/** 操作行区与 Git 小栏目之间的间距（8→4）：小栏目长高的 8dp 从这里等量换回，6 行操作仍完整可见。 */
+const val OPS_ROWS_BOTTOM_GAP = 4f
 
 fun opRowRect(layout: Map<CanvasObjectId, CanvasRect>, rowIndex: Int): CanvasRect {
     val ops = layout.getValue(CanvasObjectId.OPS)
@@ -291,7 +332,8 @@ fun opsFooterRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
 
 fun gitPillRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
     val ops = layout.getValue(CanvasObjectId.OPS)
-    return CanvasRect(ops.x + ops.w - OPS_PAD_X - 176f, ops.y + OPS_PAD_TOP + 2f, 176f, 24f)
+    // 24 高的胶囊在 36 高的标题行里垂直居中（上下各 6）
+    return CanvasRect(ops.x + ops.w - OPS_PAD_X - 176f, ops.y + OPS_PAD_TOP + 6f, 176f, 24f)
 }
 
 fun gitMiniRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
@@ -306,19 +348,19 @@ fun gitMiniRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
 
 fun gitLatestRowRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
     val mini = gitMiniRect(layout)
-    val top = mini.y + 4f + GIT_MINI_HEAD_H + 2f
-    return CanvasRect(mini.x + 8f, top + index * GIT_LATEST_ROW_H, mini.w - 16f, GIT_LATEST_ROW_H)
+    val top = mini.y + 12f + GIT_MINI_HEAD_H + 2f
+    return CanvasRect(mini.x + 12f, top + index * GIT_LATEST_ROW_H, mini.w - 24f, GIT_LATEST_ROW_H)
 }
 
 fun agentCardRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
     val lane = layout.getValue(CanvasObjectId.AGENT_LANE)
-    val top = lane.y + 10f + 18f + 8f
+    val top = lane.y + 12f + 18f + 8f
     return CanvasRect(lane.x + 12f, top + index * (74f + 8f), lane.w - 24f, 74f)
 }
 
 fun docRowRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
     val docs = layout.getValue(CanvasObjectId.DOCS)
-    val top = docs.y + 10f + 18f + 4f
+    val top = docs.y + 12f + 18f + 2f
     return CanvasRect(docs.x + 12f, top + index * (21f + 4f), docs.w - 24f, 21f)
 }
 
@@ -348,23 +390,27 @@ fun canvasSourceZone(rectInSheet: CanvasRect): CanvasSourceZone = when {
  * 活动连线（场景坐标）：右列来源直接弧线连到子组件左端口；左/中列来源先横到列间走廊，
  * 沿画板上方留白（routeY = sheetTop - 12）走过，再沿子组件左侧边缘下到端口。
  * 规则与设计稿 prototype 的 drawConnectors 一致；只算点，绘制由视图完成。
+ * 来源矩形与走廊位置都是画板局部 920×620 坐标，按 [sheetScale] 换算到场景坐标——
+ * 用户把主画板拖大后，端口仍落在同一张卡片上。
  */
 fun canvasWire(
     sourceInSheet: CanvasRect,
     zone: CanvasSourceZone,
     panelIndex: Int = 0,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: Float = 1f,
 ): CanvasWire {
-    val scene = canvasScene(panelIndex + 1, panelSpans)
+    val scene = canvasScene(panelIndex + 1, panelSpans, sheetScale)
     val child = scene.children.getOrNull(panelIndex) ?: scene.children.lastOrNull() ?: error("展开态场景缺少子组件")
-    val sx = scene.sheet.x + sourceInSheet.x + sourceInSheet.w
-    val sy = scene.sheet.y + sourceInSheet.y + sourceInSheet.h / 2f
+    val s = scene.sheetScale
+    val sx = scene.sheet.x + (sourceInSheet.x + sourceInSheet.w) * s
+    val sy = scene.sheet.y + (sourceInSheet.y + sourceInSheet.h / 2f) * s
     val tx = child.x
     val ty = child.y + CANVAS_CHILD_ANCHOR_Y
     if (zone == CanvasSourceZone.RIGHT) {
         return CanvasWire(CanvasWireMode.DIRECT, zone, listOf(Offset(sx, sy), Offset(tx, ty)))
     }
-    val gutterX = scene.sheet.x + if (zone == CanvasSourceZone.LEFT) 262f else 630f
+    val gutterX = scene.sheet.x + (if (zone == CanvasSourceZone.LEFT) 262f else 630f) * s
     val routeY = max(8f, scene.sheet.y - 12f)
     val xEdge = child.x - 12f
     return CanvasWire(

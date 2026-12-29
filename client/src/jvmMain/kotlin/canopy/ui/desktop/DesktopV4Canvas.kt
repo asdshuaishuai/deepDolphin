@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -266,6 +267,12 @@ fun DesktopCanvasPage(
     val panelSpansState = remember(repoName) { mutableStateOf<Map<String, CanvasPanelSpan>>(emptyMap()) }
     fun orderedSpans(): List<CanvasPanelSpan> =
         openChildren.map { panelSpansState.value[it.panelKey] ?: canvasPanelDefaultSize(it.kind == CanvasChildKind.DOC) }
+    // 主画板等比缩放（用户拖右缘/底缘/角点）：同样只在布局期 / 绘制层 / 指针回调里读，
+    // 拖拽调画板尺寸不重组主画板卡片树，只重走画板外框这一处 layout 与内容绘制层的 scale。
+    val sheetScaleState = remember(repoName) { mutableStateOf(1f) }
+    val sheetSpanState = remember {
+        derivedStateOf { CanvasPanelSpan(CANVAS_W * sheetScaleState.value, CANVAS_H * sheetScaleState.value) }
+    }
     // 平移/缩放存 State 对象、只在 graphicsLayer / 指针回调 / 独立重组域里读；
     // 拖拽与滚轮不再重组整棵画布树（旧实现每帧改 composition 里的 geo，整页重组导致卡顿）。
     val zoomState = remember(repoName) { mutableStateOf(1f) }
@@ -276,19 +283,20 @@ fun DesktopCanvasPage(
     // resizeAnchor 记起拖时画板左上角的屏幕位置，拖拽中把左上角钉在那里，面板只朝右/下长。
     val scaleLockState = remember(repoName) { mutableStateOf<Float?>(null) }
     val resizeAnchorState = remember { mutableStateOf<Offset?>(null) }
-    val sheetScene = remember(panelCount) { canvasScene(panelCount) }
+    // 根画板纵向位置：展开面板时顶部留 32 给走线，否则贴场景顶。
+    val sheetTop = if (panelCount > 0) CANVAS_OPEN_TOP.dp else 0.dp
     fun currentScale(): Float {
         scaleLockState.value?.let { return it.coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE) }
         val vp = viewportState.value
-        return sceneScale(vp.width.toFloat(), vp.height.toFloat(), zoomState.value, panelCount, orderedSpans())
+        return sceneScale(vp.width.toFloat(), vp.height.toFloat(), zoomState.value, panelCount, orderedSpans(), sheetScaleState.value)
     }
     fun currentGeometry(): CanvasGeometry {
         val vp = viewportState.value
         val w = vp.width.toFloat()
         val h = vp.height.toFloat()
         val p = panState.value
-        return scaleLockState.value?.let { sceneGeometryAtScale(w, h, it, p.x, p.y, panelCount, orderedSpans()) }
-            ?: sceneGeometry(w, h, zoomState.value, p.x, p.y, panelCount, orderedSpans())
+        return scaleLockState.value?.let { sceneGeometryAtScale(w, h, it, p.x, p.y, panelCount, orderedSpans(), sheetScaleState.value) }
+            ?: sceneGeometry(w, h, zoomState.value, p.x, p.y, panelCount, orderedSpans(), sheetScaleState.value)
     }
     fun fit() { scaleLockState.value = null; zoomState.value = 1f; panState.value = Offset.Zero }
     fun zoomAt(factor: Float, anchor: Offset) {
@@ -298,12 +306,12 @@ fun DesktopCanvasPage(
         if (w <= 0f || h <= 0f) return
         val p = panState.value
         scaleLockState.value?.let { lock ->
-            val (ns, np) = sceneZoomAtScale(w, h, lock, p.x, p.y, factor, anchor, panelCount, orderedSpans())
+            val (ns, np) = sceneZoomAtScale(w, h, lock, p.x, p.y, factor, anchor, panelCount, orderedSpans(), sheetScaleState.value)
             scaleLockState.value = ns
             panState.value = np
             return
         }
-        val (nz, np) = sceneZoomAtPoint(w, h, zoomState.value, p.x, p.y, factor, anchor, panelCount, orderedSpans())
+        val (nz, np) = sceneZoomAtPoint(w, h, zoomState.value, p.x, p.y, factor, anchor, panelCount, orderedSpans(), sheetScaleState.value)
         zoomState.value = nz
         panState.value = np
     }
@@ -311,19 +319,29 @@ fun DesktopCanvasPage(
         val vp = viewportState.value
         zoomAt(factor, Offset(vp.width / 2f, vp.height / 2f))
     }
-    fun resizePanel(key: String, width: Float, height: Float) {
-        val (w, h) = canvasPanelSizeClamp(width, height)
-        if (panelSpansState.value[key] == CanvasPanelSpan(w, h)) return
-        panelSpansState.value = panelSpansState.value + (key to CanvasPanelSpan(w, h))
+    fun holdResizeAnchor() {
         val lock = scaleLockState.value
         val anchor = resizeAnchorState.value
         if (lock != null && anchor != null) {
             val vp = viewportState.value
             panState.value = scenePanForOffset(
                 vp.width.toFloat(), vp.height.toFloat(), lock, anchor.x, anchor.y,
-                panelCount, orderedSpans(),
+                panelCount, orderedSpans(), sheetScaleState.value,
             )
         }
+    }
+    fun resizePanel(key: String, width: Float, height: Float) {
+        val (w, h) = canvasPanelSizeClamp(width, height)
+        if (panelSpansState.value[key] == CanvasPanelSpan(w, h)) return
+        panelSpansState.value = panelSpansState.value + (key to CanvasPanelSpan(w, h))
+        holdResizeAnchor()
+    }
+    // 主画板调尺寸：与子面板共用同一把绝对缩放锁与锚点（begin/endPanelResize），画板左上角钉在起拖位置、只朝右/下长。
+    fun resizeSheet(width: Float, height: Float) {
+        val next = canvasSheetScaleFromDrag(width, height, sheetScaleState.value)
+        if (sheetScaleState.value == next) return
+        sheetScaleState.value = next
+        holdResizeAnchor()
     }
     fun beginPanelResize() {
         val g = currentGeometry()
@@ -385,7 +403,7 @@ fun DesktopCanvasPage(
         )
         (lastError ?: detailError)?.let { err ->
             Spacer(Modifier.height(Space.xs))
-            D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.xs)) {
+            D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
                 IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
                 Spacer(Modifier.width(Space.xs))
                 Text(err, style = Type.label, color = Palette.AmberText, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -393,7 +411,7 @@ fun DesktopCanvasPage(
         }
         fb?.let { f ->
             Spacer(Modifier.height(Space.xs))
-            D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.xs)) {
+            D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
                 IconBox(if (f.ok) FluentIcon.CheckmarkCircle else FluentIcon.Warning, size = 14.dp, tint = if (f.ok) Palette.GreenText else Palette.AmberText)
                 Spacer(Modifier.width(Space.xs))
                 Text(
@@ -438,7 +456,7 @@ fun DesktopCanvasPage(
                                     val g = currentGeometry()
                                     val nextX = curPan.x - delta.x * 48f
                                     val nextY = curPan.y - delta.y * 48f
-                                    val sc = canvasScene(panelCount, spans)
+                                    val sc = canvasScene(panelCount, spans, sheetScaleState.value)
                                     val c = clampPan(g.centeredX + nextX, g.centeredY + nextY, sc.width * g.scale, sc.height * g.scale, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
                                     panState.value = Offset(c.first - g.centeredX, c.second - g.centeredY)
                                 }
@@ -458,7 +476,7 @@ fun DesktopCanvasPage(
                         val g = currentGeometry()
                         val nextX = curPan.x + drag.x
                         val nextY = curPan.y + drag.y
-                        val sc = canvasScene(panelCount, spans)
+                        val sc = canvasScene(panelCount, spans, sheetScaleState.value)
                         val c = clampPan(g.centeredX + nextX, g.centeredY + nextY, sc.width * g.scale, sc.height * g.scale, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
                         panState.value = Offset(c.first - g.centeredX, c.second - g.centeredY)
                     }
@@ -469,7 +487,7 @@ fun DesktopCanvasPage(
                 // requiredSize 在大场景超出视口时会把内容居中放进被压缩的占位框，导致左列被裁；
                 // 这里用 layout 固定场景尺寸并强制放在 (0,0)，再由 graphicsLayer 施加居中/缩放/平移。
                 Modifier.layout { measurable, constraints ->
-                    val sc = canvasScene(panelCount, orderedSpans())
+                    val sc = canvasScene(panelCount, orderedSpans(), sheetScaleState.value)
                     val w = sc.width.dp.roundToPx()
                     val h = sc.height.dp.roundToPx()
                     val placeable = measurable.measure(Constraints.fixed(w, h))
@@ -483,17 +501,35 @@ fun DesktopCanvasPage(
                     translationY = g.offsetY
                 },
             ) {
-                // ── 根画板 920×620 ──
+                // ── 根画板：内容固定按 920×620 排版，外框按用户拖拽的等比倍率（sheetScale）撑大 ──
                 Box(
-                    Modifier.offset(sheetScene.sheet.x.dp, sheetScene.sheet.y.dp).size(CANVAS_W.dp, CANVAS_H.dp)
-                        // 独立绘制层：右侧面板拖拽/增删时场景层只重新录制变化的面板，
-                        // 主画板（几百个文字节点）的显示列表走缓存，不逐帧重录。
-                        .graphicsLayer()
+                    Modifier.testTag("canvas-sheet")
+                        // 尺寸 / 位置只在布局期读 sheetScale：拖拽调画板不重组卡片树，只重走这一处 layout。
+                        .offset { IntOffset(0, sheetTop.roundToPx()) }
+                        .layout { measurable, constraints ->
+                            val w = (CANVAS_W * sheetScaleState.value).dp.roundToPx()
+                            val h = (CANVAS_H * sheetScaleState.value).dp.roundToPx()
+                            val placeable = measurable.measure(Constraints.fixed(w, h))
+                            layout(w, h) { placeable.place(0, 0) }
+                        }
                         .skinShadow(Radius.overlay)
                         .clip(worldShape)
                         .background(if (flavor.isGlassy()) Palette.BgBase.copy(alpha = 0.38f) else Palette.Inset)
                         .border(Material.borderWidth, Palette.Stroke, worldShape),
                 ) {
+                    Box(
+                        // requiredSize：无视外框传下来的（可能更小的）约束，内容永远是 920×620 的设计坐标；
+                        // 绘制层等比放大——文字按最终倍率重新栅格化（不糊），卡片不重排。
+                        Modifier.requiredSize(CANVAS_W.dp, CANVAS_H.dp)
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = sheetScaleState.value
+                                scaleY = sheetScaleState.value
+                            }
+                            // 独立绘制层：右侧面板拖拽/增删时场景层只重新录制变化的面板，
+                            // 主画板（几百个文字节点）的显示列表走缓存，不逐帧重录。
+                            .graphicsLayer(),
+                    ) {
                     CanvasMatBackdrop(Modifier.matchParentSize())
                     CanvasSheetHeader(
                         repoName = repoName,
@@ -649,6 +685,37 @@ fun DesktopCanvasPage(
                         runs = runs,
                         openChildren = openChildren,
                     )
+                    }
+                    // 主画板调尺寸手柄（与子面板同一套）：右缘拉宽 / 底缘拉高 / 角点双向；等比锁定见 canvasSheetScaleFromDrag。
+                    // 手柄挂在未缩放的外框上：拖拽增量就是场景 dp，画板屏幕尺寸 1:1 跟手。
+                    PanelResizeGrip(
+                        cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
+                        drawGrip = false,
+                        span = sheetSpanState,
+                        onDragStarted = { beginPanelResize() },
+                        onResize = { w, h -> resizeSheet(w, h) },
+                        onDragFinished = { endPanelResize() },
+                        modifier = Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight().testTag("canvas-sheet-resize-east"),
+                    )
+                    PanelResizeGrip(
+                        cursorMode = java.awt.Cursor.S_RESIZE_CURSOR,
+                        drawGrip = false,
+                        span = sheetSpanState,
+                        onDragStarted = { beginPanelResize() },
+                        onResize = { w, h -> resizeSheet(w, h) },
+                        onDragFinished = { endPanelResize() },
+                        modifier = Modifier.align(Alignment.BottomStart).height(10.dp).fillMaxWidth().testTag("canvas-sheet-resize-south"),
+                    )
+                    PanelResizeGrip(
+                        cursorMode = java.awt.Cursor.SE_RESIZE_CURSOR,
+                        drawGrip = true,
+                        span = sheetSpanState,
+                        onDragStarted = { beginPanelResize() },
+                        onResize = { w, h -> resizeSheet(w, h) },
+                        onDragFinished = { endPanelResize() },
+                        modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp)
+                            .testTag("canvas-sheet-resize-corner").size(22.dp),
+                    )
                 }
 
                 // ── 右侧关联子组件：独立重组域。拖拽调尺寸只重组这一层（子面板 + 活动连线），
@@ -672,6 +739,7 @@ fun DesktopCanvasPage(
                     busy = busy,
                     onClosePanel = { closePanel(it) },
                     onOpenPanel = { openPanel(it) },
+                    sheetScaleState = sheetScaleState,
                     onResizePanel = ::resizePanel,
                     onResizeStarted = ::beginPanelResize,
                     onResizeFinished = ::endPanelResize,
@@ -769,7 +837,7 @@ private fun CanvasPageHeader(
                 zoomPercentText,
                 style = Type.label.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp),
                 color = Palette.TextPrimary,
-                modifier = Modifier.width(36.dp).padding(horizontal = 2.dp),
+                modifier = Modifier.width(36.dp).padding(horizontal = 2.dp).testTag("canvas-zoom-label"),
                 maxLines = 1,
             )
             ZoomGlyphButton(minus = false, onClick = onZoomIn, description = L10n.t("cmp.d4.canvas.zoomIn"))
@@ -943,6 +1011,7 @@ private fun ActiveWireOverlay(
     zone: CanvasSourceZone,
     color: Color,
     panelSpans: List<CanvasPanelSpan> = emptyList(),
+    sheetScale: () -> Float = { 1f },
 ) {
     val enter = remember(key) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
     LaunchedEffect(key) {
@@ -950,7 +1019,7 @@ private fun ActiveWireOverlay(
         else enter.animateTo(1f, tween(Motion.duration(220), easing = Motion.easeOut))
     }
     Canvas(Modifier.fillMaxSize()) {
-        val wire = canvasWire(sourceRect, zone, panelIndex, panelSpans)
+        val wire = canvasWire(sourceRect, zone, panelIndex, panelSpans, sheetScale())
         val d = density
         val pts = wire.points.map { Offset(it.x * d, it.y * d) }
         val alpha = enter.value
@@ -1105,7 +1174,7 @@ private fun RailActionRow(
             .border(Material.borderWidth, if (hovered && enabled) Palette.StrokeHover else Palette.Stroke, RoundedCornerShape(Radius.controlLg))
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = Space.sm),
+            .padding(horizontal = Space.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1225,15 +1294,15 @@ private fun BriefNoteCard(onBrief: () -> Unit) {
     val linkInteraction = remember { MutableInteractionSource() }
     val linkHovered by linkInteraction.collectIsHoveredAsState()
     Box(
-        Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation.value }
+        Modifier.fillMaxSize().testTag("note-card").graphicsLayer { rotationZ = rotation.value }
             .skinShadow(Radius.panel).clip(shape)
             .background(Palette.Amber.copy(alpha = 0.07f).compositeOver(Palette.Card))
             .border(Material.borderWidth, Palette.Amber.copy(alpha = 0.22f), shape)
-            .padding(start = Space.md, end = Space.md, top = Space.sm, bottom = 10.dp),
+            .padding(Space.md),
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                D4Eyebrow("NOTE · " + L10n.t("cmp.d4.canvas.embedAction"))
+                D4Eyebrow("NOTE · " + L10n.t("cmp.d4.canvas.embedAction"), Modifier.testTag("note-eyebrow"))
             }
             Text(L10n.t("cmp.d4.canvas.brief"), style = Type.label.copy(fontWeight = FontWeight.Bold, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1)
             Text(
@@ -1393,13 +1462,13 @@ private fun OperationLogPanel(
     onGitTreeLink: () -> Unit,
 ) {
     D4Object(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().testTag("ops-card"),
         // 底部 16：底栏文字的视觉底边离卡片边框更远（与顶部 12 + 标题行留白平衡）；
         // Git 小栏目的位置由 gitMiniRect 钉住，这里多出的 4dp 从底栏上方间距（8→4）里等量换回来。
         padding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
     ) {
-        // 标题行（固定 40 高，和纯函数里的 OPS_ROWS_START 对齐）
-        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 标题行（固定 36 高，和纯函数里的 OPS_ROWS_START 对齐；40→36 让出 4dp 给 Git 小栏目的上内边距）
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(26.dp).clip(RoundedCornerShape(Radius.tile)).background(Palette.Accent.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
@@ -1504,8 +1573,8 @@ private fun OperationLogPanel(
                 }
             }
         }
-        // Git 最新提交小栏目（固定 74 高，和 gitMiniRect 对齐）
-        Spacer(Modifier.height(8.dp))
+        // Git 最新提交小栏目（固定 82 高，和 gitMiniRect 对齐）；行区到小栏目 4dp（OPS_ROWS_BOTTOM_GAP 同值）
+        Spacer(Modifier.height(OPS_ROWS_BOTTOM_GAP.dp))
         GitMiniSection(
             project = project,
             gitLog = gitLog,
@@ -1518,7 +1587,7 @@ private fun OperationLogPanel(
                 L10n.t("cmp.d4.canvas.op.foot", counts[CanvasOpFilter.ALL] ?: rows.size),
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
                 color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag("ops-foot-left"),
             )
             Text(
                 if (hasAgents) L10n.t("cmp.d4.canvas.op.hintAi") else L10n.t("cmp.d4.canvas.op.hintNoAi"),
@@ -1606,7 +1675,7 @@ private fun CanvasOpRowView(row: CanvasOpRow, selected: Boolean, onClick: () -> 
             )
         }
         Row(
-            Modifier.fillMaxSize().padding(horizontal = Space.sm),
+            Modifier.fillMaxSize().padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -1666,9 +1735,10 @@ private fun GitMiniSection(
     val interaction = remember { MutableInteractionSource() }
     val linkHovered by interaction.collectIsHoveredAsState()
     Column(
-        Modifier.fillMaxWidth().height(GIT_MINI_H.dp).clip(shape).background(Palette.Inset)
+        // testTag 放在 padding 之前：语义边界 = 小栏目外框（含内边距），判据才能量「标题到顶边」的距离。
+        Modifier.fillMaxWidth().height(GIT_MINI_H.dp).testTag("git-mini").clip(shape).background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
-            .padding(start = Space.sm, end = Space.sm, top = Space.xs, bottom = Space.sm),
+            .padding(start = Space.md, end = Space.md, top = Space.md, bottom = Space.sm),
     ) {
         Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBox(FluentIcon.BranchFork, size = 10.dp, tint = Palette.TextSecondary)
@@ -1676,7 +1746,7 @@ private fun GitMiniSection(
             Text(
                 "GIT · " + L10n.t("cmp.d4.canvas.git.latest").uppercase(),
                 style = Type.micro.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp),
-                color = Palette.TextSecondary, maxLines = 1, modifier = Modifier.weight(1f),
+                color = Palette.TextSecondary, maxLines = 1, modifier = Modifier.weight(1f).testTag("git-mini-title"),
             )
             Row(
                 Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(interaction)
@@ -1713,7 +1783,7 @@ private fun GitMiniSection(
                                 .background(if (hovered) Palette.RowSurface else Color.Transparent)
                                 .hoverable(rowInteraction)
                                 .clickable(interactionSource = rowInteraction, indication = null) { onOpenRow(item.hash, idx) }
-                                .padding(horizontal = 2.dp),
+                                .padding(horizontal = Space.xs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.xs),
                         ) {
@@ -1757,7 +1827,7 @@ private fun AgentLaneCard(
     onStop: () -> Unit,
     onOpenRun: (run: CanvasAgentRun, index: Int) -> Unit,
 ) {
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(horizontal = Space.md, vertical = 10.dp)) {
+    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
         Row(Modifier.fillMaxWidth().height(18.dp).testTag("exec-header-row"), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Ai.copy(alpha = 0.16f)),
@@ -1798,7 +1868,7 @@ private fun AgentLaneCard(
                 Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(Radius.controlLg))
                     .background(Palette.BgBase)
                     .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-                    .padding(horizontal = Space.sm, vertical = 2.dp),
+                    .padding(horizontal = Space.md, vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
@@ -1847,7 +1917,7 @@ private fun AgentRunCard(run: CanvasAgentRun, selected: Boolean, onClick: () -> 
             .border(Material.borderWidth, border, shape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(Space.sm),
+            .padding(Space.md),
     ) {
         Row(Modifier.fillMaxWidth().height(17.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -1885,7 +1955,7 @@ private fun DocsStackCard(
     onOpenDoc: (entry: DocSyncEntry, index: Int) -> Unit,
 ) {
     val synced = docSyncSyncedCount(entries)
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(start = Space.md, end = Space.md, top = 10.dp, bottom = 12.dp)) {
+    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             D4Eyebrow("STACK · " + L10n.t("cmp.d4.canvas.docsShort"))
             Spacer(Modifier.weight(1f))
@@ -1897,7 +1967,8 @@ private fun DocsStackCard(
                 )
             }
         }
-        Spacer(Modifier.height(Space.xs))
+        // 2 而不是 4：有 AI 时文档堆只有 135 高，上内边距 10→12 多出的 2dp 从这里换回，三行文档仍完整放下。
+        Spacer(Modifier.height(2.dp))
         when {
             entries.isEmpty() -> {
                 D4EmptyNote(L10n.t("cmp.d4.canvas.docsNone"), Modifier.fillMaxWidth())
@@ -1920,7 +1991,7 @@ private fun DocsStackCard(
                             )
                             .hoverable(interaction)
                             .clickable(interactionSource = interaction, indication = null) { onOpenDoc(entry, idx) }
-                            .padding(horizontal = Space.sm),
+                            .padding(horizontal = Space.md),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -1966,7 +2037,7 @@ private fun DocsStackCard(
 private fun PulseCard(project: Project?) {
     val facts = remember(project) { pulseFacts(project) }
     val coverage = remember(project) { docCoveragePercent(project) }
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(start = Space.md, end = Space.md, top = 10.dp, bottom = 12.dp)) {
+    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             D4Eyebrow("PULSE · " + L10n.t("cmp.d4.canvas.pulseShort"))
         }
@@ -1992,7 +2063,7 @@ private fun PulseCell(value: String, label: String, modifier: Modifier, tag: Str
         // 四个脉搏格会一宽一窄对不齐、贴边也不一致（用户实拍指出）；这里让格子铺满各自的半列。
         modifier.fillMaxWidth().testTag("pulse-cell-$tag").clip(shape).background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
-            .padding(horizontal = Space.sm, vertical = 2.dp),
+            .padding(horizontal = Space.md, vertical = Space.xs),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(value, style = Type.label.copy(fontSize = 15.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold), color = Palette.TextPrimary, maxLines = 1)
@@ -2013,6 +2084,7 @@ private fun CanvasChildPanelsLayer(
     openChildren: List<ActiveChild>,
     focusedKey: String?,
     panelSpansState: State<Map<String, CanvasPanelSpan>>,
+    sheetScaleState: State<Float>,
     resolvedSources: Map<String, CanvasRect>,
     runs: List<CanvasAgentRun>,
     opRows: List<CanvasOpRow>,
@@ -2038,7 +2110,9 @@ private fun CanvasChildPanelsLayer(
     onStop: () -> Unit,
 ) {
     val spans = openChildren.map { panelSpansState.value[it.panelKey] ?: canvasPanelDefaultSize(it.kind == CanvasChildKind.DOC) }
-    val scene = remember(openChildren, spans) { canvasScene(openChildren.size, spans) }
+    // 主画板拖大时子面板整体右移：scene 记住 sheetScale，只有位置变了的面板重组。
+    val sheetScale = sheetScaleState.value
+    val scene = remember(openChildren, spans, sheetScale) { canvasScene(openChildren.size, spans, sheetScale) }
     // 拖拽冻结：拖拽中的面板内容锁在起点尺寸（不随拖拽帧重排——大文档逐帧重排是卡顿根因），
     // 面板外框实时跟随鼠标（与拖窗口边框同体验），松手后内容按最终跨度重排一次。
     val frozenSpansState = remember { mutableStateOf<Map<String, CanvasPanelSpan>>(emptyMap()) }
@@ -2101,6 +2175,8 @@ private fun CanvasChildPanelsLayer(
             zone = canvasSourceZone(src),
             color = childAccent(child, runs, opRows),
             panelSpans = spans,
+            // 绘制期读：主画板拖拽帧里连线端口跟着卡片走，只重绘不重组。
+            sheetScale = { sheetScaleState.value },
         )
     }
 
@@ -2209,7 +2285,7 @@ private fun CanvasChildPanelItem(
         }
         // 拖拽调尺寸（与拖窗口边框同体验）：右缘拉宽 / 底缘拉高 / 角点双向，外框逐帧实时跟随；
         // 手柄在本层消费事件，画板平移不会抢。
-        val span = CanvasPanelSpan(childRect.w, childRect.h)
+        val span = rememberUpdatedState(CanvasPanelSpan(childRect.w, childRect.h))
         PanelResizeGrip(
             cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
             drawGrip = false,
@@ -2241,12 +2317,13 @@ private fun CanvasChildPanelItem(
     }
 }
 
-/** 面板调尺寸手柄：边缘/角点小块。拖拽在手柄处消费，画板平移的 detectDragGestures 会因事件被消费而退出。 */
+/** 面板调尺寸手柄：边缘/角点小块。拖拽在手柄处消费，画板平移的 detectDragGestures 会因事件被消费而退出。
+ *  起点跨度用 State 传：主画板的倍率只在布局期变，不在组合里读，拖拽帧不重组手柄所在的树。 */
 @Composable
 private fun PanelResizeGrip(
     cursorMode: Int,
     drawGrip: Boolean,
-    span: CanvasPanelSpan,
+    span: State<CanvasPanelSpan>,
     onDragStarted: (CanvasPanelSpan) -> Unit = {},
     onResize: (Float, Float) -> Unit,
     onDragFinished: () -> Unit = {},
@@ -2257,7 +2334,7 @@ private fun PanelResizeGrip(
     // 真实鼠标一次拖动会来几十上百个细小事件；若每帧都写「起点 + 本帧增量」，面板永远只到
     // 「起点 + 最后一两像素」——表现为怎么拖都只原地颤动。必须自己把增量累计到当前跨度上。
     var dragCurrent by remember { mutableStateOf<CanvasPanelSpan?>(null) }
-    val currentSpan by rememberUpdatedState(span)
+    val currentSpanState by rememberUpdatedState(span)
     val currentStarted by rememberUpdatedState(onDragStarted)
     val currentResize by rememberUpdatedState(onResize)
     val currentFinished by rememberUpdatedState(onDragFinished)
@@ -2269,8 +2346,9 @@ private fun PanelResizeGrip(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = {
-                        dragCurrent = currentSpan
-                        currentStarted(currentSpan)
+                        val start = currentSpanState.value
+                        dragCurrent = start
+                        currentStarted(start)
                     },
                     onDrag = { change, drag ->
                         change.consume()

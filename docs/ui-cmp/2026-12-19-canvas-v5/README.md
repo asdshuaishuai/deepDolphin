@@ -289,3 +289,31 @@ cambium git log <project> --json [--limit N]
 - **边界**：跨度按 panelKey 记忆，关闭再打开同一面板保留用户尺寸（切仓库重置）；面板拖大不自动
   重置缩放，可用工具条「适配」；主画板卡片仍按设计稿固定尺寸，不做拖拽（面板指画板内展开的
   六类子组件）。
+
+## 11. 主画板可拖拽等比缩放 + 贴边文字 12dp（2026-12-30）
+
+用户：「主面板也要可以放大缩小；所有贴边文字都和边缘存在至少三个单位的间隙」。单位 = 本仓 4dp 网格，
+三个单位 = 12dp。
+
+- **主画板调尺寸（等比、不拉伸）**：画板内是固定 920×620 的三列构图，宽高锁死 920:620——拖右缘只有宽
+  跟鼠标、拖底缘只有高跟鼠标、拖角点取相对位移更大的一边定倍率（`canvasSheetScaleFromDrag`），
+  另一边按比例跟着走；范围 0.6–2.0（552×372 – 1840×1240）。三枚手柄（右缘 / 底缘 / 右下角斜纹握把）
+  与子面板同一套 `PanelResizeGrip`，同一把绝对缩放锁：左上角钉在起拖位置、屏幕尺寸 1:1 跟手、页头
+  缩放百分比不变；内容固定按 920×620 排版再由绘制层等比放大（文字按最终倍率重新栅格化，不糊），
+  拖拽不重组主画板卡片树。「适配」按新画板尺寸重算。
+  `ui-fixture/20-sheet-resized.png`：拖角点 +160×100px、再拖右缘 +80px 后的画板（左上角不动，
+  底部长出窗口的部分可平移 / 适配收回）。真窗口 `real/26–28`（见下）。
+- **贴边文字 ≥ 12dp**（卡片 / 面板 / 带描边信息盒的边框到文字）：主画板 NOTE 卡 86 → 94（上下 8/10 → 12，
+  RAIL 206 → 198 等量让出）、执行轨道 / 文档堆 / 脉搏上 10 → 12、Git 小栏目 74 → 82（标题上 4 → 12、
+  左右 8 → 12；标题行 40 → 36 与行区下间距 8 → 4 换回，6 行操作仍完整）、操作行 / RAIL 行 / 文档行 /
+  脉搏格 / 执行卡 / 最新提交行左右 12；子面板头尾 12、滚动区上下 12、各类描边盒 12、Git 操作行与
+  分支头行 40 高。chip（胶囊 / 标签 / 筛选片）与固定高度密排行（操作行 46 / 文档行 21 / 最新提交行 22）
+  的纵向保持——中列 500 高预算下 6 行可见是硬指标。
+  `ui-fixture/19-edge-insets.png`（主画板整体，NOTE / Git 小栏目 / 脉搏格 / 操作记录均按新边距）；
+  `09–18` 全部按本轮边距重拍。
+- **判据与负控**：`sheetResizesByDragLikePanelsKeepingAspectRatio`、`edgeTextKeepsTwelveDpFromCardBorders`
+  （在真实组件树上量文字到边框的距离）、`sheetScaleGrowsSceneMovesChildrenAndWiresProportionally`、
+  `sheetScaleFromDragLocksAspectRatioOnTheDominantAxis`、`gitMiniKeepsTwelveDpHeaderInsetWhileSixRowsStayVisible`。
+  负控：摘掉 `resizeSheet` 的状态写入 → 拖拽判据红；Git 小栏目上内边距改回 4 → 贴边判据红；
+  `canvasScene` 无视倍率 → 几何判据红；恢复后绿。
+- **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**512 项，511 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。

@@ -99,6 +99,10 @@ enum class CanvasObjectId {
  * 中列整列是操作记录主面板（含底部 Git 最新提交小栏目），
  * 右列是紧凑执行记录轨道 + 文档堆 + 仓库脉搏。无 AI 记录时执行轨道收到 84 高，
  * 文档与脉搏均分多出的高度（不再留两块大空面板）。所有尺寸都是 4 的倍数。
+ *
+ * 左列 198 + 116 + 94 + 56：NOTE 卡 94（原 86）——贴边文字离卡片边至少 12dp（3 个 4dp 单位）的
+ * 纪律下，眉标 / 标题 / 提示 / 链接四行共 70，加上下各 12 正好 94；多出的 8dp 从 RAIL 卡
+ * （两行操作之间原本 30 的弹性留白）里等量让出，PORTAL 与 STAMP 不动。
  */
 fun canvasLayout(hasAgents: Boolean = true): Map<CanvasObjectId, CanvasRect> {
     val boardTop = 76f
@@ -115,9 +119,9 @@ fun canvasLayout(hasAgents: Boolean = true): Map<CanvasObjectId, CanvasRect> {
     val docsY = boardTop + agentH + gap
     val pulseY = docsY + halfH + gap
     return linkedMapOf(
-        CanvasObjectId.UPDATE to CanvasRect(leftX, boardTop, leftW, 206f),
-        CanvasObjectId.GRAPH_PORTAL to CanvasRect(leftX, boardTop + 218f, leftW, 116f),
-        CanvasObjectId.BRIEF to CanvasRect(leftX, boardTop + 346f, leftW, 86f),
+        CanvasObjectId.UPDATE to CanvasRect(leftX, boardTop, leftW, 198f),
+        CanvasObjectId.GRAPH_PORTAL to CanvasRect(leftX, boardTop + 210f, leftW, 116f),
+        CanvasObjectId.BRIEF to CanvasRect(leftX, boardTop + 338f, leftW, 94f),
         CanvasObjectId.STAMP to CanvasRect(leftX, boardTop + 444f, leftW, 56f),
         CanvasObjectId.OPS to CanvasRect(centerX, boardTop, centerW, boardH),
         CanvasObjectId.AGENT_LANE to CanvasRect(rightX, boardTop, rightW, agentH),
