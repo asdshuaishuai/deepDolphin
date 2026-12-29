@@ -246,6 +246,10 @@ cambium git log <project> --json [--limit N]
   `wireAndGeometryFollowPanelSpans`（连线端口/几何/锚点缩放随跨度）；
   `DesktopCanvasUiTest.docPanelOpensMaxFitAndPanelsResizeByDrag`（默认 560×720、拖角点 +200/+120
   跟手加宽加高、反向拖拽受钳制收窄）。负控：手柄 onDrag 置空 → 拖拽后仍是 560×720，判据红；恢复后绿。
+- **拖拽流畅度返修（用户实测卡顿）**：最初的实现是「拖一步写一次跨度」，每一帧都对整个文档重排
+  （大段 Markdown 全文重新换行）+ 整场重测量，拖大文档面板时明显掉帧。改为**预览轮廓 + 松手提交**：
+  拖拽过程只画虚线轮廓（`PanelResizePreview` 只在绘制期读，拖拽帧 0 重组 / 0 重排版，满帧跟随鼠标），
+  `onDragEnd/Cancel` 才把最终跨度提交给面板，内容只重排一次；UI 判据不变（松手 settle 后断言尺寸）。
 - **门禁**：禁用缓存全量 **505 项，504 passed / 1 skipped / 0 failed**（本轮新增 3 判据）；
   取证 `ui-fixture/18-resize-doc.png`。首轮门禁曾红在两处 live-engine 判据
   （`dendro check` / MCP canonical tools）：今日重装把 12-15 捆绑引擎（有 dendro）换成了
