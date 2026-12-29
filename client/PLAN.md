@@ -2161,6 +2161,8 @@ sidecar），不提供裸 deb 作为发行路径。
 - **拖拽流畅度返修（用户实测卡顿）**：首版「拖一步写一次跨度」每帧触发大文档全文重排 + 整场重测量，
   掉帧明显。改为预览轮廓 + 松手提交：拖拽帧只重绘虚线轮廓（`PanelResizePreview` 仅绘制期读，
   0 重组 / 0 重排版），`onDragEnd/Cancel` 提交最终跨度，内容重排一次；判据不变（松手后断言尺寸）。
+  手柄命中区返修：低缩放下 6dp 边条只有 ~4px、角点贴死角会被圆角裁切吃掉命中区——边条加到 10dp、
+  角点 22dp 并内收 4dp，真实窗口可按（UI 判据复跑通过）。
   禁用缓存全量 **505 项，504 passed / 1 skipped / 0 failed**。取证 `docs/ui-cmp/2026-12-19-canvas-v5/`
   `ui-fixture/18-resize-doc.png`、`real/18-doc-maxfit.png`、`real/19-doc-resized.png`。
 - **引擎侧联动（live-engine 判据修复）**：重装本地版后两处 live 判据（`dendro check` /

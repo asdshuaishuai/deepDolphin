@@ -2070,13 +2070,15 @@ private fun CanvasChildPanelsLayer(
                 resizePreview?.takeIf { it.key == child.panelKey }?.let { onResizePanel(it.key, it.w, it.h) }
                 resizePreview = null
             }
+            // 手柄要「好按」：低缩放下 6dp 边条只有 ~4px；角点若贴死角，圆角裁切会吃掉命中区——
+            // 边条 10dp、角点 22dp 并内收 3dp，保证圆角内也有一整块可按区域。
             PanelResizeGrip(
                 cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
                 drawGrip = false,
                 span = span,
                 onResize = { w, _ -> previewResize(w, childRect.h) },
                 onDragFinished = ::commitResize,
-                modifier = Modifier.align(Alignment.CenterEnd).width(6.dp).fillMaxHeight(),
+                modifier = Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight(),
             )
             PanelResizeGrip(
                 cursorMode = java.awt.Cursor.S_RESIZE_CURSOR,
@@ -2084,7 +2086,7 @@ private fun CanvasChildPanelsLayer(
                 span = span,
                 onResize = { _, h -> previewResize(childRect.w, h) },
                 onDragFinished = ::commitResize,
-                modifier = Modifier.align(Alignment.BottomStart).height(6.dp).fillMaxWidth(),
+                modifier = Modifier.align(Alignment.BottomStart).height(10.dp).fillMaxWidth(),
             )
             PanelResizeGrip(
                 cursorMode = java.awt.Cursor.SE_RESIZE_CURSOR,
@@ -2092,7 +2094,8 @@ private fun CanvasChildPanelsLayer(
                 span = span,
                 onResize = ::previewResize,
                 onDragFinished = ::commitResize,
-                modifier = Modifier.align(Alignment.BottomEnd).testTag("canvas-panel-resize-corner").size(14.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp)
+                    .testTag("canvas-panel-resize-corner").size(22.dp),
             )
         }
     }
