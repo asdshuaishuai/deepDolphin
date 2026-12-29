@@ -33,6 +33,9 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
   标题右 Git 胶囊 → 同一仓库同时并排打开 2 个子组件（文档 y=357 / Git y=357，各 316×620，间距 16），
   文档连线（青）从 STACK README 行经右列直连，Git 连线（琥珀）从 Git 胶囊经板顶走廊折入第二面板端口；
   75% 适配完整居中，两个面板各有自己的关闭按钮与焦点描边；工作区「1 修改 / 0 未跟踪」与操作记录同源。
+- `real/20-resize-before.png` / `21-resize-mid-drag.png` / `22-resize-after.png` — 真窗口（xdotool 真鼠标事件流，
+  71% 缩放）：拖角点前 316×620 面板 → 拖拽中（内容冻结在起点尺寸，外框实时跟随，右缘 1204→1232→1264、
+  底缘 716→738→755，与鼠标 60×36px 位移 1:1；缩放锁定 71% 不变）→ 松手后内容按新尺寸重排。
 - `real/17-multi-three.png` — 在上述 2 面板状态再点 `完整 Git Tree ↑` → 3 个面板并排（文档 / Git / Git Tree，
   场景 1926×660 → 62% 适配）；Git Tree 面板显示真实引擎 `git log --json` 的 2 条提交与分支头快照
   （main + HEAD → main，无虚假树线）。随后按真实 Esc 关闭焦点面板（Git Tree），回到 2 面板 75%。
@@ -246,13 +249,31 @@ cambium git log <project> --json [--limit N]
   `wireAndGeometryFollowPanelSpans`（连线端口/几何/锚点缩放随跨度）；
   `DesktopCanvasUiTest.docPanelOpensMaxFitAndPanelsResizeByDrag`（默认 560×720、拖角点 +200/+120
   跟手加宽加高、反向拖拽受钳制收窄）。负控：手柄 onDrag 置空 → 拖拽后仍是 560×720，判据红；恢复后绿。
+- **「原地颤动」根因（用户三轮反馈后定位，两个独立 bug 叠加）**：
+  1. `detectDragGestures.onDrag(change, dragAmount)` 的 `dragAmount` 是**本事件增量**，不是从起点累计的量。
+     旧实现每帧写「起点尺寸 + 本帧增量」，真实鼠标一次拖动来几十上百个细小事件，面板永远只被设成
+     「起点 + 最后一两像素」——怎么拖都只原地颤动。测试框架此前通过是因为它把位移合成为极少量事件。
+     修复：手柄自己把增量累计到当前跨度（`dragCurrent`）；UI 判据改成逐事件发 20 步（每步 3×2px）。
+  2. 拖拽期间有效缩放走「按内容适配」重算：面板跨度每变大一点、适配比例就变小一点，屏幕上的面板
+     只按占比缓慢变化（负控实测：拖 60px 屏幕只长 36px，继续拖会饱和）。修复：拖拽起手把有效缩放
+     锁成绝对值（`scaleLockState` → `sceneGeometryAtScale`），并用 `scenePanForOffset` 把画板左上角
+     钉在起拖位置——面板屏幕尺寸 = 跨度 × 锁定缩放，跟鼠标 1:1；松手后保持（「适配」才清锁重算）。
+  负控：① 不锁缩放 → 拖 60px 屏幕只长 36px，判据红；② 不累计增量 → 20×(3,2)px 事件后屏幕只长
+  3.3px，判据红；两处恢复后绿。真窗口 `real/20–22`。
+- **性能（拖拽帧）**：子面板抽成按 `panelKey` key 的独立重组域（`CanvasChildPanelItem`，参数全稳定），
+  拖拽帧里未被拖的面板整体跳过重组；主画板与冻结内容各自加独立绘制层（`graphicsLayer()`），外框
+  逐帧变大时它们的显示列表走缓存不重录；拖拽中内容冻结、松手重排一次。
+- **文字与边距**：PORTAL 两条链接与卡片内容左缘对齐（去掉多余 4dp 缩进）、间距统一 12dp、上下各留
+  4dp，不再贴说明文字与卡片底边；操作记录底栏底部留白 12→16dp（多出的 4dp 从底栏上方间距 8→4 等量
+  换回，Git 小栏目位置不变、6 行操作仍完整）；新增纯函数 `opsFooterRect` 与判据
+  `operationFooterKeepsBreathingRoomAboveTheCardEdge`。
 - **拖拽体验返修（用户两轮反馈：先卡顿、后「轮廓在动面板不动」）**：初版「拖一步写一次跨度」每帧
   全文重排 + 整场重测量，掉帧；二版改「虚线轮廓 + 松手提交」不卡了，但拖拽时面板不动、松手才定格，
   被理解为「无法缩放」（松手落在窗口外时提交也会丢）。终版与拖窗口边框同体验：**外框逐帧实时跟随
   鼠标（跨度实时生效），拖拽中的面板内容锁在起点尺寸**（`frozenSpansState`，拖拽帧不做全文重排），
   松手解冻、按最终跨度重排一次；`resizePanel` 对相同跨度跳过写入。拖拽中尺寸已生效，松手落在
   窗口外也不丢；UI 判据不变（松手 settle 后断言尺寸）。
-- **门禁**：禁用缓存全量 **505 项，504 passed / 1 skipped / 0 failed**（本轮新增 3 判据）；
+- **门禁**：禁用缓存全量 **507 项，506 passed / 1 skipped / 0 failed**（本轮累计新增 5 判据）；
   取证 `ui-fixture/18-resize-doc.png`。首轮门禁曾红在两处 live-engine 判据
   （`dendro check` / MCP canonical tools）：今日重装把 12-15 捆绑引擎（有 dendro）换成了
   只有 `git log` 的旧基线构建。修复：把 `git log` 提交 cherry-pick 到引擎实际运行线

@@ -372,10 +372,34 @@ class DesktopCanvasUiTest {
             val d = density.density
             fun panelSize(): androidx.compose.ui.unit.IntSize =
                 onNodeWithTag("canvas-panel-doc", useUnmergedTree = true).fetchSemanticsNode().size
-            val before = panelSize()
-            assertTrue(abs(before.width - (560 * d).toInt()) <= 2, "文档面板应默认 560dp 宽（最大适配）：$before density=$d")
-            assertTrue(abs(before.height - (720 * d).toInt()) <= 2, "文档面板应默认 720dp 高：$before density=$d")
-            // 拖右下角手柄改面板尺寸（局部 px；换算场景 dp 后写回跨度）
+            // SemanticsNode.size / boundsInRoot 是「取用时现读」的——必须立刻拷成值，否则拖完再读前后都一样大。
+            data class PanelMeasure(val size: androidx.compose.ui.unit.IntSize, val onScreenWidth: Float)
+            fun measure(): PanelMeasure {
+                val n = onNodeWithTag("canvas-panel-doc", useUnmergedTree = true).fetchSemanticsNode()
+                return PanelMeasure(n.size, n.boundsInRoot.width)
+            }
+            val before = measure()
+            assertTrue(abs(before.size.width - (560 * d).toInt()) <= 2, "文档面板应默认 560dp 宽（最大适配）：${before.size} density=$d")
+            assertTrue(abs(before.size.height - (720 * d).toInt()) <= 2, "文档面板应默认 720dp 高：${before.size} density=$d")
+            // 1) 小幅拖拽（面板仍在视口内，boundsInRoot 不被裁）：屏幕宽度必须跟鼠标 1:1 变大。
+            //    若拖拽时缩放没锁死（走按内容适配），跨度变大、适配比例同步变小，屏幕宽度几乎不动——
+            //    这就是用户说的「原地颤动」。
+            //    真实鼠标一次拖动是几十个细小移动事件——这里逐事件发 20 步（每步 3×2px），
+            //    守住「增量必须累计」：若每帧只写「起点 + 本帧增量」，最终只会长最后一两像素。
+            onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press(MouseButton.Primary)
+                repeat(20) { moveBy(Offset(3f, 2f)) }
+                release()
+            }
+            settle()
+            val small = measure()
+            assertTrue(small.size.width > before.size.width, "拖拽角点应加宽面板：${before.size} -> ${small.size}")
+            assertTrue(
+                small.onScreenWidth - before.onScreenWidth >= 50f,
+                "面板屏幕宽度应随鼠标 1:1 变大（拖 60px 屏幕至少长 50px）：${before.onScreenWidth} -> ${small.onScreenWidth}",
+            )
+            // 2) 继续大幅拖拽：本地跨度继续增长（长出视口的部分由画布裁切，可平移查看）
             onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
                 moveTo(center)
                 press(MouseButton.Primary)
@@ -383,10 +407,12 @@ class DesktopCanvasUiTest {
                 release()
             }
             settle()
-            val after = panelSize()
-            assertTrue(after.width - before.width >= (150 * d).toInt(), "拖拽角点应加宽面板：$before -> $after")
-            assertTrue(after.height - before.height >= (90 * d).toInt(), "拖拽角点应加高面板：$before -> $after")
-            // 拖过头再拖回来：手柄是持续的，可双向收缩
+            val after = measure()
+            assertTrue(after.size.width - small.size.width >= (150 * d).toInt(), "继续拖拽应继续加宽：${small.size} -> ${after.size}")
+            assertTrue(after.size.height - small.size.height >= (90 * d).toInt(), "继续拖拽应继续加高：${small.size} -> ${after.size}")
+            // 3) 面板长出窗口后角点会被裁到窗口外：先点「适配」把整个场景收回视口，再反方向拖验证可收缩
+            onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
             onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
                 moveTo(center)
                 press(MouseButton.Primary)
@@ -394,8 +420,9 @@ class DesktopCanvasUiTest {
                 release()
             }
             settle()
-            val shrunk = panelSize()
-            assertTrue(shrunk.width < before.width, "反方向拖拽应收窄面板（钳制到最小宽）：$before -> $shrunk")
+            val shrunk = measure()
+            assertTrue(shrunk.size.width < after.size.width, "反方向拖拽应收窄面板：${after.size} -> ${shrunk.size}")
+            assertTrue(shrunk.size.width >= (CANVAS_CHILD_MIN_W * d).toInt() - 2, "收窄不得低于最小宽：${shrunk.size}")
             capture(captureDir, "ui-resize-doc")
         } finally {
             AcpPermissionCenter.respond(null)

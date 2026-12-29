@@ -266,29 +266,71 @@ fun DesktopCanvasPage(
     val panelSpansState = remember(repoName) { mutableStateOf<Map<String, CanvasPanelSpan>>(emptyMap()) }
     fun orderedSpans(): List<CanvasPanelSpan> =
         openChildren.map { panelSpansState.value[it.panelKey] ?: canvasPanelDefaultSize(it.kind == CanvasChildKind.DOC) }
-    fun resizePanel(key: String, width: Float, height: Float) {
-        val (w, h) = canvasPanelSizeClamp(width, height)
-        if (panelSpansState.value[key] == CanvasPanelSpan(w, h)) return
-        panelSpansState.value = panelSpansState.value + (key to CanvasPanelSpan(w, h))
-    }
     // 平移/缩放存 State 对象、只在 graphicsLayer / 指针回调 / 独立重组域里读；
     // 拖拽与滚轮不再重组整棵画布树（旧实现每帧改 composition 里的 geo，整页重组导致卡顿）。
     val zoomState = remember(repoName) { mutableStateOf(1f) }
     val panState = remember(repoName) { mutableStateOf(Offset.Zero) }
     val viewportState = remember { mutableStateOf(IntSize.Zero) }
+    // 绝对缩放锁：拖拽调面板尺寸期间必须锁住有效缩放。不锁的话场景每变宽一点、适配比例就变小一点，
+    // 面板屏幕尺寸几乎不变（用户实测「原地颤动」）。锁存在时几何走 sceneGeometryAtScale，面板 1:1 跟手；
+    // resizeAnchor 记起拖时画板左上角的屏幕位置，拖拽中把左上角钉在那里，面板只朝右/下长。
+    val scaleLockState = remember(repoName) { mutableStateOf<Float?>(null) }
+    val resizeAnchorState = remember { mutableStateOf<Offset?>(null) }
     val sheetScene = remember(panelCount) { canvasScene(panelCount) }
-    fun fit() { zoomState.value = 1f; panState.value = Offset.Zero }
-    fun zoomBy(factor: Float) {
+    fun currentScale(): Float {
+        scaleLockState.value?.let { return it.coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE) }
+        val vp = viewportState.value
+        return sceneScale(vp.width.toFloat(), vp.height.toFloat(), zoomState.value, panelCount, orderedSpans())
+    }
+    fun currentGeometry(): CanvasGeometry {
         val vp = viewportState.value
         val w = vp.width.toFloat()
         val h = vp.height.toFloat()
-        if (w > 0f && h > 0f) {
-            val p = panState.value
-            val (nz, np) = sceneZoomAtPoint(w, h, zoomState.value, p.x, p.y, factor, Offset(w / 2f, h / 2f), panelCount, orderedSpans())
-            zoomState.value = nz
+        val p = panState.value
+        return scaleLockState.value?.let { sceneGeometryAtScale(w, h, it, p.x, p.y, panelCount, orderedSpans()) }
+            ?: sceneGeometry(w, h, zoomState.value, p.x, p.y, panelCount, orderedSpans())
+    }
+    fun fit() { scaleLockState.value = null; zoomState.value = 1f; panState.value = Offset.Zero }
+    fun zoomAt(factor: Float, anchor: Offset) {
+        val vp = viewportState.value
+        val w = vp.width.toFloat()
+        val h = vp.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val p = panState.value
+        scaleLockState.value?.let { lock ->
+            val (ns, np) = sceneZoomAtScale(w, h, lock, p.x, p.y, factor, anchor, panelCount, orderedSpans())
+            scaleLockState.value = ns
             panState.value = np
+            return
+        }
+        val (nz, np) = sceneZoomAtPoint(w, h, zoomState.value, p.x, p.y, factor, anchor, panelCount, orderedSpans())
+        zoomState.value = nz
+        panState.value = np
+    }
+    fun zoomBy(factor: Float) {
+        val vp = viewportState.value
+        zoomAt(factor, Offset(vp.width / 2f, vp.height / 2f))
+    }
+    fun resizePanel(key: String, width: Float, height: Float) {
+        val (w, h) = canvasPanelSizeClamp(width, height)
+        if (panelSpansState.value[key] == CanvasPanelSpan(w, h)) return
+        panelSpansState.value = panelSpansState.value + (key to CanvasPanelSpan(w, h))
+        val lock = scaleLockState.value
+        val anchor = resizeAnchorState.value
+        if (lock != null && anchor != null) {
+            val vp = viewportState.value
+            panState.value = scenePanForOffset(
+                vp.width.toFloat(), vp.height.toFloat(), lock, anchor.x, anchor.y,
+                panelCount, orderedSpans(),
+            )
         }
     }
+    fun beginPanelResize() {
+        val g = currentGeometry()
+        scaleLockState.value = g.scale
+        resizeAnchorState.value = Offset(g.offsetX, g.offsetY)
+    }
+    fun endPanelResize() { resizeAnchorState.value = null }
     fun openPanel(child: ActiveChild) {
         val key = child.panelKey
         openChildren = if (openChildren.any { it.panelKey == key }) {
@@ -335,10 +377,7 @@ fun DesktopCanvasPage(
             metaLine = metaLine,
             graphRendering = graphRendering,
             refreshing = refreshing,
-            zoomPercent = {
-                val vp = viewportState.value
-                (sceneScale(vp.width.toFloat(), vp.height.toFloat(), zoomState.value, panelCount, orderedSpans()) * 100).roundToInt()
-            },
+            zoomPercent = { (currentScale() * 100).roundToInt() },
             onZoomOut = { zoomBy(0.9f) },
             onZoomIn = { zoomBy(1.1f) },
             onFit = { fit() },
@@ -392,16 +431,11 @@ fun DesktopCanvasPage(
                                 val zoomModifier = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
                                 if (zoomModifier) {
                                     if (delta.y != 0f) {
-                                        val factor = if (delta.y < 0f) 1.08f else 0.92f
-                                        val (nextZoom, nextPan) = sceneZoomAtPoint(
-                                            w, h, zoomState.value, curPan.x, curPan.y, factor, change.position, panelCount, orderedSpans(),
-                                        )
-                                        zoomState.value = nextZoom
-                                        panState.value = nextPan
+                                        zoomAt(if (delta.y < 0f) 1.08f else 0.92f, change.position)
                                     }
                                 } else {
                                     val spans = orderedSpans()
-                                    val g = sceneGeometry(w, h, zoomState.value, curPan.x, curPan.y, panelCount, spans)
+                                    val g = currentGeometry()
                                     val nextX = curPan.x - delta.x * 48f
                                     val nextY = curPan.y - delta.y * 48f
                                     val sc = canvasScene(panelCount, spans)
@@ -421,7 +455,7 @@ fun DesktopCanvasPage(
                         if (w <= 0f || h <= 0f) return@detectDragGestures
                         val curPan = panState.value
                         val spans = orderedSpans()
-                        val g = sceneGeometry(w, h, zoomState.value, curPan.x, curPan.y, panelCount, spans)
+                        val g = currentGeometry()
                         val nextX = curPan.x + drag.x
                         val nextY = curPan.y + drag.y
                         val sc = canvasScene(panelCount, spans)
@@ -441,11 +475,7 @@ fun DesktopCanvasPage(
                     val placeable = measurable.measure(Constraints.fixed(w, h))
                     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
                 }.graphicsLayer {
-                    val vp = viewportState.value
-                    val g = sceneGeometry(
-                        vp.width.toFloat(), vp.height.toFloat(),
-                        zoomState.value, panState.value.x, panState.value.y, panelCount, orderedSpans(),
-                    )
+                    val g = currentGeometry()
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = g.scale
                     scaleY = g.scale
@@ -456,6 +486,9 @@ fun DesktopCanvasPage(
                 // ── 根画板 920×620 ──
                 Box(
                     Modifier.offset(sheetScene.sheet.x.dp, sheetScene.sheet.y.dp).size(CANVAS_W.dp, CANVAS_H.dp)
+                        // 独立绘制层：右侧面板拖拽/增删时场景层只重新录制变化的面板，
+                        // 主画板（几百个文字节点）的显示列表走缓存，不逐帧重录。
+                        .graphicsLayer()
                         .skinShadow(Radius.overlay)
                         .clip(worldShape)
                         .background(if (flavor.isGlassy()) Palette.BgBase.copy(alpha = 0.38f) else Palette.Inset)
@@ -640,6 +673,8 @@ fun DesktopCanvasPage(
                     onClosePanel = { closePanel(it) },
                     onOpenPanel = { openPanel(it) },
                     onResizePanel = ::resizePanel,
+                    onResizeStarted = ::beginPanelResize,
+                    onResizeFinished = ::endPanelResize,
                     onRetryGitLog = { model.loadGitLog(repoName, force = true) },
                     onGitOp = { op -> model.gitOp(op, repoName) },
                     onCommit = { msg -> model.gitOp("commit", repoName, msg) },
@@ -1128,7 +1163,12 @@ private fun GraphPortalCard(project: Project?, onOpenGraph: (GraphKind) -> Unit)
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        // 两条链接与卡片内容左缘对齐、间距统一 12dp；上下各留 4dp，不再贴着说明文字和卡片底边。
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp).height(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             PortalLink(L10n.t("cmp.d4.canvas.openFull"), onClick = { onOpenGraph(GraphKind.INDEX) })
             PortalLink(L10n.t("cmp.d4.canvas.archLink"), onClick = { onOpenGraph(GraphKind.ARCH) }, secondary = true)
         }
@@ -1162,7 +1202,7 @@ private fun PortalLink(text: String, onClick: () -> Unit, secondary: Boolean = f
     Row(
         Modifier.clip(RoundedCornerShape(Radius.tile)).hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = Space.xs, vertical = 1.dp),
+            .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1354,7 +1394,9 @@ private fun OperationLogPanel(
 ) {
     D4Object(
         Modifier.fillMaxSize(),
-        padding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        // 底部 16：底栏文字的视觉底边离卡片边框更远（与顶部 12 + 标题行留白平衡）；
+        // Git 小栏目的位置由 gitMiniRect 钉住，这里多出的 4dp 从底栏上方间距（8→4）里等量换回来。
+        padding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
     ) {
         // 标题行（固定 40 高，和纯函数里的 OPS_ROWS_START 对齐）
         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1987,6 +2029,8 @@ private fun CanvasChildPanelsLayer(
     onClosePanel: (String) -> Unit,
     onOpenPanel: (ActiveChild) -> Unit,
     onResizePanel: (String, Float, Float) -> Unit,
+    onResizeStarted: () -> Unit,
+    onResizeFinished: () -> Unit,
     onRetryGitLog: () -> Unit,
     onGitOp: (String) -> Unit,
     onCommit: (String) -> Unit,
@@ -1998,111 +2042,51 @@ private fun CanvasChildPanelsLayer(
     // 拖拽冻结：拖拽中的面板内容锁在起点尺寸（不随拖拽帧重排——大文档逐帧重排是卡顿根因），
     // 面板外框实时跟随鼠标（与拖窗口边框同体验），松手后内容按最终跨度重排一次。
     val frozenSpansState = remember { mutableStateOf<Map<String, CanvasPanelSpan>>(emptyMap()) }
-    fun beginResize(key: String, span: CanvasPanelSpan) {
+    // 只捕获稳定引用（remember 的 State + 层参数 lambda），Compose 会记忆这两个 lambda，
+    // 拖拽帧里未变化的面板才能整体跳过重组。
+    val freezePanel: (String, CanvasPanelSpan) -> Unit = { key, span ->
         frozenSpansState.value = frozenSpansState.value + (key to span)
+        onResizeStarted()
     }
-    fun endResize(key: String) {
+    val unfreezePanel: (String) -> Unit = { key ->
         frozenSpansState.value = frozenSpansState.value - key
+        onResizeFinished()
     }
     openChildren.forEachIndexed { panelIndex, child ->
         val childRect = scene.children.getOrNull(panelIndex) ?: return@forEachIndexed
-        val accent = childAccent(child, runs, opRows)
-        val focused = child.panelKey == focusedKey
-        val enter = remember(child.panelKey) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
-        LaunchedEffect(child.panelKey) {
-            if (Motion.reducedMotion) enter.snapTo(1f)
-            else enter.animateTo(1f, tween(Motion.duration(220), easing = Motion.easeOut))
-        }
-        val childShape = RoundedCornerShape(Radius.panel)
-        Box(
-            Modifier.offset(childRect.x.dp, childRect.y.dp)
-                .size(childRect.w.dp, childRect.h.dp)
-                .testTag("canvas-panel-${child.panelKey}")
-                .graphicsLayer {
-                    alpha = enter.value
-                    translationX = (1f - enter.value) * 8.dp.toPx()
-                }
-                .skinShadow(Radius.panel)
-                .clip(childShape)
-                .background(Palette.Panel)
-                .border(
-                    Material.borderWidth,
-                    accent.copy(alpha = if (focused) 0.62f else 0.38f).compositeOver(Palette.Stroke),
-                    childShape,
-                ),
-        ) {
-            // 内容锁在拖拽起点尺寸：拖拽帧里外框实时变大、内容不重排（省掉逐帧全文换行），
-            // 松手解冻后按最终跨度重排一次。冻结盒小于外框时留白、大于时被面板圆角裁切。
-            val frozenSpan = frozenSpansState.value[child.panelKey]
-            Box(
-                Modifier.align(Alignment.TopStart)
-                    .size((frozenSpan?.width ?: childRect.w).dp, (frozenSpan?.height ?: childRect.h).dp),
-            ) {
-                key(child.kind, child.sourceKey, child.doc, child.runKey, child.hash) {
-                    CanvasChildHost(
-                        active = child,
-                        accent = accent,
-                        repoName = repoName,
-                        project = project,
-                        docs = docs,
-                        docEntries = docEntries,
-                        rows = opRows,
-                        runs = runs,
-                        gitLog = gitLog,
-                        gitLogState = gitLogState,
-                        pending = pending,
-                        gitStatus = gitStatus,
-                        gitFeedback = gitFeedback,
-                        busy = busy,
-                        onClose = { onClosePanel(child.panelKey) },
-                        onOpenDoc = { file ->
-                            onOpenPanel(ActiveChild(
-                                kind = CanvasChildKind.DOC,
-                                source = child.source,
-                                sourceKey = child.sourceKey,
-                                sourceLabel = L10n.t("cmp.d4.canvas.doc.fromOp", file),
-                                sourceRect = child.sourceRect,
-                                doc = file,
-                            ))
-                        },
-                        onRetryGitLog = onRetryGitLog,
-                        onGitOp = onGitOp,
-                        onCommit = onCommit,
-                        onRunBrief = onRunBrief,
-                        onStop = onStop,
-                    )
-                }
-            }
-            // 拖拽调尺寸（与拖窗口边框同体验）：右缘拉宽 / 底缘拉高 / 角点双向，外框逐帧实时跟随；
-            // 手柄在本层消费事件，画板平移不会抢。
-            val span = CanvasPanelSpan(childRect.w, childRect.h)
-            PanelResizeGrip(
-                cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
-                drawGrip = false,
-                span = span,
-                onDragStarted = { beginResize(child.panelKey, it) },
-                onResize = { w, _ -> onResizePanel(child.panelKey, w, childRect.h) },
-                onDragFinished = { endResize(child.panelKey) },
-                modifier = Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight(),
-            )
-            PanelResizeGrip(
-                cursorMode = java.awt.Cursor.S_RESIZE_CURSOR,
-                drawGrip = false,
-                span = span,
-                onDragStarted = { beginResize(child.panelKey, it) },
-                onResize = { _, h -> onResizePanel(child.panelKey, childRect.w, h) },
-                onDragFinished = { endResize(child.panelKey) },
-                modifier = Modifier.align(Alignment.BottomStart).height(10.dp).fillMaxWidth(),
-            )
-            PanelResizeGrip(
-                cursorMode = java.awt.Cursor.SE_RESIZE_CURSOR,
-                drawGrip = true,
-                span = span,
-                onDragStarted = { beginResize(child.panelKey, it) },
-                onResize = { w, h -> onResizePanel(child.panelKey, w, h) },
-                onDragFinished = { endResize(child.panelKey) },
-                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp)
-                    .testTag("canvas-panel-resize-corner").size(22.dp),
+        // 每个面板独立重组域 + 稳定 key：拖拽帧只有被拖的面板（及其后面的面板位置）变化，
+        // 其余面板参数不变直接跳过重组；活动连线只做绘制。
+        key(child.panelKey) {
+            CanvasChildPanelItem(
+                child = child,
+                childRect = childRect,
+                accent = childAccent(child, runs, opRows),
+                focused = child.panelKey == focusedKey,
+                frozenSpansState = frozenSpansState,
+                onFreeze = freezePanel,
+                onUnfreeze = unfreezePanel,
+                repoName = repoName,
+                project = project,
+                docs = docs,
+                docEntries = docEntries,
+                opRows = opRows,
+                runs = runs,
+                gitLog = gitLog,
+                gitLogState = gitLogState,
+                pending = pending,
+                gitStatus = gitStatus,
+                gitFeedback = gitFeedback,
+                busy = busy,
+                onClosePanel = onClosePanel,
+                onOpenPanel = onOpenPanel,
+                onResizePanel = onResizePanel,
+                onResizeStarted = onResizeStarted,
+                onResizeFinished = onResizeFinished,
+                onRetryGitLog = onRetryGitLog,
+                onGitOp = onGitOp,
+                onCommit = onCommit,
+                onRunBrief = onRunBrief,
+                onStop = onStop,
             )
         }
     }
@@ -2122,6 +2106,141 @@ private fun CanvasChildPanelsLayer(
 
 }
 
+/** 单个子面板：外框 + 冻结内容盒 + 三枚调尺寸手柄。参数全部稳定，未变化的面板在拖拽帧里整体跳过。 */
+@Composable
+private fun CanvasChildPanelItem(
+    child: ActiveChild,
+    childRect: CanvasRect,
+    accent: Color,
+    focused: Boolean,
+    frozenSpansState: State<Map<String, CanvasPanelSpan>>,
+    onFreeze: (String, CanvasPanelSpan) -> Unit,
+    onUnfreeze: (String) -> Unit,
+    repoName: String,
+    project: Project?,
+    docs: canopy.engine.DocsPayload?,
+    docEntries: List<DocSyncEntry>,
+    opRows: List<CanvasOpRow>,
+    runs: List<CanvasAgentRun>,
+    gitLog: canopy.engine.GitLogPayload?,
+    gitLogState: LoadState,
+    pending: canopy.agent.PendingPermission?,
+    gitStatus: CanvasGitStatus,
+    gitFeedback: CanvasGitFeedback?,
+    busy: Boolean,
+    onClosePanel: (String) -> Unit,
+    onOpenPanel: (ActiveChild) -> Unit,
+    onResizePanel: (String, Float, Float) -> Unit,
+    onResizeStarted: () -> Unit,
+    onResizeFinished: () -> Unit,
+    onRetryGitLog: () -> Unit,
+    onGitOp: (String) -> Unit,
+    onCommit: (String) -> Unit,
+    onRunBrief: (List<String>) -> Unit,
+    onStop: () -> Unit,
+) {
+    val key0 = child.panelKey
+    val enter = remember(key0) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
+    LaunchedEffect(key0) {
+        if (Motion.reducedMotion) enter.snapTo(1f)
+        else enter.animateTo(1f, tween(Motion.duration(220), easing = Motion.easeOut))
+    }
+    val childShape = RoundedCornerShape(Radius.panel)
+    Box(
+        Modifier.offset(childRect.x.dp, childRect.y.dp)
+            .size(childRect.w.dp, childRect.h.dp)
+            .testTag("canvas-panel-$key0")
+            .graphicsLayer {
+                alpha = enter.value
+                translationX = (1f - enter.value) * 8.dp.toPx()
+            }
+            .skinShadow(Radius.panel)
+            .clip(childShape)
+            .background(Palette.Panel)
+            .border(
+                Material.borderWidth,
+                accent.copy(alpha = if (focused) 0.62f else 0.38f).compositeOver(Palette.Stroke),
+                childShape,
+            ),
+    ) {
+        // 内容锁在拖拽起点尺寸：拖拽帧里外框实时变大、内容不重排（省掉逐帧全文换行），
+        // 松手解冻后按最终跨度重排一次。冻结盒小于外框时留白、大于时被面板圆角裁切。
+        val frozenSpan = frozenSpansState.value[key0]
+        Box(
+            Modifier.align(Alignment.TopStart)
+                .size((frozenSpan?.width ?: childRect.w).dp, (frozenSpan?.height ?: childRect.h).dp)
+                // 内容自己的绘制层：外框逐帧变大时这份（冻结尺寸的）内容显示列表不重录，拖拽帧只剩外框。
+                .graphicsLayer(),
+        ) {
+            key(child.kind, child.sourceKey, child.doc, child.runKey, child.hash) {
+                CanvasChildHost(
+                    active = child,
+                    accent = accent,
+                    repoName = repoName,
+                    project = project,
+                    docs = docs,
+                    docEntries = docEntries,
+                    rows = opRows,
+                    runs = runs,
+                    gitLog = gitLog,
+                    gitLogState = gitLogState,
+                    pending = pending,
+                    gitStatus = gitStatus,
+                    gitFeedback = gitFeedback,
+                    busy = busy,
+                    onClose = { onClosePanel(key0) },
+                    onOpenDoc = { file ->
+                        onOpenPanel(ActiveChild(
+                            kind = CanvasChildKind.DOC,
+                            source = child.source,
+                            sourceKey = child.sourceKey,
+                            sourceLabel = L10n.t("cmp.d4.canvas.doc.fromOp", file),
+                            sourceRect = child.sourceRect,
+                            doc = file,
+                        ))
+                    },
+                    onRetryGitLog = onRetryGitLog,
+                    onGitOp = onGitOp,
+                    onCommit = onCommit,
+                    onRunBrief = onRunBrief,
+                    onStop = onStop,
+                )
+            }
+        }
+        // 拖拽调尺寸（与拖窗口边框同体验）：右缘拉宽 / 底缘拉高 / 角点双向，外框逐帧实时跟随；
+        // 手柄在本层消费事件，画板平移不会抢。
+        val span = CanvasPanelSpan(childRect.w, childRect.h)
+        PanelResizeGrip(
+            cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
+            drawGrip = false,
+            span = span,
+            onDragStarted = { onFreeze(key0, it) },
+            onResize = { w, _ -> onResizePanel(key0, w, childRect.h) },
+            onDragFinished = { onUnfreeze(key0) },
+            modifier = Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight(),
+        )
+        PanelResizeGrip(
+            cursorMode = java.awt.Cursor.S_RESIZE_CURSOR,
+            drawGrip = false,
+            span = span,
+            onDragStarted = { onFreeze(key0, it) },
+            onResize = { _, h -> onResizePanel(key0, childRect.w, h) },
+            onDragFinished = { onUnfreeze(key0) },
+            modifier = Modifier.align(Alignment.BottomStart).height(10.dp).fillMaxWidth(),
+        )
+        PanelResizeGrip(
+            cursorMode = java.awt.Cursor.SE_RESIZE_CURSOR,
+            drawGrip = true,
+            span = span,
+            onDragStarted = { onFreeze(key0, it) },
+            onResize = { w, h -> onResizePanel(key0, w, h) },
+            onDragFinished = { onUnfreeze(key0) },
+            modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp)
+                .testTag("canvas-panel-resize-corner").size(22.dp),
+        )
+    }
+}
+
 /** 面板调尺寸手柄：边缘/角点小块。拖拽在手柄处消费，画板平移的 detectDragGestures 会因事件被消费而退出。 */
 @Composable
 private fun PanelResizeGrip(
@@ -2134,12 +2253,15 @@ private fun PanelResizeGrip(
     modifier: Modifier = Modifier,
 ) {
     // pointerInput(Unit) 只启一次：拖拽起点/回调都用 rememberUpdatedState 取最新值，避免闭包陈旧。
-    var dragStart by remember { mutableStateOf<CanvasPanelSpan?>(null) }
+    // ⚠ detectDragGestures 的 onDrag(change, dragAmount) 给的是**本事件增量**，不是从起点累计的量。
+    // 真实鼠标一次拖动会来几十上百个细小事件；若每帧都写「起点 + 本帧增量」，面板永远只到
+    // 「起点 + 最后一两像素」——表现为怎么拖都只原地颤动。必须自己把增量累计到当前跨度上。
+    var dragCurrent by remember { mutableStateOf<CanvasPanelSpan?>(null) }
     val currentSpan by rememberUpdatedState(span)
     val currentStarted by rememberUpdatedState(onDragStarted)
     val currentResize by rememberUpdatedState(onResize)
     val currentFinished by rememberUpdatedState(onDragFinished)
-    // dragAmount 是手柄局部 px（含密度），面板跨度是场景 dp：除回密度才是真实增量。
+    // dragAmount 是手柄局部 px（已含场景缩放与密度），面板跨度是场景 dp：除回密度才是真实增量。
     val density = LocalDensity.current.density
     Box(
         modifier
@@ -2147,16 +2269,18 @@ private fun PanelResizeGrip(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = {
-                        dragStart = currentSpan
+                        dragCurrent = currentSpan
                         currentStarted(currentSpan)
                     },
                     onDrag = { change, drag ->
                         change.consume()
-                        val base = dragStart ?: return@detectDragGestures
-                        currentResize(base.width + drag.x / density, base.height + drag.y / density)
+                        val cur = dragCurrent ?: return@detectDragGestures
+                        val next = CanvasPanelSpan(cur.width + drag.x / density, cur.height + drag.y / density)
+                        dragCurrent = next
+                        currentResize(next.width, next.height)
                     },
-                    onDragEnd = { dragStart = null; currentFinished() },
-                    onDragCancel = { dragStart = null; currentFinished() },
+                    onDragEnd = { dragCurrent = null; currentFinished() },
+                    onDragCancel = { dragCurrent = null; currentFinished() },
                 )
             },
         contentAlignment = Alignment.Center,

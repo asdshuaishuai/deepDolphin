@@ -47,8 +47,8 @@ const val CANVAS_CHILD_MAX_H = 1600f
 /** 文档同步面板的默认尺寸：文档类内容按「最大适配」开——表格要整幅看得见，默认就比标准面板宽一截。 */
 const val CANVAS_DOC_CHILD_W = 560f
 const val CANVAS_DOC_CHILD_H = 720f
-private const val SCENE_MIN_SCALE = 0.25f
-private const val SCENE_MAX_SCALE = 1.6f
+const val SCENE_MIN_SCALE = 0.25f
+const val SCENE_MAX_SCALE = 1.6f
 
 /**
  * 面板跨度（场景坐标）：width/height 都由用户拖拽或类型默认值决定；
@@ -140,6 +140,81 @@ fun sceneGeometry(
     childOpen: Boolean,
 ): CanvasGeometry = sceneGeometry(viewportW, viewportH, zoomFactor, panX, panY, if (childOpen) 1 else 0)
 
+/**
+ * 绝对缩放下的场景几何。拖拽调面板尺寸时必须用这一支：若继续走「按内容适配」的 sceneScale，
+ * 面板每变大一点、适配比例就变小一点，屏幕上面板尺寸几乎不变——只剩原地颤动。
+ * 锁定绝对缩放后面板屏幕尺寸 = 跨度 × scale，跟鼠标 1:1 变化。
+ */
+fun sceneGeometryAtScale(
+    viewportW: Float,
+    viewportH: Float,
+    scale: Float,
+    panX: Float,
+    panY: Float,
+    panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
+): CanvasGeometry {
+    val scene = canvasScene(panelCount, panelSpans)
+    val s = scale.coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
+    val contentW = scene.width * s
+    val contentH = scene.height * s
+    val centeredX = (viewportW - contentW) / 2f
+    val centeredY = (viewportH - contentH) / 2f
+    val (dx, dy) = clampPan(
+        centeredX + panX, centeredY + panY,
+        contentW, contentH, viewportW.coerceAtLeast(1f), viewportH.coerceAtLeast(1f),
+    )
+    return CanvasGeometry(s, dx, dy, centeredX, centeredY, contentW, contentH)
+}
+
+/**
+ * 让场景左上角落在 (offsetX, offsetY) 所需的 pan（经 clampPan 钳制）。
+ * 拖拽调尺寸时用它把画板左上角钉在起拖位置：面板只朝右/下长，不随场景变宽被重新居中带走。
+ */
+fun scenePanForOffset(
+    viewportW: Float,
+    viewportH: Float,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
+): Offset {
+    val g = sceneGeometryAtScale(viewportW, viewportH, scale, 0f, 0f, panelCount, panelSpans)
+    val scene = canvasScene(panelCount, panelSpans)
+    val (dx, dy) = clampPan(
+        offsetX, offsetY,
+        scene.width * g.scale, scene.height * g.scale,
+        viewportW.coerceAtLeast(1f), viewportH.coerceAtLeast(1f),
+    )
+    return Offset(dx - g.centeredX, dy - g.centeredY)
+}
+
+/** 绝对缩放下以指针为锚点缩放：返回新的绝对缩放与 pan。 */
+fun sceneZoomAtScale(
+    viewportW: Float,
+    viewportH: Float,
+    scale: Float,
+    panX: Float,
+    panY: Float,
+    factor: Float,
+    anchor: Offset,
+    panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
+): Pair<Float, Offset> {
+    val old = sceneGeometryAtScale(viewportW, viewportH, scale, panX, panY, panelCount, panelSpans)
+    val newScale = (scale * factor).coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
+    val scene = canvasScene(panelCount, panelSpans)
+    val contentX = (anchor.x - old.offsetX) / old.scale
+    val contentY = (anchor.y - old.offsetY) / old.scale
+    val newCenteredX = (viewportW - scene.width * newScale) / 2f
+    val newCenteredY = (viewportH - scene.height * newScale) / 2f
+    val rawPanX = anchor.x - contentX * newScale - newCenteredX
+    val rawPanY = anchor.y - contentY * newScale - newCenteredY
+    val checked = sceneGeometryAtScale(viewportW, viewportH, newScale, rawPanX, rawPanY, panelCount, panelSpans)
+    return checked.scale to Offset(checked.offsetX - checked.centeredX, checked.offsetY - checked.centeredY)
+}
+
 /** 以 anchor 为锚点缩放场景；与 zoomAtPoint 同款，只是内容尺寸随面板数量/跨度变化。 */
 fun sceneZoomAtPoint(
     viewportW: Float,
@@ -184,7 +259,7 @@ fun sceneZoomAtPoint(
 
 private const val OPS_PAD_X = 14f
 private const val OPS_PAD_TOP = 12f
-private const val OPS_PAD_BOTTOM = 12f
+private const val OPS_PAD_BOTTOM = 16f
 private const val OPS_HEAD_H = 40f
 private const val OPS_FILTER_TOP = 4f
 private const val OPS_FILTER_H = 22f
@@ -196,7 +271,7 @@ const val GIT_MINI_H = 74f
 const val GIT_MINI_HEAD_H = 16f
 const val GIT_LATEST_ROW_H = 22f
 const val OPS_FOOT_H = 16f
-const val OPS_FOOT_GAP = 8f
+const val OPS_FOOT_GAP = 4f
 
 fun opRowRect(layout: Map<CanvasObjectId, CanvasRect>, rowIndex: Int): CanvasRect {
     val ops = layout.getValue(CanvasObjectId.OPS)
@@ -206,6 +281,12 @@ fun opRowRect(layout: Map<CanvasObjectId, CanvasRect>, rowIndex: Int): CanvasRec
         w = ops.w - OPS_PAD_X * 2,
         h = OPS_ROW_H,
     )
+}
+
+/** 操作记录底栏（左：条数，右：提示）。底边距 16dp：文字视觉底边离卡片边框更远，和顶部留白平衡。 */
+fun opsFooterRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
+    val ops = layout.getValue(CanvasObjectId.OPS)
+    return CanvasRect(ops.x + OPS_PAD_X, ops.y + ops.h - OPS_PAD_BOTTOM - OPS_FOOT_H, ops.w - OPS_PAD_X * 2, OPS_FOOT_H)
 }
 
 fun gitPillRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {

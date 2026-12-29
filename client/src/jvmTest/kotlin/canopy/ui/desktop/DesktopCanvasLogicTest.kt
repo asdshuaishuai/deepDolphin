@@ -486,6 +486,63 @@ class DesktopCanvasLogicTest {
     }
 
     @Test
+    fun operationFooterKeepsBreathingRoomAboveTheCardEdge() {
+        val layout = canvasLayout(hasAgents = false)
+        val ops = layout.getValue(CanvasObjectId.OPS)
+        val footer = opsFooterRect(layout)
+        val mini = gitMiniRect(layout)
+        val bottomGap = ops.y + ops.h - (footer.y + footer.h)
+        assertTrue(bottomGap >= 16f, "操作记录底栏文字离卡片底边至少 16dp（实测 $bottomGap）")
+        assertTrue(mini.y + mini.h <= footer.y, "Git 小栏目不得压到底栏：mini=${mini.y + mini.h} footer=${footer.y}")
+        assertTrue(footer.y - (mini.y + mini.h) >= 4f, "小栏目与底栏之间保留间距")
+        val rows = (0 until 6).map { opRowRect(layout, it) }
+        assertTrue(rows.last().y + rows.last().h < mini.y, "6 行操作仍完整落在小栏目上方")
+        // 两行 footer 文本都落在同一条基线带里（高度 16，垂直居中）
+        assertEquals(OPS_FOOT_H, footer.h)
+    }
+
+    @Test
+    fun absoluteScaleKeepsPanelScreenSizeGrowingOneToOne() {
+        // 复现「原地颤动」：走按内容适配的 sceneGeometry 时，面板跨度变大 → 适配比例同比变小，
+        // 屏幕上的面板宽度只按占比缓慢变化（拖 200dp 屏幕只长几十像素）。
+        val vpW = 1600f
+        val vpH = 900f
+        val small = canvasScene(1, listOf(CanvasPanelSpan(560f, 720f)))
+        val big = canvasScene(1, listOf(CanvasPanelSpan(760f, 720f)))
+        val fitSmall = sceneGeometry(vpW, vpH, 1f, 0f, 0f, 1, listOf(CanvasPanelSpan(560f, 720f)))
+        val fitBig = sceneGeometry(vpW, vpH, 1f, 0f, 0f, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        val fitGrowPx = 760f * fitBig.scale - 560f * fitSmall.scale
+        assertTrue(fitGrowPx < 120f, "适配缩放下拖 200dp 面板屏幕增量被适配吃掉（实测 $fitGrowPx px）——这就是原地颤动")
+        // 锁定绝对缩放后：屏幕增量 = 跨度增量 × scale，1:1 跟手
+        val lock = fitSmall.scale
+        val lockedSmall = sceneGeometryAtScale(vpW, vpH, lock, 0f, 0f, 1, listOf(CanvasPanelSpan(560f, 720f)))
+        val lockedBig = sceneGeometryAtScale(vpW, vpH, lock, 0f, 0f, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        assertEquals(lock, lockedBig.scale, 0.0001f, "拖拽期间缩放必须锁死")
+        assertEquals(200f * lock, 760f * lockedBig.scale - 560f * lockedSmall.scale, 0.01f)
+        assertEquals((big.width - small.width) * lock, lockedBig.contentW - lockedSmall.contentW, 0.01f)
+
+        // 左上角钉在起拖位置：拖拽前后画板左上角屏幕坐标不变（面板只朝右/下长）
+        val anchor = Offset(lockedSmall.offsetX, lockedSmall.offsetY)
+        val panBig = scenePanForOffset(vpW, vpH, lock, anchor.x, anchor.y, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        val anchoredBig = sceneGeometryAtScale(vpW, vpH, lock, panBig.x, panBig.y, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        assertEquals(anchor.x, anchoredBig.offsetX, 0.01f)
+        assertEquals(anchor.y, anchoredBig.offsetY, 0.01f)
+
+        // 锁定缩放下以指针为锚缩放：锚点处的场景坐标前后不动
+        val anchorPt = Offset(700f, 450f)
+        val before = sceneGeometryAtScale(vpW, vpH, lock, panBig.x, panBig.y, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        val (newScale, newPan) = sceneZoomAtScale(vpW, vpH, lock, panBig.x, panBig.y, 1.25f, anchorPt, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        val after = sceneGeometryAtScale(vpW, vpH, newScale, newPan.x, newPan.y, 1, listOf(CanvasPanelSpan(760f, 720f)))
+        val cxBefore = (anchorPt.x - before.offsetX) / before.scale
+        val cyBefore = (anchorPt.y - before.offsetY) / before.scale
+        val cxAfter = (anchorPt.x - after.offsetX) / after.scale
+        val cyAfter = (anchorPt.y - after.offsetY) / after.scale
+        assertEquals(cxBefore, cxAfter, 0.5f)
+        assertEquals(cyBefore, cyAfter, 0.5f)
+        assertTrue(newScale > lock)
+    }
+
+    @Test
     fun docSyncStateTagKeysSeparateMissingEmptyAndUnreadable() {
         assertEquals("cmp.d4.canvas.doc.emptyTag", docSyncStateTagKey(DocSyncState.EMPTY))
         assertEquals("cmp.d4.canvas.doc.unreadableTag", docSyncStateTagKey(DocSyncState.UNREADABLE))

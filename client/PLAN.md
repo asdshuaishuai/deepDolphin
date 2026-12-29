@@ -2158,6 +2158,26 @@ sidecar），不提供裸 deb 作为发行路径。
   `wireAndGeometryFollowPanelSpans`；`DesktopCanvasUiTest` 新增
   `docPanelOpensMaxFitAndPanelsResizeByDrag`（默认尺寸 + 拖拽加宽加高 + 反向钳制收窄）；
   负控：手柄 onDrag 置空 → 拖拽后 560×720 不变，判据红，恢复后绿。
+- **「原地颤动」根因（用户第三轮反馈后定位，两个独立 bug 叠加，缺一不可）**：
+  ① `detectDragGestures.onDrag` 的 `dragAmount` 是**本事件增量**而非累计量：旧实现每帧写「起点 + 本帧
+  增量」，真实鼠标几十上百个细小事件下面板永远只到「起点 + 最后一两像素」——怎么拖都原地颤动；此前
+  测试通过是因为测试框架把位移合成为极少量事件。修复：手柄把增量累计到当前跨度（`dragCurrent`），
+  UI 判据改为逐事件 20 步（每步 3×2px）。
+  ② 拖拽期间缩放走「按内容适配」重算：跨度变大 → 适配比例同步变小 → 屏幕尺寸只按占比缓慢变化并
+  饱和（负控实测拖 60px 屏幕只长 36px）。修复：起手把有效缩放锁成绝对值（`scaleLockState` →
+  `sceneGeometryAtScale` / `sceneZoomAtScale`），`scenePanForOffset` 把画板左上角钉在起拖位置；
+  面板屏幕尺寸 = 跨度 × 锁定缩放，跟鼠标 1:1；松手保持，「适配」清锁。
+  负控：不锁缩放 → 60px 拖拽屏幕只长 36px 判据红；不累计增量 → 20×(3,2)px 后只长 3.3px 判据红；
+  均恢复后绿。真窗口（xdotool 真实事件流）右缘 1204→1264、底缘 716→755，与 60×36px 位移 1:1。
+  判据：`absoluteScaleKeepsPanelScreenSizeGrowingOneToOne`（适配/锁定两种缩放的屏幕增量对比、
+  左上角钉住、锁定缩放的锚点缩放）。
+- **拖拽帧性能**：子面板抽成按 panelKey 的独立重组域 `CanvasChildPanelItem`（参数全稳定，未变化面板
+  整体跳过）；主画板与冻结内容各加独立绘制层（显示列表缓存，外框变化不重录内容）；内容拖拽中冻结、
+  松手重排一次。
+- **文字与边距**：PORTAL 链接行与内容左缘对齐（去 4dp 缩进）、间距 12dp、上下各 4dp 留白；操作记录
+  底栏底部留白 12→16dp（从底栏上方间距 8→4 等量换回，`gitMiniRect` 位置不变、6 行仍完整）；新增
+  纯函数 `opsFooterRect` 与判据 `operationFooterKeepsBreathingRoomAboveTheCardEdge`。
+  禁用缓存全量 **507 项，506 passed / 1 skipped / 0 failed**。
 - **拖拽体验返修（用户两轮反馈：先卡顿、后「轮廓在动面板不动」）**：初版拖一步写一次跨度，每帧
   全文重排 + 整场重测量，掉帧；二版「虚线轮廓 + 松手提交」不卡了，但拖拽时面板不动、松手才定格，
   被理解为「无法缩放」（松手落在窗口外时提交也会丢）。终版与拖窗口边框同体验：**外框逐帧实时跟随
