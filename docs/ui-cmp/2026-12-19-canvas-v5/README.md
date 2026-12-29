@@ -302,7 +302,11 @@ cambium git log <project> --json [--limit N]
   缩放百分比不变；内容固定按 920×620 排版再由绘制层等比放大（文字按最终倍率重新栅格化，不糊），
   拖拽不重组主画板卡片树。「适配」按新画板尺寸重算。
   `ui-fixture/20-sheet-resized.png`：拖角点 +160×100px、再拖右缘 +80px 后的画板（左上角不动，
-  底部长出窗口的部分可平移 / 适配收回）。真窗口 `real/26–28`（见下）。
+  底部长出窗口的部分可平移 / 适配收回）。安装版真窗口 `real/26-installed-sheet-before.png`
+  （按窗口 ID 取图，115% 下主画板按新边距渲染：NOTE 顶 12、Git 小栏目标题顶 12、脉搏格左右 12）。
+  **拖拽实拍（`real/27–28`）本轮未完成**：取证时屏幕已锁（见下），按纪律零键鼠，待下次在解锁状态下补拍；
+  拖拽行为本身已有真实组件树 + 真实指针事件流的 UI 判据与 `ui-fixture/20` 证明，但「和真窗口是同一棵树」
+  这半边证据还欠着。
 - **贴边文字 ≥ 12dp**（卡片 / 面板 / 带描边信息盒的边框到文字）：主画板 NOTE 卡 86 → 94（上下 8/10 → 12，
   RAIL 206 → 198 等量让出）、执行轨道 / 文档堆 / 脉搏上 10 → 12、Git 小栏目 74 → 82（标题上 4 → 12、
   左右 8 → 12；标题行 40 → 36 与行区下间距 8 → 4 换回，6 行操作仍完整）、操作行 / RAIL 行 / 文档行 /
@@ -317,3 +321,13 @@ cambium git log <project> --json [--limit N]
   负控：摘掉 `resizeSheet` 的状态写入 → 拖拽判据红；Git 小栏目上内边距改回 4 → 贴边判据红；
   `canvasScene` 无视倍率 → 几何判据红；恢复后绿。
 - **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**512 项，511 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。
+- **取证纪律（本轮踩坑两次，都要记住）**：锁屏判定不能只看 `loginctl show-session -p LockedHint`——
+  本机 DDE 锁屏面前端（`org.deepin.dde.lock`，override-redirect 全屏窗）已经盖在最上层时 logind 仍回报
+  `LockedHint=no`，据此发出的点击全部落进锁屏。第二次改查 dde-lock 窗口，又只查了 `xwininfo -root -tree`
+  里的**第一个**同名窗口（0x3600083，160×160 辅助窗，未 viewable），漏掉真正盖屏的 0x3600013，
+  等待脚本误判「已解锁」后又发了一轮鼠标事件。两轮都是纯鼠标（点击 / 拖拽，**无任何键盘输入**，没有字符
+  进过锁屏密码框），三张截图逐字节相同证明 Canopy 没收到任何事件。正确做法（后续真窗口取证的硬前置）：
+  ① `xwininfo -root -tree | grep dde.lock` 列出的**每一个** dde-lock 窗口都不是 `IsViewable`；
+  ② `xdotool getmouselocation` 报告的 WINDOW 就是目标窗口（先把指针移到目标窗口内一点再查）；
+  ③ `LockedHint=no`。三者任一不满足 → 零键鼠，只按窗口 ID 取图（`import -window` 不受锁屏影响，
+  本轮 `real/26` 就是这样取到的）。

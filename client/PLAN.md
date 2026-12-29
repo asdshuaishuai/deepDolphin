@@ -2238,3 +2238,7 @@ sidecar），不提供裸 deb 作为发行路径。
 - **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**512 项，511 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。
 - **边界**：主画板只等比、不重排（放大后卡片字也变大，不是「更大的画板放更多卡」）；画板拖大超出
   视口后可平移 / 「适配」收回；倍率按仓库记忆，切仓库重置；密排行纵向内边距见上。
+- **真窗口取证欠账**：安装版已重装（`~/.local/opt/canopy`，00:09 构建）并按窗口 ID 取到主画板实拍
+  （`real/26-installed-sheet-before.png`，新边距已生效）；拖拽实拍因取证时屏幕已锁未做——锁屏期间
+  零键鼠，UI 判据 + `ui-fixture/20` 先顶着，「真窗口同一棵树」这半边待解锁后补。锁屏判定教训
+  （LockedHint 不可靠、dde-lock 有多个同名窗口）记在取证 README §11。
