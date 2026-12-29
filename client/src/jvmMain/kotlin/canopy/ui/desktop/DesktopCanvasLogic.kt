@@ -39,26 +39,52 @@ const val CANVAS_OPEN_W = CANVAS_W + CANVAS_WIRE_GAP + CANVAS_CHILD_W
 const val CANVAS_OPEN_H = CANVAS_OPEN_TOP + CANVAS_H + 8f
 /** 子组件左端口距顶部的锚点高度（设计稿 child-head 内标题行）。 */
 const val CANVAS_CHILD_ANCHOR_Y = 43f
+/** 用户拖拽调尺寸的钳制范围：再小内容没法读，再大场景失去比例感。 */
+const val CANVAS_CHILD_MIN_W = 280f
+const val CANVAS_CHILD_MIN_H = 380f
+const val CANVAS_CHILD_MAX_W = 1200f
+const val CANVAS_CHILD_MAX_H = 1600f
+/** 文档同步面板的默认尺寸：文档类内容按「最大适配」开——表格要整幅看得见，默认就比标准面板宽一截。 */
+const val CANVAS_DOC_CHILD_W = 560f
+const val CANVAS_DOC_CHILD_H = 720f
 private const val SCENE_MIN_SCALE = 0.25f
 private const val SCENE_MAX_SCALE = 1.6f
 
 /**
+ * 面板跨度（场景坐标）：width/height 都由用户拖拽或类型默认值决定；
+ * 默认值 = 标准面板 316×620，文档面板 = 560×720（最大适配）。
+ */
+data class CanvasPanelSpan(val width: Float = CANVAS_CHILD_W, val height: Float = CANVAS_H)
+
+fun canvasPanelSizeClamp(width: Float, height: Float): Pair<Float, Float> =
+    width.coerceIn(CANVAS_CHILD_MIN_W, CANVAS_CHILD_MAX_W) to height.coerceIn(CANVAS_CHILD_MIN_H, CANVAS_CHILD_MAX_H)
+
+fun canvasPanelDefaultSize(isDoc: Boolean): CanvasPanelSpan =
+    if (isDoc) CanvasPanelSpan(CANVAS_DOC_CHILD_W, CANVAS_DOC_CHILD_H) else CanvasPanelSpan()
+
+/**
  * 画布场景：关闭面板时世界 = 920×620 的根画板；展开任意数量面板时根画板停在左、
- * 右侧按序并排 N 个 316×620 子组件（面板间距 16，场景宽度随面板数增长，可平移/缩放查看）。
+ * 右侧按序并排 N 个子组件（面板间距 16，宽度/高度可由用户拖拽调整，场景随内容增长）。
  */
 data class CanvasScene(val sheet: CanvasRect, val children: List<CanvasRect>, val width: Float, val height: Float) {
     val child: CanvasRect? get() = children.firstOrNull()
 }
 
-fun canvasScene(panelCount: Int): CanvasScene {
+fun canvasScene(panelCount: Int, panelSpans: List<CanvasPanelSpan> = emptyList()): CanvasScene {
     val n = panelCount.coerceAtLeast(0)
     if (n == 0) return CanvasScene(CanvasRect(0f, 0f, CANVAS_W, CANVAS_H), emptyList(), CANVAS_W, CANVAS_H)
     val firstX = CANVAS_W + CANVAS_WIRE_GAP
+    var cursor = firstX
     val children = List(n) { i ->
-        CanvasRect(firstX + i * (CANVAS_CHILD_W + CANVAS_PANEL_GAP), CANVAS_OPEN_TOP, CANVAS_CHILD_W, CANVAS_H)
+        val span = panelSpans.getOrNull(i) ?: CanvasPanelSpan()
+        val (w, h) = canvasPanelSizeClamp(span.width, span.height)
+        val rect = CanvasRect(cursor, CANVAS_OPEN_TOP, w, h)
+        cursor += w + CANVAS_PANEL_GAP
+        rect
     }
-    val width = firstX + n * CANVAS_CHILD_W + (n - 1) * CANVAS_PANEL_GAP
-    return CanvasScene(CanvasRect(0f, CANVAS_OPEN_TOP, CANVAS_W, CANVAS_H), children, width, CANVAS_OPEN_H)
+    val width = cursor - CANVAS_PANEL_GAP
+    val height = CANVAS_OPEN_TOP + max(CANVAS_H, children.maxOf { it.h }) + 8f
+    return CanvasScene(CanvasRect(0f, CANVAS_OPEN_TOP, CANVAS_W, CANVAS_H), children, width, height)
 }
 
 fun canvasScene(childOpen: Boolean): CanvasScene = canvasScene(if (childOpen) 1 else 0)
@@ -69,14 +95,20 @@ private fun fitScaleFor(viewportW: Float, viewportH: Float, contentW: Float, con
     return raw.coerceIn(SCENE_MIN_SCALE, 1.15f)
 }
 
-/** 有效缩放（只依赖视口/zoom/面板数，不含 pan；供工具条百分比在独立重组域里读）。 */
-fun sceneScale(viewportW: Float, viewportH: Float, zoomFactor: Float, panelCount: Int): Float {
-    val scene = canvasScene(panelCount)
+/** 有效缩放（只依赖视口/zoom/面板跨度，不含 pan；供工具条百分比在独立重组域里读）。 */
+fun sceneScale(
+    viewportW: Float,
+    viewportH: Float,
+    zoomFactor: Float,
+    panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
+): Float {
+    val scene = canvasScene(panelCount, panelSpans)
     val base = fitScaleFor(viewportW, viewportH, scene.width, scene.height, 0.895f)
     return (base * zoomFactor).coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
 }
 
-/** 场景几何：按内容尺寸（920×620 或展开 N 面板宽度）适配并限幅；缩放/平移语义与旧 canvasGeometry 相同。 */
+/** 场景几何：按内容尺寸（920×620 或展开 N 面板宽度/高度）适配并限幅；缩放/平移语义与旧 canvasGeometry 相同。 */
 fun sceneGeometry(
     viewportW: Float,
     viewportH: Float,
@@ -84,9 +116,10 @@ fun sceneGeometry(
     panX: Float,
     panY: Float,
     panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
 ): CanvasGeometry {
-    val scene = canvasScene(panelCount)
-    val scale = sceneScale(viewportW, viewportH, zoomFactor, panelCount)
+    val scene = canvasScene(panelCount, panelSpans)
+    val scale = sceneScale(viewportW, viewportH, zoomFactor, panelCount, panelSpans)
     val contentW = scene.width * scale
     val contentH = scene.height * scale
     val centeredX = (viewportW - contentW) / 2f
@@ -107,7 +140,7 @@ fun sceneGeometry(
     childOpen: Boolean,
 ): CanvasGeometry = sceneGeometry(viewportW, viewportH, zoomFactor, panX, panY, if (childOpen) 1 else 0)
 
-/** 以 anchor 为锚点缩放场景；与 zoomAtPoint 同款，只是内容尺寸随面板数量变化。 */
+/** 以 anchor 为锚点缩放场景；与 zoomAtPoint 同款，只是内容尺寸随面板数量/跨度变化。 */
 fun sceneZoomAtPoint(
     viewportW: Float,
     viewportH: Float,
@@ -117,11 +150,12 @@ fun sceneZoomAtPoint(
     factor: Float,
     anchor: Offset,
     panelCount: Int,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
 ): Pair<Float, Offset> {
-    val old = sceneGeometry(viewportW, viewportH, oldZoomFactor, panX, panY, panelCount)
+    val old = sceneGeometry(viewportW, viewportH, oldZoomFactor, panX, panY, panelCount, panelSpans)
     val newZoom = clampZoom(oldZoomFactor * factor)
-    val scene = canvasScene(panelCount)
-    val newScale = sceneScale(viewportW, viewportH, newZoom, panelCount)
+    val scene = canvasScene(panelCount, panelSpans)
+    val newScale = sceneScale(viewportW, viewportH, newZoom, panelCount, panelSpans)
     val contentX = (anchor.x - old.offsetX) / old.scale
     val contentY = (anchor.y - old.offsetY) / old.scale
     val newW = scene.width * newScale
@@ -130,7 +164,7 @@ fun sceneZoomAtPoint(
     val newCenteredY = (viewportH - newH) / 2f
     val rawPanX = anchor.x - contentX * newScale - newCenteredX
     val rawPanY = anchor.y - contentY * newScale - newCenteredY
-    val checked = sceneGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY, panelCount)
+    val checked = sceneGeometry(viewportW, viewportH, newZoom, rawPanX, rawPanY, panelCount, panelSpans)
     return newZoom to Offset(checked.offsetX - newCenteredX, checked.offsetY - newCenteredY)
 }
 
@@ -234,8 +268,13 @@ fun canvasSourceZone(rectInSheet: CanvasRect): CanvasSourceZone = when {
  * 沿画板上方留白（routeY = sheetTop - 12）走过，再沿子组件左侧边缘下到端口。
  * 规则与设计稿 prototype 的 drawConnectors 一致；只算点，绘制由视图完成。
  */
-fun canvasWire(sourceInSheet: CanvasRect, zone: CanvasSourceZone, panelIndex: Int = 0): CanvasWire {
-    val scene = canvasScene(panelIndex + 1)
+fun canvasWire(
+    sourceInSheet: CanvasRect,
+    zone: CanvasSourceZone,
+    panelIndex: Int = 0,
+    panelSpans: List<CanvasPanelSpan> = emptyList(),
+): CanvasWire {
+    val scene = canvasScene(panelIndex + 1, panelSpans)
     val child = scene.children.getOrNull(panelIndex) ?: scene.children.lastOrNull() ?: error("展开态场景缺少子组件")
     val sx = scene.sheet.x + sourceInSheet.x + sourceInSheet.w
     val sy = scene.sheet.y + sourceInSheet.y + sourceInSheet.h / 2f

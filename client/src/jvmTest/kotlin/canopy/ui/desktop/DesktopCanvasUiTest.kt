@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
@@ -24,6 +26,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +51,7 @@ import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.concurrent.thread
 import kotlin.test.BeforeTest
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -340,6 +344,62 @@ class DesktopCanvasUiTest {
             AcpPermissionCenter.respond(null)
             Skins.apply(priorSkin)
             L10n.applyLanguage(AppLanguage.ZH_CN)
+            model.stop()
+        }
+    }
+
+    @Test
+    fun docPanelOpensMaxFitAndPanelsResizeByDrag() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            onNodeWithText("README.md", useUnmergedTree = true).performClick()
+            settle()
+            // 文档面板按「最大适配」默认 560×720（density 缩放到语义 px）
+            val d = density.density
+            fun panelSize(): androidx.compose.ui.unit.IntSize =
+                onNodeWithTag("canvas-panel-doc", useUnmergedTree = true).fetchSemanticsNode().size
+            val before = panelSize()
+            assertTrue(abs(before.width - (560 * d).toInt()) <= 2, "文档面板应默认 560dp 宽（最大适配）：$before density=$d")
+            assertTrue(abs(before.height - (720 * d).toInt()) <= 2, "文档面板应默认 720dp 高：$before density=$d")
+            // 拖右下角手柄改面板尺寸（局部 px；换算场景 dp 后写回跨度）
+            onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press(MouseButton.Primary)
+                moveBy(Offset(200f, 120f), 20)
+                release()
+            }
+            settle()
+            val after = panelSize()
+            assertTrue(after.width - before.width >= (150 * d).toInt(), "拖拽角点应加宽面板：$before -> $after")
+            assertTrue(after.height - before.height >= (90 * d).toInt(), "拖拽角点应加高面板：$before -> $after")
+            // 拖过头再拖回来：手柄是持续的，可双向收缩
+            onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press(MouseButton.Primary)
+                moveBy(Offset(-360f, -240f), 20)
+                release()
+            }
+            settle()
+            val shrunk = panelSize()
+            assertTrue(shrunk.width < before.width, "反方向拖拽应收窄面板（钳制到最小宽）：$before -> $shrunk")
+            capture(captureDir, "ui-resize-doc")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
             model.stop()
         }
     }

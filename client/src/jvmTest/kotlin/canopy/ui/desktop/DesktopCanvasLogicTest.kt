@@ -442,6 +442,50 @@ class DesktopCanvasLogicTest {
     }
 
     @Test
+    fun canvasSceneRespectsPerPanelSpansAndClamps() {
+        // 不传跨度时与旧契约完全一致
+        assertEquals(1262f, canvasScene(1).width)
+        assertEquals(1594f, canvasScene(2).width)
+        // 自定义跨度：子面板矩形/场景宽高都随跨度走
+        val custom = canvasScene(2, listOf(CanvasPanelSpan(560f, 720f), CanvasPanelSpan(400f, 500f)))
+        assertEquals(
+            listOf(CanvasRect(946f, 32f, 560f, 720f), CanvasRect(946f + 560f + 16f, 32f, 400f, 500f)),
+            custom.children,
+        )
+        assertEquals(946f + 560f + 16f + 400f, custom.width)
+        assertEquals(32f + 720f + 8f, custom.height)
+        // 钳制：过小面板夹到下限；场景高度仍以画板高为准（矮面板不缩场景）
+        val clamped = canvasScene(1, listOf(CanvasPanelSpan(200f, 300f)))
+        assertEquals(CanvasRect(946f, 32f, CANVAS_CHILD_MIN_W, CANVAS_CHILD_MIN_H), clamped.child)
+        assertEquals(CANVAS_OPEN_H, clamped.height)
+        assertEquals(946f + CANVAS_CHILD_MIN_W, clamped.width)
+        assertEquals(CANVAS_CHILD_MIN_W to CANVAS_CHILD_MAX_H, canvasPanelSizeClamp(1f, 99999f))
+        assertEquals(CANVAS_CHILD_MAX_W to CANVAS_CHILD_MIN_H, canvasPanelSizeClamp(99999f, 1f))
+        // 文档面板默认「最大适配」尺寸，其余面板默认标准尺寸
+        val doc = canvasPanelDefaultSize(true)
+        assertEquals(CANVAS_DOC_CHILD_W, doc.width)
+        assertEquals(CANVAS_DOC_CHILD_H, doc.height)
+        val std = canvasPanelDefaultSize(false)
+        assertEquals(CANVAS_CHILD_W, std.width)
+        assertEquals(CANVAS_H, std.height)
+    }
+
+    @Test
+    fun wireAndGeometryFollowPanelSpans() {
+        val spans = listOf(CanvasPanelSpan(560f, 720f), CanvasPanelSpan(400f, 500f))
+        val scene = canvasScene(2, spans)
+        val doc = CanvasRect(300f, 300f, 200f, 60f)
+        val wire = canvasWire(doc, CanvasSourceZone.RIGHT, panelIndex = 1, panelSpans = spans)
+        assertEquals(scene.children[1].x, wire.end.x, 0.001f, "第二个面板端口随自定义跨度移动")
+        assertEquals(scene.children[1].y + CANVAS_CHILD_ANCHOR_Y, wire.end.y, 0.001f)
+        val g = sceneGeometry(1440f, 900f, 1f, 0f, 0f, 2, spans)
+        assertEquals(scene.width * g.scale, g.contentW, 0.01f)
+        assertTrue(g.offsetX >= 0f && g.offsetY >= 0f, "大跨度场景也应完整落在视口内")
+        val zoom = sceneZoomAtPoint(1440f, 900f, 1f, 0f, 0f, 1.1f, Offset(700f, 450f), 2, spans)
+        assertTrue(zoom.first > 1f, "以指针为锚的缩放应随跨度生效")
+    }
+
+    @Test
     fun docSyncStateTagKeysSeparateMissingEmptyAndUnreadable() {
         assertEquals("cmp.d4.canvas.doc.emptyTag", docSyncStateTagKey(DocSyncState.EMPTY))
         assertEquals("cmp.d4.canvas.doc.unreadableTag", docSyncStateTagKey(DocSyncState.UNREADABLE))

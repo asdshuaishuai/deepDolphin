@@ -2134,3 +2134,37 @@ sidecar），不提供裸 deb 作为发行路径。
   禁用缓存全量 **502 项，501 passed / 1 skipped / 0 failed**；`ui-fixture/09–16` 重跑更新并新增
   `ui-fixture/17-long-labels-en.png`。未改色值/字号/主题令牌，14 主题对比度沿用 1792 段冲突 0/偏弱 27
   （未重跑）。复查边界：只覆盖 v0.5 画板与六个子组件，其余页面未逐行复查；英文压缩只改 en/ja 表。
+
+## v0.5 画布补充：面板自由拖拽调尺寸 + 文档面板最大适配（2026-12-29）
+
+用户在安装版里复查画板（截图：受管文档 316 宽面板里 README 表格被裁）后要求：文档相关面板要
+「最大适配」，且所有面板都能自己拖大小。实现：
+
+- **每面板跨度状态**：`panelSpansState: Map<panelKey, CanvasPanelSpan>`（repoName 记忆；关闭重开
+  同面板保留用户尺寸）。读纪律与 zoom/pan 相同——只在子面板层 / 场景 layout / graphicsLayer /
+  指针回调里读，拖拽调尺寸不重组主画板。子面板渲染整体抽成 `CanvasChildPanelsLayer`（独立重组域，
+  含活动连线），拖拽帧只重组这一层。
+- **几何随跨度**：`canvasScene(panelCount, panelSpans)` x 逐面板累加（修掉固定 316 步进在自定义宽度
+  下的重叠），场景宽 = 画板 + Σ宽 + 间距、高 = max(画板高， 最高面板) + 边距；
+  `sceneScale/sceneGeometry/sceneZoomAtPoint/canvasWire` 增加 `panelSpans` 参数，连线端口、适配
+  缩放、页头百分比跟手。钳制 `canvasPanelSizeClamp`：280×380 – 1200×1600。
+- **拖拽手柄**：每个面板右缘（E 光标）/ 底缘（S 光标）/ 右下角（SE 光标 + 斜纹握把）三枚
+  `PanelResizeGrip`；`detectDragGestures` 在手柄处 `consume()`，画板平移自动让位；dragAmount 是
+  手柄局部 px（含密度），除回 `LocalDensity.density` 写场景 dp；起点用 `rememberUpdatedState`
+  防 `pointerInput(Unit)` 闭包陈旧。
+- **文档面板最大适配**：DOC 面板默认 `560×720`（`canvasPanelDefaultSize`），README 三列表格整幅
+  可见（表格仍保留横向滚动兜底更宽文档）；其余面板默认 316×620。
+- **判据/负控/取证**：`DesktopCanvasLogicTest` 新增 `canvasSceneRespectsPerPanelSpansAndClamps`、
+  `wireAndGeometryFollowPanelSpans`；`DesktopCanvasUiTest` 新增
+  `docPanelOpensMaxFitAndPanelsResizeByDrag`（默认尺寸 + 拖拽加宽加高 + 反向钳制收窄）；
+  负控：手柄 onDrag 置空 → 拖拽后 560×720 不变，判据红，恢复后绿。禁用缓存全量
+  **505 项，504 passed / 1 skipped / 0 failed**。取证 `docs/ui-cmp/2026-12-19-canvas-v5/`
+  `ui-fixture/18-resize-doc.png`、`real/18-doc-maxfit.png`、`real/19-doc-resized.png`。
+- **引擎侧联动（live-engine 判据修复）**：重装本地版后两处 live 判据（`dendro check` /
+  MCP canonical tools）红——根因是打包态探针命中捆绑引擎，而当日安装把 12-15 捆绑引擎
+  （含 dendro/canonical MCP）换成了旧基线构建（只有 git log）。修复：`git log` 提交
+  cherry-pick 到引擎实际运行线 `feat/embed-ocr-delegate`（Cambium 0.3.0，worktree
+  `/tmp/moongit-wt/embed-ocr`），cjpm build 后装回 `~/.local/libexec/cambium/`（备份
+  `bak-20261229-pre-gitlog-rebase`）并重打包安装；`dev` 分支保持 = origin/dev，未推送。
+- **边界**：跨度按 panelKey 记忆、切仓库重置；面板拖大不自动改缩放（可点「适配」）；主画板物件
+  仍按设计稿固定尺寸；其余页面未复查。

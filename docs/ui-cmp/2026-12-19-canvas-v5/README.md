@@ -56,6 +56,8 @@ Fluent 暗色主题，隔离配置 `XDG_CONFIG_HOME=/tmp/canopy-v5-cfg`（`app.s
 - `ui-fixture/16-multi-panel.png` — 不改测试树、同一 1440×900 离屏上下文：文档同步面板保持打开时点
   Git 胶囊，文档 + Git 两个子组件并排同时存在（79% 适配），各有一条活动连线，两个独立关闭按钮；
   断言随后只关文档面板，Git 面板仍保留。
+- `ui-fixture/18-resize-doc.png` — 文档同步面板按「最大适配」默认 560×720 打开，且右下角手柄被鼠标
+  拖拽 +200/+120 后面板跟着变大（反向拖拽受最小尺寸钳制）；判据见第 10 节。
 - `ui-fixture/17-long-labels-en.png` — 英文 locale + 超长分支/ref 压力样本（`feat/unified-login-with-an-
   extremely-long-branch-name`，首条提交 refs 同名前缀）：Git 操作摘要 `feat/unifie… Dirty 2 modified /
   1 untracked`（分支省略可见、计数完整）、Git Tree 摘要 `feat/uni… 4 commits 2 branches Newest first`、
@@ -222,3 +224,37 @@ cambium git log <project> --json [--limit N]
   未改色值/字号/主题令牌，14 主题对比度沿用 2026-12-19 23:30 结果（1792 段，冲突 0、偏弱 27），未重跑。
 - **边界**：复查范围限 v0.5 画板与六个子组件；其他页面（偏好/里程碑/综合预览）未逐行复查；英文压缩
   文案只改 en/ja 表（zh/zh-TW 保持原词），日文仍沿用英文回落。
+
+## 10. 面板自由拖拽调尺寸 + 文档最大适配（2026-12-29）
+
+用户要求：画板里文档相关的面板要「最大适配」，且所有面板都能自己拖大小。实现与取证：
+
+- **全面板可拖拽调尺寸**：每个子面板右缘（E）/ 底缘（S）/ 右下角（SE，带斜纹握把 + 对应光标）都是
+  拖拽手柄；手柄在面板层消费事件（画板平移的 detectDragGestures 因事件被消费自动退出），dragAmount
+  除回 density 写回场景跨度。跨度存 `panelSpansState`（`Map<panelKey, CanvasPanelSpan>`），只在
+  子面板层 / 场景布局 / 绘制期读——拖拽过程只重组子面板层 + 活动连线，主画板与平移缩放不受影响
+  （与 zoom/pan 同一性能纪律）。钳制 `280×380 – 1200×1600`（`canvasPanelSizeClamp`）。
+- **场景随跨度生长**：`canvasScene(panelCount, panelSpans)` 按每面板跨度排布（x 逐面板累加，
+  不再固定 316 步进），场景宽 = 画板 + Σ宽 + 间距，场景高 = max(画板高, 最高面板) + 边距；
+  `sceneScale / sceneGeometry / sceneZoomAtPoint / canvasWire` 全部增加 `panelSpans` 参数——
+  连线端口、适配缩放、工具条百分比都跟手。
+- **文档面板最大适配**：受管文档同步面板默认 `560×720`（`canvasPanelDefaultSize(isDoc)`），
+  README 的三列表格（列最小 120dp）在内容区整幅放下，不再靠横向滚动看不全；表格本身保留
+  `horizontalScroll` 兜底更宽文档。用户还能拖到 1200×1600 继续放大。
+- **判据**：`DesktopCanvasLogicTest.canvasSceneRespectsPerPanelSpansAndClamps`（自定义跨度矩形/场景
+  宽高、过小钳制到下限、矮面板不缩场景高度、钳制函数边界、文档默认尺寸）与
+  `wireAndGeometryFollowPanelSpans`（连线端口/几何/锚点缩放随跨度）；
+  `DesktopCanvasUiTest.docPanelOpensMaxFitAndPanelsResizeByDrag`（默认 560×720、拖角点 +200/+120
+  跟手加宽加高、反向拖拽受钳制收窄）。负控：手柄 onDrag 置空 → 拖拽后仍是 560×720，判据红；恢复后绿。
+- **门禁**：禁用缓存全量 **505 项，504 passed / 1 skipped / 0 failed**（本轮新增 3 判据）；
+  取证 `ui-fixture/18-resize-doc.png`。首轮门禁曾红在两处 live-engine 判据
+  （`dendro check` / MCP canonical tools）：今日重装把 12-15 捆绑引擎（有 dendro）换成了
+  只有 `git log` 的旧基线构建。修复：把 `git log` 提交 cherry-pick 到引擎实际运行线
+  `feat/embed-ocr-delegate`（worktree `/tmp/moongit-wt/embed-ocr`，Cambium 0.3.0，含 dendro +
+  canonical MCP + git log），cjpm build 后装回 `~/.local/libexec/cambium/`（旧二进制备份
+  `cambium.bin.bak-20261229-pre-gitlog-rebase`）并重打包安装；`dev` 分支保持 = origin/dev。
+  真实窗口取证：`real/18-doc-maxfit.png`（文档面板默认 560 宽，表格整幅）、
+  `real/19-doc-resized.png`（xdotool 拖角点后面板放大）。
+- **边界**：跨度按 panelKey 记忆，关闭再打开同一面板保留用户尺寸（切仓库重置）；面板拖大不自动
+  重置缩放，可用工具条「适配」；主画板卡片仍按设计稿固定尺寸，不做拖拽（面板指画板内展开的
+  六类子组件）。
