@@ -2158,11 +2158,12 @@ sidecar），不提供裸 deb 作为发行路径。
   `wireAndGeometryFollowPanelSpans`；`DesktopCanvasUiTest` 新增
   `docPanelOpensMaxFitAndPanelsResizeByDrag`（默认尺寸 + 拖拽加宽加高 + 反向钳制收窄）；
   负控：手柄 onDrag 置空 → 拖拽后 560×720 不变，判据红，恢复后绿。
-- **拖拽流畅度返修（用户实测卡顿）**：首版「拖一步写一次跨度」每帧触发大文档全文重排 + 整场重测量，
-  掉帧明显。改为预览轮廓 + 松手提交：拖拽帧只重绘虚线轮廓（`PanelResizePreview` 仅绘制期读，
-  0 重组 / 0 重排版），`onDragEnd/Cancel` 提交最终跨度，内容重排一次；判据不变（松手后断言尺寸）。
-  手柄命中区返修：低缩放下 6dp 边条只有 ~4px、角点贴死角会被圆角裁切吃掉命中区——边条加到 10dp、
-  角点 22dp 并内收 4dp，真实窗口可按（UI 判据复跑通过）。
+- **拖拽体验返修（用户两轮反馈：先卡顿、后「轮廓在动面板不动」）**：初版拖一步写一次跨度，每帧
+  全文重排 + 整场重测量，掉帧；二版「虚线轮廓 + 松手提交」不卡了，但拖拽时面板不动、松手才定格，
+  被理解为「无法缩放」（松手落在窗口外时提交也会丢）。终版与拖窗口边框同体验：**外框逐帧实时跟随
+  鼠标（跨度实时生效），拖拽中的面板内容锁在起点尺寸**（`frozenSpansState`，拖拽帧不做全文重排），
+  松手解冻、按最终跨度重排一次；`resizePanel` 对相同跨度跳过写入。拖拽中尺寸已生效，松手落在
+  窗口外也不丢。手柄命中区同步返修：边条 10dp、角点 22dp 并内收 4dp（低缩放/圆角不再吃命中区）。
   禁用缓存全量 **505 项，504 passed / 1 skipped / 0 failed**。取证 `docs/ui-cmp/2026-12-19-canvas-v5/`
   `ui-fixture/18-resize-doc.png`、`real/18-doc-maxfit.png`、`real/19-doc-resized.png`。
 - **引擎侧联动（live-engine 判据修复）**：重装本地版后两处 live 判据（`dendro check` /

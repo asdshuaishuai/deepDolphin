@@ -35,12 +35,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
@@ -270,6 +268,7 @@ fun DesktopCanvasPage(
         openChildren.map { panelSpansState.value[it.panelKey] ?: canvasPanelDefaultSize(it.kind == CanvasChildKind.DOC) }
     fun resizePanel(key: String, width: Float, height: Float) {
         val (w, h) = canvasPanelSizeClamp(width, height)
+        if (panelSpansState.value[key] == CanvasPanelSpan(w, h)) return
         panelSpansState.value = panelSpansState.value + (key to CanvasPanelSpan(w, h))
     }
     // 平移/缩放存 State 对象、只在 graphicsLayer / 指针回调 / 独立重组域里读；
@@ -1996,9 +1995,15 @@ private fun CanvasChildPanelsLayer(
 ) {
     val spans = openChildren.map { panelSpansState.value[it.panelKey] ?: canvasPanelDefaultSize(it.kind == CanvasChildKind.DOC) }
     val scene = remember(openChildren, spans) { canvasScene(openChildren.size, spans) }
-    // 拖拽期间的预览轮廓：只在绘制期读——拖拽每帧 0 重组 / 0 重排版（大文档逐帧重排是卡顿根因），
-    // 松手才把最终跨度提交给面板，内容只重排一次。
-    var resizePreview by remember { mutableStateOf<PanelResizePreview?>(null) }
+    // 拖拽冻结：拖拽中的面板内容锁在起点尺寸（不随拖拽帧重排——大文档逐帧重排是卡顿根因），
+    // 面板外框实时跟随鼠标（与拖窗口边框同体验），松手后内容按最终跨度重排一次。
+    val frozenSpansState = remember { mutableStateOf<Map<String, CanvasPanelSpan>>(emptyMap()) }
+    fun beginResize(key: String, span: CanvasPanelSpan) {
+        frozenSpansState.value = frozenSpansState.value + (key to span)
+    }
+    fun endResize(key: String) {
+        frozenSpansState.value = frozenSpansState.value - key
+    }
     openChildren.forEachIndexed { panelIndex, child ->
         val childRect = scene.children.getOrNull(panelIndex) ?: return@forEachIndexed
         val accent = childAccent(child, runs, opRows)
@@ -2026,74 +2031,76 @@ private fun CanvasChildPanelsLayer(
                     childShape,
                 ),
         ) {
-            key(child.kind, child.sourceKey, child.doc, child.runKey, child.hash) {
-                CanvasChildHost(
-                    active = child,
-                    accent = accent,
-                    repoName = repoName,
-                    project = project,
-                    docs = docs,
-                    docEntries = docEntries,
-                    rows = opRows,
-                    runs = runs,
-                    gitLog = gitLog,
-                    gitLogState = gitLogState,
-                    pending = pending,
-                    gitStatus = gitStatus,
-                    gitFeedback = gitFeedback,
-                    busy = busy,
-                    onClose = { onClosePanel(child.panelKey) },
-                    onOpenDoc = { file ->
-                        onOpenPanel(ActiveChild(
-                            kind = CanvasChildKind.DOC,
-                            source = child.source,
-                            sourceKey = child.sourceKey,
-                            sourceLabel = L10n.t("cmp.d4.canvas.doc.fromOp", file),
-                            sourceRect = child.sourceRect,
-                            doc = file,
-                        ))
-                    },
-                    onRetryGitLog = onRetryGitLog,
-                    onGitOp = onGitOp,
-                    onCommit = onCommit,
-                    onRunBrief = onRunBrief,
-                    onStop = onStop,
-                )
+            // 内容锁在拖拽起点尺寸：拖拽帧里外框实时变大、内容不重排（省掉逐帧全文换行），
+            // 松手解冻后按最终跨度重排一次。冻结盒小于外框时留白、大于时被面板圆角裁切。
+            val frozenSpan = frozenSpansState.value[child.panelKey]
+            Box(
+                Modifier.align(Alignment.TopStart)
+                    .size((frozenSpan?.width ?: childRect.w).dp, (frozenSpan?.height ?: childRect.h).dp),
+            ) {
+                key(child.kind, child.sourceKey, child.doc, child.runKey, child.hash) {
+                    CanvasChildHost(
+                        active = child,
+                        accent = accent,
+                        repoName = repoName,
+                        project = project,
+                        docs = docs,
+                        docEntries = docEntries,
+                        rows = opRows,
+                        runs = runs,
+                        gitLog = gitLog,
+                        gitLogState = gitLogState,
+                        pending = pending,
+                        gitStatus = gitStatus,
+                        gitFeedback = gitFeedback,
+                        busy = busy,
+                        onClose = { onClosePanel(child.panelKey) },
+                        onOpenDoc = { file ->
+                            onOpenPanel(ActiveChild(
+                                kind = CanvasChildKind.DOC,
+                                source = child.source,
+                                sourceKey = child.sourceKey,
+                                sourceLabel = L10n.t("cmp.d4.canvas.doc.fromOp", file),
+                                sourceRect = child.sourceRect,
+                                doc = file,
+                            ))
+                        },
+                        onRetryGitLog = onRetryGitLog,
+                        onGitOp = onGitOp,
+                        onCommit = onCommit,
+                        onRunBrief = onRunBrief,
+                        onStop = onStop,
+                    )
+                }
             }
-            // 拖拽调尺寸：右缘拉宽 / 底缘拉高 / 角点双向；手柄在本层消费事件，画板平移不会抢。
+            // 拖拽调尺寸（与拖窗口边框同体验）：右缘拉宽 / 底缘拉高 / 角点双向，外框逐帧实时跟随；
+            // 手柄在本层消费事件，画板平移不会抢。
             val span = CanvasPanelSpan(childRect.w, childRect.h)
-            fun previewResize(w: Float, h: Float) {
-                val (cw, ch) = canvasPanelSizeClamp(w, h)
-                resizePreview = PanelResizePreview(child.panelKey, childRect.x, childRect.y, cw, ch, accent)
-            }
-            fun commitResize() {
-                resizePreview?.takeIf { it.key == child.panelKey }?.let { onResizePanel(it.key, it.w, it.h) }
-                resizePreview = null
-            }
-            // 手柄要「好按」：低缩放下 6dp 边条只有 ~4px；角点若贴死角，圆角裁切会吃掉命中区——
-            // 边条 10dp、角点 22dp 并内收 3dp，保证圆角内也有一整块可按区域。
             PanelResizeGrip(
                 cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
                 drawGrip = false,
                 span = span,
-                onResize = { w, _ -> previewResize(w, childRect.h) },
-                onDragFinished = ::commitResize,
+                onDragStarted = { beginResize(child.panelKey, it) },
+                onResize = { w, _ -> onResizePanel(child.panelKey, w, childRect.h) },
+                onDragFinished = { endResize(child.panelKey) },
                 modifier = Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight(),
             )
             PanelResizeGrip(
                 cursorMode = java.awt.Cursor.S_RESIZE_CURSOR,
                 drawGrip = false,
                 span = span,
-                onResize = { _, h -> previewResize(childRect.w, h) },
-                onDragFinished = ::commitResize,
+                onDragStarted = { beginResize(child.panelKey, it) },
+                onResize = { _, h -> onResizePanel(child.panelKey, childRect.w, h) },
+                onDragFinished = { endResize(child.panelKey) },
                 modifier = Modifier.align(Alignment.BottomStart).height(10.dp).fillMaxWidth(),
             )
             PanelResizeGrip(
                 cursorMode = java.awt.Cursor.SE_RESIZE_CURSOR,
                 drawGrip = true,
                 span = span,
-                onResize = ::previewResize,
-                onDragFinished = ::commitResize,
+                onDragStarted = { beginResize(child.panelKey, it) },
+                onResize = { w, h -> onResizePanel(child.panelKey, w, h) },
+                onDragFinished = { endResize(child.panelKey) },
                 modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp)
                     .testTag("canvas-panel-resize-corner").size(22.dp),
             )
@@ -2113,46 +2120,7 @@ private fun CanvasChildPanelsLayer(
         )
     }
 
-    // 拖拽预览轮廓：虚线框 = 松手后的面板边界。只在绘制期读 resizePreview，
-    // 拖拽帧只重绘这一层轮廓，不碰任何布局/文本。
-    Canvas(Modifier.fillMaxSize()) {
-        resizePreview?.let { p ->
-            val left = p.x.dp.toPx()
-            val top = p.y.dp.toPx()
-            val right = (p.x + p.w).dp.toPx()
-            val bottom = (p.y + p.h).dp.toPx()
-            val path = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        left, top, right, bottom,
-                        CornerRadius(Radius.panel.toPx()),
-                    ),
-                )
-            }
-            drawPath(path, p.accent.copy(alpha = 0.08f))
-            drawPath(
-                path,
-                p.accent,
-                style = Stroke(
-                    width = 1.6.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 7.dp.toPx())),
-                    cap = StrokeCap.Round,
-                ),
-            )
-            drawCircle(p.accent, radius = 4.dp.toPx(), center = Offset(right, bottom))
-        }
-    }
 }
-
-/** 拖拽调尺寸的预览轮廓（场景坐标）：松手才按它提交面板跨度。 */
-private data class PanelResizePreview(
-    val key: String,
-    val x: Float,
-    val y: Float,
-    val w: Float,
-    val h: Float,
-    val accent: Color,
-)
 
 /** 面板调尺寸手柄：边缘/角点小块。拖拽在手柄处消费，画板平移的 detectDragGestures 会因事件被消费而退出。 */
 @Composable
@@ -2160,6 +2128,7 @@ private fun PanelResizeGrip(
     cursorMode: Int,
     drawGrip: Boolean,
     span: CanvasPanelSpan,
+    onDragStarted: (CanvasPanelSpan) -> Unit = {},
     onResize: (Float, Float) -> Unit,
     onDragFinished: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -2167,6 +2136,7 @@ private fun PanelResizeGrip(
     // pointerInput(Unit) 只启一次：拖拽起点/回调都用 rememberUpdatedState 取最新值，避免闭包陈旧。
     var dragStart by remember { mutableStateOf<CanvasPanelSpan?>(null) }
     val currentSpan by rememberUpdatedState(span)
+    val currentStarted by rememberUpdatedState(onDragStarted)
     val currentResize by rememberUpdatedState(onResize)
     val currentFinished by rememberUpdatedState(onDragFinished)
     // dragAmount 是手柄局部 px（含密度），面板跨度是场景 dp：除回密度才是真实增量。
@@ -2176,7 +2146,10 @@ private fun PanelResizeGrip(
             .pointerHoverIcon(PointerIcon(java.awt.Cursor.getPredefinedCursor(cursorMode)))
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { dragStart = currentSpan },
+                    onDragStart = {
+                        dragStart = currentSpan
+                        currentStarted(currentSpan)
+                    },
                     onDrag = { change, drag ->
                         change.consume()
                         val base = dragStart ?: return@detectDragGestures
