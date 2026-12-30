@@ -624,6 +624,10 @@ class DesktopCanvasUiTest {
             // （真实使用里就是平移回来），再点 README 行 = 跳到那扇窗（这次画板 + README 窗放得下，整段并排）
             onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
             settle()
+            // 场景比视口宽时「适配」贴左上角：主画板完整回到视口里（居中会把画板左半边切掉）
+            val sheetAfterFit = onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            // boundsInRoot 会被根裁切（左缘出界时量到 left=0），所以量宽度：完整可见 = 920 × 85% ≈ 782px
+            assertTrue(sheetAfterFit.width >= 775f && sheetAfterFit.left >= 0f, "适配后主画板应完整在视口里：$sheetAfterFit")
             onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
             settle()
             assertEquals(2, openPanels(), "点已打开的元素不再开新窗")

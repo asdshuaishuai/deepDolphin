@@ -321,7 +321,21 @@ fun DesktopCanvasPage(
         return scaleLockState.value?.let { sceneGeometryAtScale(w, h, it, p.x, p.y, panelCount, orderedSpans(), sheetScaleState.value) }
             ?: sceneGeometry(w, h, zoomState.value, p.x, p.y, panelCount, orderedSpans(), sheetScaleState.value)
     }
-    fun fit() { maximizedKeyState.value = null; scaleLockState.value = null; zoomState.value = 1f; panState.value = Offset.Zero }
+    fun fit() {
+        maximizedKeyState.value = null
+        scaleLockState.value = null
+        zoomState.value = 1f
+        // 场景放得下就居中；放不下（适配被可读下限截住）时贴左上角而不是居中——居中会把主画板的左半边
+        // 切到视口外，用户按「适配」想找回画板，结果找不到 RAIL / NOTE 那一列。贴左上角 = 画板完整在眼前，
+        // 右侧多出的面板靠点击定位。
+        val vp = viewportState.value
+        val g = sceneGeometry(vp.width.toFloat(), vp.height.toFloat(), 1f, 0f, 0f, panelCount, orderedSpans(), sheetScaleState.value)
+        val margin = CANVAS_STAGE_MARGIN_DP * density.density
+        panState.value = Offset(
+            if (g.contentW > vp.width) margin - g.centeredX else 0f,
+            if (g.contentH > vp.height) margin - g.centeredY else 0f,
+        )
+    }
     fun zoomAt(factor: Float, anchor: Offset) {
         val vp = viewportState.value
         val w = vp.width.toFloat()

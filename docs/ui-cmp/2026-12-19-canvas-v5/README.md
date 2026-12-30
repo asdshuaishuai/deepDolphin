@@ -355,17 +355,20 @@ cambium git log <project> --json [--limit N]
   面板放大 = `MaximizedPanelOverlay`：盖在整个舞台上、不随场景缩放、按 100% **重排**（行宽与可见行数随窗口变——
   这才是「自适应大小」）；主画板放大 = `sceneGeometryForRect` 连同边距铺满舞台居中（≤1.5 倍，构图不变）。
   放大态下其余元素不渲染、平移缩放手势让位，Esc 先还原再关窗；同一枚标记变成「还原」。
+- **「适配」放不下时贴左上角**：场景比视口宽时（被可读下限截住），`fit()` 把场景左上角对到边距处而不是居中——
+  居中会把主画板的左半边（RAIL / NOTE 那一列）切到视口外，用户按「适配」想找回画板却找不到。真窗口实拍时
+  发现（`real/31` 适配后画板左列消失），补的；判据「适配后画板宽度 ≥ 775px（920×85%≈782）」。
 - **判据**：`DesktopCanvasLogicTest`：`fitNeverShrinksBelowReadableMinimum`、
   `panToShowRectKeepsBoardWhenTogetherTheyFitElseShowsThePanelAlone`、`geometryForRectFillsViewportWithMarginAndCenters`、
   `docPanelKeyIsPerFileSoDocsOpenOneWindowEach`；`wireAndGeometryFollowPanelSpans` 改钉「宽场景停在 85% 靠平移」。
   `DesktopCanvasUiTest`：`clickLocatesOpenPanelAndMaximizeFillsStage`（两份文档两扇窗、倍率 ≥ 85%、点击定位到
   视口右侧与画板并排、放大铺满舞台且其余窗不渲染、还原回原宽、主画板放大倍率变大再还原），
   `docSyncAndGitPanelsRenderAndCapture` 改为「README 窗里不该堆着 AGENTS / CLAUDE 的章节」。
-  负控：适配下限改回 0.25 → 两条红；定位不带画板上下文 → 红；文档键不分文件 → 红；开窗不定位 → 红
-  （第一条负控曾因增量构建跑旧字节码而假绿，`--rerun-tasks` 后真红——门禁必须禁缓存又一条实证）。
+  负控：适配下限改回 0.25 → 两条红；定位不带画板上下文 → 红；文档键不分文件 → 红；开窗不定位 → 红；
+  适配改回居中 → 红（第一条负控曾因增量构建跑旧字节码而假绿，`--rerun-tasks` 后真红——门禁必须禁缓存又一条实证）。
 - **取证**：`ui-fixture/09-doc-sync.png`（85%，画板 + README 窗并排，窗头有放大标记）、`10-doc-sync-claude.png`
   （第二扇窗 CLAUDE 缺失占位）、`21-locate.png`（点 README 行定位：画板 + 窗整段并排）、
   `22-maximized-doc.png`（文档窗放大铺满舞台、100% 重排）、`23-maximized-board.png`（主画板放大 127%）。
-- **边界**：窗多了以后画布是可平移的宽场景，定位到远处的窗后画板会移出视口，要再点画板上的元素需先平移回来
-  （或点「适配」）；放大态的文档窗按 100% 重排，但字号不变（不提供放大字号）；`--paths` 等引擎侧无关。
+- **边界**：窗多了以后画布是可平移的宽场景，定位到远处的窗后画板会移出视口，要再点画板上的元素先点「适配」
+  （画板贴左上角完整回来）或平移回来；放大态的文档窗按 100% 重排，但字号不变（不提供放大字号）；`--paths` 等引擎侧无关。
 - **门禁**：禁用缓存全量 **518 项，517 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。
