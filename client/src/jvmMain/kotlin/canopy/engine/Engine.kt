@@ -19,6 +19,9 @@ open class EngineException(val userMessage: String, cause: Throwable? = null) : 
 /** 用户主动停止了这次引擎调用（mac StopDecision：stopped ≠ failed，不报成失败）。 */
 class EngineStoppedException : EngineException("stopped")
 
+/** 面板级 git 操作的客户端超时（秒）：引擎网络类预算 300s + 杀进程宽限 2s + 余量（引擎 AGENTS.md 不变量 141）。 */
+internal const val GIT_OP_CLIENT_TIMEOUT_SEC: Long = 330L
+
 open class Engine(val bin: String) {
 
     companion object {
@@ -133,10 +136,14 @@ open class Engine(val bin: String) {
         call(MilestoneRemoveReceipt.serializer(), listOf("milestone", "remove", project, name), 60)
 
     // ── git（C8 白名单）──
+
     suspend fun gitOp(op: String, project: String, message: String? = null): GitOpResponse {
         val args = mutableListOf("git", op, project)
         if (!message.isNullOrBlank()) args += listOf("--message", message)
-        return call(GitOpResponse.serializer(), args, 120)
+        // 330s：必须 ≥ 引擎侧预算 + 宽限，否则客户端先超时，用户只看得到一句笼统的「引擎超时」，
+        // 拿不到引擎那句「操作被掐断、结果未知、先核对再重试」（引擎 AGENTS.md 不变量 141）。
+        // 引擎：pull/push/fetch 300s（GIT_OP_NETWORK_TIMEOUT_MS），commit/stash/unstash 120s，杀进程后再给 2s 收尾。
+        return call(GitOpResponse.serializer(), args, GIT_OP_CLIENT_TIMEOUT_SEC)
     }
 
     /** 只读提交历史：Git Tree 子组件的唯一数据源（不直接跑 git 读操作，全部经引擎）。 */

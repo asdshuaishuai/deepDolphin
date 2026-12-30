@@ -2238,7 +2238,32 @@ sidecar），不提供裸 deb 作为发行路径。
 - **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**512 项，511 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。
 - **边界**：主画板只等比、不重排（放大后卡片字也变大，不是「更大的画板放更多卡」）；画板拖大超出
   视口后可平移 / 「适配」收回；倍率按仓库记忆，切仓库重置；密排行纵向内边距见上。
-- **真窗口取证欠账**：安装版已重装（`~/.local/opt/canopy`，00:09 构建）并按窗口 ID 取到主画板实拍
-  （`real/26-installed-sheet-before.png`，新边距已生效）；拖拽实拍因取证时屏幕已锁未做——锁屏期间
-  零键鼠，UI 判据 + `ui-fixture/20` 先顶着，「真窗口同一棵树」这半边待解锁后补。锁屏判定教训
-  （LockedHint 不可靠、dde-lock 有多个同名窗口）记在取证 README §11。
+- **真窗口取证**：首轮取证时屏幕已锁（LockedHint 仍报 no，踩坑两次，见取证 README §11 取证纪律），
+  按纪律零键鼠只按窗口 ID 取了 `real/26`；解锁后按三重校验补拍 `real/27`（按住中）/ `real/28`（松手）：
+  左上角钉在 (442,256)，949×638 → 1053×709，比例锁死，按住期间即为最终尺寸；右缘手柄纯水平 +100px
+  宽度精确 +100。
+
+## 引擎层审查强化的客户端对齐（2026-12-30）
+
+用户要求对引擎层做一遍审查强化（约束：涉及 git 原始危险操作不要过度扩展、只加强——引擎是 git 之上的
+扩展，不是改造 git）。引擎侧落在引擎仓 `fix/git-ops-hardening` 分支（基于真正的主线
+`feat/embed-ocr-delegate`，AGENTS.md 不变量 166；该主线已 fast-forward 到同一提交）：
+白名单不变，加固 `runGitOp`——身份兜底不覆盖仓库本地配置、在工作树根执行、选文件提交 `:(literal)`
+字面量匹配且勾了却暂存不了的路径整次失败、push 钉 `push.default=simple`、超时按「结果未知」明示、
+回执脱敏 URL 凭据、pull/push/fetch 预算 300s；执行层补齐环境变量透传（协议限制 / CA / 签名 / 配置
+间接层，空串 = 未设置）；钩子脚本路径单引号转义。客户端侧本轮只做对齐：
+
+- **`Engine.gitOp` 超时 120s → 330s**（`GIT_OP_CLIENT_TIMEOUT_SEC`）：引擎网络类预算 300s + 杀进程宽限
+  2s + 余量。原来客户端与引擎同为 120s：慢 push 被两边同时掐断，用户只看到客户端那句笼统的
+  「引擎超时」，拿不到引擎那句「操作被掐断、结果未知、先核对再重试」——而重试正是半更新状态下
+  最不该做的事。判据 `EngineGitOpTimeoutTest`（负控：常量改回 120 → 红）。
+- **踩坑记录**：引擎仓的 `dev` 不是最新线——`feat/embed-ocr-delegate` 领先它 38 个提交（品牌已改
+  Cambium、不变量到 165、800 项测试）。第一次把强化分支建在 `dev` 上，推送后才发现；已 rebase 到主线
+  并强推（冲突：stash 默认文案 `cambium stash`、钩子参数名 `deepgitPath`、`OCR_HOME` 透传、不变量编号
+  141 → 166、Linux 环境性红 3 → 1）。跨仓协作先 `git log origin/dev..origin/<分支>` 看清哪条是真主线。
+- **本地捆绑引擎**：安装线 `feat/embed-ocr-delegate`（含客户端依赖的 `git log --json` / dendro 委托）
+  已包含强化提交 `fa8eb55`，工作树完整构建（含 OCR sidecar）后装回 `~/.local/libexec/cambium/cambium.bin`
+  （旧二进制备份 `cambium.bin.bak-20261230-pre-gitops-hardening`）并重打安装包；
+  live-engine 判据（`realEngineMcpExposesCanonicalTools` / `liveEngineOutputHasNoSilentDrift`）保持绿。
+- **客户端行为没变**：CMP 客户端的提交仍不带 `--paths`（全量提交，画布 Git 面板的表单）；画布面板
+  的 pull / push / stash / unstash / fetch 入口与回执形状（`{op, ok, output, project}`）不动。
