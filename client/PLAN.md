@@ -2267,3 +2267,19 @@ sidecar），不提供裸 deb 作为发行路径。
   live-engine 判据（`realEngineMcpExposesCanonicalTools` / `liveEngineOutputHasNoSilentDrift`）保持绿。
 - **客户端行为没变**：CMP 客户端的提交仍不带 `--paths`（全量提交，画布 Git 面板的表单）；画布面板
   的 pull / push / stash / unstash / fetch 入口与回执形状（`{op, ok, output, project}`）不动。
+
+## 分支整理：只保留 dev 开发（2026-12-30）
+
+用户定：合并、只保留 dev 开发。两个仓库同一天做了同一件事（都是 fast-forward，无合并提交，一个提交都没丢）：
+
+- **客户端仓**：`feat/canopy-desktop-v0.4`（de77f72，领先 `dev` 全部跨平台客户端工作）fast-forward 并入
+  `dev`，本地与远端 `dev` 都在 de77f72。删除已全部包含在 `dev` 里的分支（本地 + origin）：
+  `feat/canopy-desktop-v0.4` de77f72 · `next/cmp` 49481e3 · `next/bui` fe267da ·
+  `feat/deepin-engine-capabilities` 090b6e1 · `docs/agents-md-bootstrap` 495e57f。保留 `main`（默认 / 发版）、
+  `gh-pages`（站点）。原 AGENTS.md「在最新分支上工作（当前是 next/cmp）」改为「只在 dev 上开发」；
+  「历史实现查 next/cmp」改为查 `dev` 的历史。
+- **引擎仓**：主线 `feat/embed-ocr-delegate` + `fix/git-ops-hardening` fast-forward 并入 `dev`，清理 12 条分支，
+  清单与 SHA 记在引擎 README「分支与开发线」。
+- 教训：长期并行的功能线会让 `dev` 悄悄落后真主线（引擎落后 40 个提交、两边不变量编号撞车）。
+  以后需要隔离就开短命分支，合进 `dev` 即删。
+

@@ -14,12 +14,12 @@
 macOS / Linux / Windows 都跑它），不再做任何平台的原生开发（用户 2026-11-26 定，见 `client/PLAN.md`
 「平台决定」）。**2026-12-18 起 `feat/canopy-desktop-v0.4` 分支按用户要求只保留跨平台客户端**：
 `macos/`、`linux/`、`deepin/`、`windows/`、`harmonyos/` 与 `website/` 已从本分支移除；历史实现查
-`next/cmp` / `main`，不要在本分支恢复或新建平台定制目录。
+已并入 `dev` 的历史里，不要在 `dev` 上恢复或新建平台定制目录。
 
 - `client/` — **Canopy（CMP）**：唯一在研客户端。Compose Multiplatform / Kotlin / JDK 21
 - `docs/` — `ui-cmp/`（界面实拍与说明）、`ROADMAP.md` 等；`client/PLAN.md` 是客户端的施工台账（每批的取舍与边界）
 - `assets/` — 图标等资产的真相源
-- `PLATFORM-CHARTER.md` — 跨平台能力基准（C1–C11，历史平台实现段落以 `next/cmp` 为参照）
+- `PLATFORM-CHARTER.md` — 跨平台能力基准（C1–C11，历史平台实现段落以原 `next/cmp` 线（已并入 `dev` 历史）为参照）
 
 唯一耦合面 = 引擎 `--json` 键名。引擎仓的 `AGENTS.md` 是协作规约与不变量的**上游出处**，改契约前先读它。
 
@@ -87,7 +87,9 @@ scripts/install-user.sh     # 免 root 安装：~/.local/opt/canopy + ~/.local/b
 
 ## PR & commit conventions
 
-- 在最新分支上工作（当前是 `next/cmp`）；`main` 与 `dev` 落后，不直接提交
+- **只在 `dev` 上开发（用户 2026-12-30 定：只保留 dev 开发）**：`dev` 是唯一长期开发线，需要隔离时开短命分支、
+  合进 `dev` 后即删；`main` 是默认 / 发版分支，不在上面开发；`gh-pages` 只放站点。2026-12-30 已把
+  `feat/canopy-desktop-v0.4` fast-forward 并入 `dev` 并删除旧分支（清单见 `client/PLAN.md`）
 - Conventional commits：`feat(ui):` / `fix(ui):` / `docs:` / `chore:` …；提交信息写清「改了什么 + 为什么 + 影响面」
 - 阶段完成即提交：判据全绿 + 负控真红 + 复验完成即算一个阶段；提交后推送
 - 对外、难撤回的动作（改仓库名、公开发版打标、动用户数据）先确认
