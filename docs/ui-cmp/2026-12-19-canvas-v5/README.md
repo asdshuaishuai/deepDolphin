@@ -372,3 +372,9 @@ cambium git log <project> --json [--limit N]
 - **边界**：窗多了以后画布是可平移的宽场景，定位到远处的窗后画板会移出视口，要再点画板上的元素先点「适配」
   （画板贴左上角完整回来）或平移回来；放大态的文档窗按 100% 重排，但字号不变（不提供放大字号）；`--paths` 等引擎侧无关。
 - **门禁**：禁用缓存全量 **518 项，517 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。
+- **真窗口实拍（安装版，1600×1000，xdotool 真实事件流，三重锁屏校验）**：`real/29-v6-board-before.png`
+  （画板 115%，头部右上角有放大标记）、`30-v6-one-doc.png`（点 README 行：85%，画板 + README 窗并排，
+  窗头有放大 / 关闭标记）、`31-v6-two-docs.png`（再点 AGENTS 行：第二扇窗，倍率仍 85%，AGENTS 窗被单独定位）、
+  `32-v6-fit-aligns-board.png`（「适配」：画板贴左上角完整回来）、`33-v6-locate-readme.png`（再点 README 行：
+  画板 + README 窗整段并排，没再开新窗）、`34-v6-maximized-doc.png`（README 窗放大：铺满舞台、100% 重排，
+  表格列随宽度展开）、`35-v6-maximized-board.png`（主画板放大：129% 铺满舞台，头部标记变成「还原」）。
