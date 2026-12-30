@@ -51,7 +51,7 @@ import canopy.ui.FluentIcon
 import canopy.ui.IconBox
 import canopy.ui.L10n
 import canopy.ui.LoadState
-import canopy.ui.MarkdownText
+import canopy.ui.DocumentText
 import canopy.ui.Material
 import canopy.ui.Motion
 import canopy.ui.Palette
@@ -482,9 +482,11 @@ private fun DocSyncSection(entry: DocSyncEntry, active: Boolean) {
                             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
                             .padding(Space.md),
                     ) {
-                        MarkdownText(
-                            body,
-                            Modifier.fillMaxWidth(),
+                        // 按文件格式渲染：.md 走彩色 Markdown，其余按扩展名语法着色（CSV 表格 / diff 色带）
+                        DocumentText(
+                            file = entry.file,
+                            content = body,
+                            modifier = Modifier.fillMaxWidth(),
                             style = Type.body.copy(fontSize = 12.sp, lineHeight = 16.sp),
                         )
                     }

@@ -206,11 +206,15 @@ class DesignRefinementTest {
         val detail = java.io.File("src/jvmMain/kotlin/canopy/ui/ProjectDetailView.kt").readText()
         val ai = java.io.File("src/jvmMain/kotlin/canopy/ui/AiViews.kt").readText()
         val graph = java.io.File("src/jvmMain/kotlin/canopy/ui/GraphPages.kt").readText()
-        assertTrue(detail.contains("MarkdownText(d.content"), "托管文档必须走原生 Markdown")
+        val canvas = java.io.File("src/jvmMain/kotlin/canopy/ui/desktop/DesktopCanvasChildren.kt").readText()
+        // 托管文档按文件格式走富渲染（DocumentText：.md = 原生 Markdown，其余按扩展名着色）；两处文档正文都带着文件名进去
+        assertTrue(detail.contains("DocumentText(file = d.file, content = d.content"), "详情页托管文档必须按文件格式走富渲染")
+        assertTrue(canvas.contains("file = entry.file,") && canvas.contains("DocumentText("), "画布文档面板必须按文件格式走富渲染")
         assertTrue(ai.contains("MarkdownText(L10n.doc(docTab)"), "内置文档必须走原生 Markdown")
         assertTrue(ai.contains("MarkdownText(m.text"), "assistant 消息必须走原生 Markdown")
         assertTrue(graph.contains("controller.lastResult?.let { MarkdownText(it, style = Type.micro) }"), "图谱 agent 结果必须走原生 Markdown")
         assertFalse(Regex("(?<!Markdown)Text\\(d\\.content").containsMatchIn(detail), "托管文档不得回退到源码文本")
+        assertFalse(Regex("(?<!Markdown)Text\\(entry\\.content").containsMatchIn(canvas), "画布文档不得回退到源码文本")
         assertFalse(Regex("(?<!Markdown)Text\\(L10n\\.doc").containsMatchIn(ai), "内置文档不得回退到源码文本")
         assertFalse(graph.contains("controller.lastResult?.let { Text("), "图谱 agent 结果不得回退到源码文本")
     }

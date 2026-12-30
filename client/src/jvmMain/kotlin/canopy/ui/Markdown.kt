@@ -10,9 +10,8 @@
 
 package canopy.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,31 +22,45 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** 列表项保留缩进与任务状态；渲染时不再把子项拍平成兄弟。 */
 data class MarkdownListItem(
@@ -325,12 +338,12 @@ private val INLINE = Regex(
     """!\[(?<alt>[^\]]*)]\((?<image>[^)\s]+)\)|\[(?<label>[^\]]+)]\((?<url>[^)\s]+)\)|<(?<auto>https?://[^>\s]+)>|\*\*(?<bold>[^*]+)\*\*|__(?<bold2>[^_]+)__|~~(?<strike>[^~]+)~~|`(?<code>[^`]+)`|(?<![*\w])_(?=\S)(?<it2>[^_\n]+?)(?<=\S)_(?!_)|(?<![*\w])\*(?=\S)(?<it>[^*\n]+?)(?<=\S)\*(?!\*)|\*\*(?<stray>)|__(?<stray2>)""",
 )
 
-/** 行内富文本：链接/图片链接、粗体、斜体、删除线与等宽。 */
+/** 行内富文本：链接/图片链接、粗体、斜体、删除线与等宽。链接与等宽取文字级墨（RichInks）；等宽段另挂一个 [TAG_CODE] 串注解，渲染侧 [DocLine] 据此画底片。 */
 fun markdownInline(
     raw: String,
     base: TextStyle,
-    linkColor: Color = Palette.Accent,
-    codeColor: Color = Palette.Ai,
+    linkColor: Color = RichInks.link,
+    codeColor: Color = RichInks.inlineCode,
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
     for (m in INLINE.findAll(raw)) {
@@ -349,7 +362,11 @@ fun markdownInline(
             g["bold"] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g["bold"]!!.value) }
             g["bold2"] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g["bold2"]!!.value) }
             g["strike"] != null -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g["strike"]!!.value) }
-            g["code"] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor)) { append(g["code"]!!.value) }
+            g["code"] != null -> {
+                pushStringAnnotation(TAG_CODE, "")
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor)) { append(g["code"]!!.value) }
+                pop()
+            }
             g["it"] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g["it"]!!.value) }
             g["it2"] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g["it2"]!!.value) }
             else -> Unit // 落单标记不原样显示
@@ -359,9 +376,99 @@ fun markdownInline(
     if (i < raw.length) append(raw.substring(i))
 }
 
-private val Mono = FontFamily.Monospace
+private const val TAG_CODE = "code"
 
-/** 原生 Markdown 正文；标题按基准字号放大，代码/表格可横向滚动。 */
+/** 行内代码片段在文字里的范围（[markdownInline] 挂的串注解）。 */
+internal fun codeChipRanges(a: AnnotatedString): List<AnnotatedString.Range<String>> =
+    a.getStringAnnotations(TAG_CODE, 0, a.length)
+
+/**
+ * 版面结果 → 每个代码底片的矩形：按实际换行逐行取（一个片段折成两行就是两片），横向外扩 [padH]、
+ * 纵向从行盒上下各收 [padV]（不比整行矮的方块就是 SpanStyle.background 的样子）。文字仍是一段连排的 Text——
+ * 换行、选中、链接点击都走 Text 自己的，底片只是画在它后面。
+ */
+internal fun codeChipRects(layout: TextLayoutResult, padH: Float, padV: Float): List<Rect> {
+    val out = ArrayList<Rect>()
+    val text = layout.layoutInput.text
+    for (r in codeChipRanges(text)) {
+        val end = minOf(r.end, text.length)
+        if (r.start >= end || r.start >= text.length) continue
+        val firstLine = layout.getLineForOffset(r.start)
+        val lastLine = layout.getLineForOffset(maxOf(r.start, end - 1))
+        for (line in firstLine..lastLine) {
+            val a = maxOf(r.start, layout.getLineStart(line))
+            val b = minOf(end, layout.getLineEnd(line, visibleEnd = false))
+            if (b <= a) continue
+            val left = layout.getHorizontalPosition(a, usePrimaryDirection = true)
+            val right = layout.getHorizontalPosition(b, usePrimaryDirection = true)
+            val top = layout.getLineTop(line) + padV
+            val bottom = layout.getLineBottom(line) - padV
+            if (right > left && bottom > top) out += Rect(left - padH, top, right + padH, bottom)
+        }
+    }
+    return out
+}
+
+/**
+ * 一行富文本（Markdown 的标题 / 段落 / 列表项 / 引用 / 表格单元都走它）：在 [markdownInline] 的结果上给行内代码
+ * 画底片。底片用版面结果在 drawBehind 里画——不用 SpanStyle.background：那一层是整行高的方块、贴着笔画没有留白，
+ * 小字正文里一片代码就是一排色块。版面结果要首帧之后才有：读不到就什么都不画，不会画错位置。
+ */
+@Composable
+internal fun DocLine(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
+    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val chip = RichInks.inlineCodeChip()
+    val radius = Radius.chip
+    Text(
+        text = text,
+        style = style,
+        onTextLayout = { layout = it },
+        modifier = modifier.drawBehind {
+            val l = layout
+            if (l != null && codeChipRanges(l.layoutInput.text).isNotEmpty()) {
+                val r = radius.toPx()
+                for (rect in codeChipRects(l, padH = 4.dp.toPx(), padV = 1.dp.toPx())) {
+                    drawRoundRect(
+                        chip,
+                        topLeft = Offset(rect.left, rect.top),
+                        size = Size(rect.width, rect.height),
+                        cornerRadius = CornerRadius(r, r),
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** 列表标记格的高度 = 正文行高（至少 16dp）：圆点和勾选框在第一行文字里垂直居中。 */
+@Composable
+private fun markerHeight(style: TextStyle): Dp {
+    val density = LocalDensity.current
+    val line = if (style.lineHeight.isSp) style.lineHeight else 20.sp
+    return with(density) { (if (line < 16.sp) 16.sp else line).toDp() }
+}
+
+/** 任务列表的勾选框：自绘（不拿 Unicode 字形当图标）。选中 = accent 底 + OnAccent 的勾；未选 = 三级文字色的空框。 */
+@Composable
+private fun TaskGlyph(checked: Boolean) {
+    val fill = if (checked) Palette.Accent else Color.Transparent
+    val border = if (checked) Palette.Accent else Palette.TextTertiary
+    val tick = if (checked) Palette.OnAccent else Color.Transparent
+    Canvas(Modifier.size(14.dp)) {
+        val inset = 0.75.dp.toPx() // 描边的一半：贴边画会被自己的边界裁掉半根线
+        val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+        val box = Size(size.width - inset * 2, size.height - inset * 2)
+        drawRoundRect(fill, topLeft = Offset(inset, inset), size = box, cornerRadius = corner)
+        drawRoundRect(border, topLeft = Offset(inset, inset), size = box, cornerRadius = corner, style = Stroke(1.5.dp.toPx()))
+        if (checked) {
+            val w = 2.dp.toPx()
+            drawLine(tick, Offset(size.width * 0.27f, size.height * 0.54f), Offset(size.width * 0.44f, size.height * 0.71f), strokeWidth = w, cap = StrokeCap.Round)
+            drawLine(tick, Offset(size.width * 0.44f, size.height * 0.71f), Offset(size.width * 0.74f, size.height * 0.33f), strokeWidth = w, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** 原生 Markdown 正文。墨色见 RichInks：标题分级配色、行内代码带底片、引用有竖线与浅底、表格有表头带与斑马纹、围栏代码按语言着色。 */
 @Composable
 fun MarkdownText(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.body) {
     val blocks = remember(text) { MarkdownParser.blocks(text) }
@@ -374,74 +481,70 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, style: TextStyle =
                 is MarkdownBlock.Heading -> {
                     if (idx > 0) Spacer(Modifier.height(Space.xs))
                     val scale = when (b.level) { 1 -> 1.6f; 2 -> 1.35f; 3 -> 1.15f; else -> 1f }
-                    Text(
-                        markdownInline(b.text, body.copy(fontSize = body.fontSize * scale)),
-                        style = body.copy(fontSize = body.fontSize * scale, fontWeight = FontWeight.SemiBold),
-                        color = Palette.TextPrimary,
+                    val headingStyle = body.copy(
+                        fontSize = body.fontSize * scale,
+                        lineHeight = line * scale,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RichInks.heading(b.level),
                     )
-                }
-                is MarkdownBlock.Paragraph -> Text(
-                    markdownInline(b.lines.joinToString("\n"), body), style = body,
-                )
-                is MarkdownBlock.Bullet -> b.items.forEach { item ->
-                    Row(Modifier.fillMaxWidth().padding(start = (item.level * 16).dp)) {
-                        Text(item.checked?.let { if (it) "☑" else "☐" } ?: "•", style = body.copy(color = Palette.TextSecondary))
-                        Spacer(Modifier.width(Space.sm))
-                        Text(markdownInline(item.text, body), style = body, modifier = Modifier.weight(1f))
-                    }
-                }
-                is MarkdownBlock.Numbered -> b.items.forEach { item ->
-                    Text(
-                        markdownInline(item.text, body),
-                        style = body,
-                        modifier = Modifier.fillMaxWidth().padding(start = (item.level * 16).dp),
-                    )
-                }
-                is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(2.dp).fillMaxHeight().background(Palette.StrokeHover))
-                    Spacer(Modifier.width(Space.sm))
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        b.lines.forEach { Text(markdownInline(it, body.copy(color = Palette.TextSecondary)), style = body.copy(color = Palette.TextSecondary)) }
-                    }
-                }
-                is MarkdownBlock.Code -> Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(pageFill())
-                        .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.control)).padding(Space.sm),
-                ) {
-                    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                        b.language?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, style = Type.micro.copy(color = Palette.TextTertiary))
+                    Column {
+                        DocLine(markdownInline(b.text, headingStyle), style = headingStyle)
+                        if (b.level <= 2) {
                             Spacer(Modifier.height(Space.xs))
+                            HorizontalDivider(color = RichInks.headingRule(b.level))
                         }
-                        Text(b.code, style = body.copy(fontFamily = Mono, fontSize = body.fontSize * 0.92f), color = Palette.TextPrimary)
                     }
                 }
-                MarkdownBlock.Divider -> HorizontalDivider(color = Palette.Stroke)
-                is MarkdownBlock.Table -> Column(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(Modifier.background(Palette.Inlay).padding(Space.xs)) {
-                        b.headers.forEach { header ->
-                            Text(
-                                markdownInline(header, body.copy(fontWeight = FontWeight.SemiBold)),
-                                style = body.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.widthIn(min = 120.dp).padding(horizontal = Space.xs),
-                            )
-                        }
-                    }
-                    b.rows.forEach { row ->
-                        Row(Modifier.padding(vertical = 2.dp)) {
-                            row.forEach { cell ->
-                                Text(
-                                    markdownInline(cell, body),
-                                    style = body,
-                                    modifier = Modifier.widthIn(min = 120.dp).padding(horizontal = Space.xs),
-                                )
+                is MarkdownBlock.Paragraph -> DocLine(markdownInline(b.lines.joinToString("\n"), body), style = body)
+                is MarkdownBlock.Bullet -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val marker = Modifier.width(16.dp).height(markerHeight(body))
+                    b.items.forEach { item ->
+                        Row(Modifier.fillMaxWidth().padding(start = (item.level * 16).dp)) {
+                            val color = RichInks.bullet(item.level)
+                            Box(marker, contentAlignment = Alignment.Center) {
+                                if (item.checked != null) TaskGlyph(item.checked) else Text("•", style = body.copy(color = color))
                             }
+                            Text(markdownInline(item.text, body), style = body, modifier = Modifier.weight(1f).padding(start = Space.xs))
                         }
                     }
                 }
+                is MarkdownBlock.Numbered -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    b.items.forEach { item ->
+                        // 序号单独一列染色，正文去掉解析时并进去的「n. 」
+                        val n = MarkdownParser.numberedPrefix(item.text)
+                        val content = if (n != null) item.text.drop(n.toString().length + 2) else item.text
+                        Row(Modifier.fillMaxWidth().padding(start = (item.level * 16).dp)) {
+                            Text(
+                                if (n != null) "$n." else "",
+                                style = body.copy(color = RichInks.bullet(item.level)),
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.width(24.dp).height(markerHeight(body)),
+                            )
+                            DocLine(markdownInline(content, body), style = body, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+                is MarkdownBlock.Quote -> Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(RichInks.quoteFill())
+                        .height(IntrinsicSize.Min),
+                ) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().background(RichInks.quoteBar))
+                    Spacer(Modifier.width(Space.md))
+                    Column(Modifier.weight(1f).padding(vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        b.lines.forEach {
+                            DocLine(markdownInline(it, body), style = body.copy(color = RichInks.quoteText, fontStyle = FontStyle.Italic))
+                        }
+                    }
+                }
+                is MarkdownBlock.Code -> CodeBlock(b.code, SyntaxHighlighter.languageFor(b.language), style = body, label = b.language)
+                MarkdownBlock.Divider -> HorizontalDivider(color = RichInks.divider)
+                is MarkdownBlock.Table -> DocTable(
+                    headers = b.headers.map { markdownInline(it, body) },
+                    rows = b.rows.map { row -> row.map { markdownInline(it, body) } },
+                    style = body,
+                )
             }
         }
     }

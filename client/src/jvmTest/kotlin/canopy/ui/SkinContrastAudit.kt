@@ -88,6 +88,8 @@ class SkinContrastAudit {
         val pages = listOf(
             Page("dashboard"), Page("board"), Page("milestones"), Page("confidence"), Page("patchcheck"),
             Page("settings"), Page("project", project),
+            // 文档渲染样板（Markdown / 代码 / 表格的墨落在自己铺的底上）：不依赖本机引擎，RichTextFixture 一张画完
+            Page("richtext"),
         ).filter { pageFilter == null || it.section in pageFilter }
         val report = StringBuilder("皮肤\t页面\t对比度\t前景\t背景\t字号档\t文字\n")
         val summary = StringBuilder()
@@ -144,7 +146,8 @@ class SkinContrastAudit {
             // 与 Main.kt 的真窗口同构：只给 MaterialTheme，皮肤材质由 App 根自己铺（菜单条也在它上面）——
             // 体检原先在这里多包一层 SkinBackdrop，把「菜单条画在材质之外、白字压白底」盖住了
             MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
-                App(initialSection = p.section, initialProject = p.project)
+                // richtext 不启动 App：App 根会自己铺皮肤材质，样板页得自己包一层 SkinBackdrop 才是同一回事
+                if (p.section == "richtext") RichTextFixture() else App(initialSection = p.section, initialProject = p.project)
             }
         }
         pump((settleMs / 100L).toInt().coerceAtLeast(4))

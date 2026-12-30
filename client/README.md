@@ -11,10 +11,17 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **518 项，517 passed / 1 skipped / 0 failed**
-  （1 skipped = 只手动触发的皮肤对比度体检；本次已另行执行：14 套主题 project 页 1792 段文字
-  冲突 0、偏弱 27；顶栏面包屑分隔符 `/` 在 neo 下的 2.96 冲突已升 `TextSecondary` 修掉）。门禁脚本
-  读的是 test-results XML，增量构建下会读到陈旧结果——当证据用的数字必须来自禁用缓存的那次。
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **546 项，545 passed / 1 skipped / 0 failed**
+  （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
+  `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
+  当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
+  project / richtext` 八页；`richtext` 页是文档渲染样板（不依赖本机引擎）：14 套主题 44 段文字**冲突 0、偏弱 0**。
+- **文档渲染多色化（2026-12-31）**：Markdown 与各类文件按角色取墨，颜色只在 `ui/RichInks.kt` 一处查，且只取
+  换肤时保底过对比度的**文字级**令牌；语法墨逐皮肤派生（皮肤自己的七个语义色在 11 套皮肤里撞色：撞色的角色转色相，
+  落定后按 4.5:1 保底——`RichInkTest` 逐皮肤钉）。零依赖词法器 `ui/Syntax.kt` 覆盖 29 种语言 / 格式（无损契约：
+  tokens 接回去逐字等于原文）。Markdown：四级标题四色、行内代码底片、引用竖线、自排表格、嵌套列表四色圆点、
+  自绘任务框、围栏代码按语言着色；整份文件按格式分派（`DocumentText`）：`.md` 彩色 Markdown、`.csv/.tsv` 表格
+  （300 行上限如实说明）、其余按扩展名 / 文件名着色（`Dockerfile` `Makefile` `.env` 等按整名），认不出的语言原样等宽。
 - **v0.5 画布重构（2026-12-19）**：仓库任务画布改为 920×620 三列白板（232 / 352 / 256）；
   中列整列为「操作记录」主面板（更新 / 文档 / Git / AI 聚合 + 筛选计数 + 底部 **GIT · 最新提交**
   小栏目 + 底栏），右列无 AI 时执行轨道收成 84 高、STACK/PULSE 各 196，有 AI 时为 206 + 两卡轨道

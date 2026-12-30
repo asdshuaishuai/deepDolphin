@@ -387,6 +387,8 @@ object Skins {
         }
         Palette.RowSurface = if (glassy) skin.cardHover else skin.cardHover.copy(alpha = 1f)
         normalizeContrast()
+        // 文档 / 代码的语法墨从文字级墨派生（撞色的角色转色相）：必须在保底之后，派生出来的还要再保底一次
+        RichInks.apply(skin)
         Composition12 = Composition12Base.map { ensureContrast(it, compositionSurfaces(skin), 3.0f) }
         Type.display = Type.display.copy(color = Palette.TextPrimary)
         Type.title = Type.title.copy(color = Palette.TextPrimary)

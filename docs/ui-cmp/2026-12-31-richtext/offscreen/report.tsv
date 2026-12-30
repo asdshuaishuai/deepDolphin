@@ -1,0 +1,673 @@
+皮肤	页面	对比度	前景	背景	字号档	文字
+fluent	richtext	8.0	#5fccfe	#292929	大字	项目说明
+fluent	richtext	6.8	#b4a5fe	#292929	正文	架构
+fluent	richtext	13.8	#f9f9f9	#292929	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+fluent	richtext	7.1	#6bca5e	#292929	正文	判据
+fluent	richtext	8.1	#60cdff	#292929	正文	•
+fluent	richtext	13.9	#fafafa	#292929	正文	判据先行
+fluent	richtext	6.8	#b5a6ff	#292929	正文	•
+fluent	richtext	13.9	#fafafa	#292929	正文	负控必须真红
+fluent	richtext	13.8	#f9f9f9	#292929	正文	门禁禁用缓存
+fluent	richtext	13.9	#fafafa	#292929	正文	真窗口实拍
+fluent	richtext	7.9	#5fcbfd	#292929	正文	1.
+fluent	richtext	13.5	#f6f6f6	#292929	正文	编译
+fluent	richtext	7.6	#5ec7f9	#292929	正文	2.
+fluent	richtext	13.9	#fafafa	#292929	正文	测试
+fluent	richtext	6.0	#b6b4b2	#39332c	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+fluent	richtext	15.6	#fdfdfd	#222222	正文	命令
+fluent	richtext	15.8	#fefefe	#222222	正文	作用
+fluent	richtext	5.9	#4ad2e4	#2e4144	正文	cambium scan
+fluent	richtext	13.9	#fafafa	#292929	正文	扫描
+fluent	richtext	5.9	#4ad2e4	#2e4144	正文	cambium docs
+fluent	richtext	13.9	#fafafa	#292929	正文	文档
+fluent	richtext	8.5	#5dc9fa	#222222	正文	kotlin
+fluent	richtext	14.9	#f7f7f7	#222222	大字	fun main() {
+    val n = 42
+    println(
+fluent	richtext	8.1	#5cc4f5	#222222	正文	json
+fluent	richtext	8.4	#65ccce	#222222	正文	{"name": "canopy", "n": 1, "ok": true}
+fluent	richtext	8.4	#5ec8f9	#222222	正文	diff
+fluent	richtext	6.9	#5ec8fa	#283338	正文	@@ -1,2 +1,3 @@
+fluent	richtext	15.4	#fbfbfb	#222222	正文	context
+fluent	richtext	6.1	#fc97a2	#3c3031	正文	-old line
+fluent	richtext	6.1	#6bc95e	#2a3629	正文	+new line
+fluent	richtext	8.6	#5ecafc	#222222	正文	package.json
+fluent	richtext	8.5	#61cdd1	#222222	大字	{
+  "name": "canopy",
+  "version": "0.1.
+fluent	richtext	15.2	#fafafa	#222222	正文	name
+fluent	richtext	15.4	#fbfbfb	#222222	正文	role
+fluent	richtext	15.2	#fafafa	#222222	正文	lines
+fluent	richtext	13.9	#fafafa	#292929	正文	Markdown.kt
+fluent	richtext	13.2	#f4f4f4	#292929	正文	render
+fluent	richtext	13.9	#fafafa	#292929	正文	448
+fluent	richtext	13.9	#fafafa	#292929	正文	Syntax.kt
+fluent	richtext	12.7	#efefef	#292929	正文	lex
+fluent	richtext	13.9	#fafafa	#292929	正文	1578
+fluent	richtext	13.9	#fafafa	#292929	正文	RichInks.kt
+fluent	richtext	13.8	#f9f9f9	#292929	正文	colors
+fluent	richtext	13.5	#f6f6f6	#292929	正文	80
+glass	richtext	9.9	#cfeefe	#373545	大字	项目说明
+glass	richtext	9.8	#ebe5fe	#373545	正文	架构
+glass	richtext	11.4	#f9f9fa	#373545	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+glass	richtext	10.5	#bcfee0	#373545	正文	判据
+glass	richtext	9.9	#d0efff	#373545	正文	•
+glass	richtext	11.4	#fafafa	#373545	正文	判据先行
+glass	richtext	9.9	#ede7ff	#373545	正文	•
+glass	richtext	11.5	#fafafb	#373545	正文	负控必须真红
+glass	richtext	9.1	#f9f9fa	#3c455a	正文	门禁禁用缓存
+glass	richtext	9.0	#fafafa	#3c475b	正文	真窗口实拍
+glass	richtext	9.7	#cdecfc	#373545	正文	1.
+glass	richtext	11.2	#f7f7f7	#373545	正文	编译
+glass	richtext	9.4	#cbe9fa	#373545	正文	2.
+glass	richtext	11.3	#f9f9f9	#373545	正文	测试
+glass	richtext	7.7	#e2e1e3	#46404a	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+glass	richtext	16.0	#fdfdfd	#201e30	正文	命令
+glass	richtext	16.1	#fefefe	#201e31	正文	作用
+glass	richtext	7.0	#d3fbbf	#4d5156	正文	cambium scan
+glass	richtext	11.2	#fafafa	#383648	正文	扫描
+glass	richtext	7.0	#d3fbbf	#4d5156	正文	cambium docs
+glass	richtext	11.3	#fbfbfb	#383648	正文	文档
+glass	richtext	13.1	#ccebfb	#201e30	正文	kotlin
+glass	richtext	14.5	#f1f1fa	#201e30	大字	fun main() {
+    val n = 42
+    println(
+glass	richtext	12.3	#c7e4f5	#201e30	正文	json
+glass	richtext	13.4	#f7e4f2	#201e30	正文	{"name": "canopy", "n": 1, "ok": true}
+glass	richtext	12.9	#cbe9fa	#201e30	正文	diff
+glass	richtext	10.5	#ddeff9	#333345	正文	@@ -1,2 +1,3 @@
+glass	richtext	15.7	#fbfbfb	#201e30	正文	context
+glass	richtext	10.2	#dffd78	#373939	正文	-old line
+glass	richtext	10.2	#c9fce4	#353946	正文	+new line
+glass	richtext	13.0	#cceafa	#201e30	正文	package.json
+glass	richtext	14.0	#fce8f6	#201e30	大字	{
+  "name": "canopy",
+  "version": "0.1.
+glass	richtext	15.0	#fafafb	#212234	正文	name
+glass	richtext	15.6	#fbfbfb	#201f31	正文	role
+glass	richtext	15.5	#f9f9f9	#201e30	正文	lines
+glass	richtext	9.8	#fbfbfb	#3a4153	正文	Markdown.kt
+glass	richtext	10.2	#f4f4f5	#383a4a	正文	render
+glass	richtext	11.4	#fafafa	#373545	正文	448
+glass	richtext	9.7	#fbfbfb	#3a4254	正文	Syntax.kt
+glass	richtext	9.9	#f1f1f2	#383a4c	正文	lex
+glass	richtext	11.4	#fafafb	#373546	正文	1578
+glass	richtext	9.6	#fafafb	#3a4254	正文	RichInks.kt
+glass	richtext	10.7	#fafafa	#383a4c	正文	colors
+glass	richtext	11.0	#f7f7f7	#373646	正文	80
+liquid	richtext	6.6	#b7dbfe	#44454b	大字	项目说明
+liquid	richtext	6.2	#e1c2fc	#424449	正文	架构
+liquid	richtext	6.7	#fafafa	#4f5c57	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+liquid	richtext	7.6	#a8ecbc	#3e4045	正文	判据
+liquid	richtext	7.5	#b8dcff	#3c3e44	正文	•
+liquid	richtext	10.2	#fafafa	#3c3e44	正文	判据先行
+liquid	richtext	7.0	#e2c3fd	#3b3c42	正文	•
+liquid	richtext	10.5	#fafafb	#3b3c43	正文	负控必须真红
+liquid	richtext	8.3	#f9f9fa	#3e4d58	正文	门禁禁用缓存
+liquid	richtext	8.2	#fafafa	#3e4f59	正文	真窗口实拍
+liquid	richtext	7.9	#b6dafd	#37393f	正文	1.
+liquid	richtext	8.0	#f8f8f8	#3d4f5b	正文	编译
+liquid	richtext	7.9	#b4d7f9	#36373d	正文	2.
+liquid	richtext	8.1	#fafafa	#3c505d	正文	测试
+liquid	richtext	7.6	#dcdbdb	#433e3d	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+liquid	richtext	16.5	#fdfdfd	#1b1d24	正文	命令
+liquid	richtext	16.5	#fefefe	#1b1e26	正文	作用
+liquid	richtext	7.1	#aafbab	#414e49	正文	cambium scan
+liquid	richtext	12.0	#f9fafa	#31333c	正文	扫描
+liquid	richtext	7.2	#aafbab	#3f4d47	正文	cambium docs
+liquid	richtext	12.4	#fafafb	#2f313a	正文	文档
+liquid	richtext	11.4	#b4d7fa	#191c23	正文	kotlin
+liquid	richtext	15.9	#f7f7f7	#191c23	大字	fun main() {
+    val n = 42
+    println(
+liquid	richtext	10.9	#b0d2f5	#191c23	正文	json
+liquid	richtext	13.0	#f0dfc4	#191c23	正文	{"name": "canopy", "n": 1, "ok": true}
+liquid	richtext	11.3	#b3d6f9	#191c23	正文	diff
+liquid	richtext	10.3	#d3e7fa	#2c3139	正文	@@ -1,2 +1,3 @@
+liquid	richtext	16.4	#fafbfb	#191c23	正文	context
+liquid	richtext	10.0	#87fdc7	#263736	正文	-old line
+liquid	richtext	9.9	#c5f0d0	#2d3638	正文	+new line
+liquid	richtext	10.8	#b5d9fc	#202229	正文	package.json
+liquid	richtext	13.6	#fce1c5	#191c23	大字	{
+  "name": "canopy",
+  "version": "0.1.
+liquid	richtext	14.8	#fafafa	#20252d	正文	name
+liquid	richtext	15.2	#fbfbfb	#20232b	正文	role
+liquid	richtext	15.2	#f9fafa	#202229	正文	lines
+liquid	richtext	10.2	#fbfbfb	#374049	正文	Markdown.kt
+liquid	richtext	10.2	#f4f5f5	#373c44	正文	render
+liquid	richtext	11.4	#fafafa	#36373d	正文	448
+liquid	richtext	10.8	#fafafa	#303c44	正文	Syntax.kt
+liquid	richtext	11.0	#f0f0f1	#2e343c	正文	lex
+liquid	richtext	12.8	#fafafb	#2d2f36	正文	1578
+liquid	richtext	10.8	#fafafa	#303c44	正文	RichInks.kt
+liquid	richtext	12.0	#f9fafa	#2e343c	正文	colors
+liquid	richtext	12.2	#f6f6f7	#2d3036	正文	80
+neo	richtext	5.6	#3c54ad	#e3e8f0	大字	项目说明
+neo	richtext	5.7	#5c43be	#e3e8f0	正文	架构
+neo	richtext	17.1	#000000	#e3e8f0	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+neo	richtext	5.5	#1a6842	#e3e8f0	正文	判据
+neo	richtext	5.6	#3c54ad	#e3e8f0	正文	•
+neo	richtext	17.1	#000000	#e3e8f0	正文	判据先行
+neo	richtext	5.7	#5c43be	#e3e8f0	正文	•
+neo	richtext	17.1	#000000	#e3e8f0	正文	负控必须真红
+neo	richtext	16.2	#090909	#e3e8f0	正文	门禁禁用缓存
+neo	richtext	15.3	#111212	#e3e8f0	正文	真窗口实拍
+neo	richtext	5.4	#3f57ad	#e3e8f0	正文	1.
+neo	richtext	11.4	#2b2c2d	#e3e8f0	正文	编译
+neo	richtext	5.6	#3c54ad	#e3e8f0	正文	2.
+neo	richtext	15.4	#101111	#e3e8f0	正文	测试
+neo	richtext	5.4	#4f5864	#e1dede	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+neo	richtext	17.1	#000000	#e3e8f0	正文	命令
+neo	richtext	17.1	#000000	#e3e8f0	正文	作用
+neo	richtext	4.6	#0c6271	#c3d4dd	正文	cambium scan
+neo	richtext	17.1	#000000	#e3e8f0	正文	扫描
+neo	richtext	4.7	#0b6170	#c3d4dd	正文	cambium docs
+neo	richtext	16.5	#060606	#e3e8f0	正文	文档
+neo	richtext	5.4	#3f56ae	#e3e8f0	正文	kotlin
+neo	richtext	7.6	#2c4f12	#e3e8f0	大字	fun main() {
+    val n = 42
+    println(
+neo	richtext	4.5	#4c63b4	#e3e8f0	正文	json
+neo	richtext	5.4	#2f6921	#e3e8f0	正文	{"name": "canopy", "n": 1, "ok": true}
+neo	richtext	5.6	#3c54ad	#e3e8f0	正文	diff
+neo	richtext	4.6	#4057aa	#d0d7e7	正文	@@ -1,2 +1,3 @@
+neo	richtext	17.1	#000000	#e3e8f0	正文	context
+neo	richtext	4.8	#9e2f33	#dad0d7	正文	-old line
+neo	richtext	4.8	#196540	#cad7da	正文	+new line
+neo	richtext	5.5	#3d55ad	#e3e8f0	正文	package.json
+neo	richtext	5.8	#306409	#e3e8f0	大字	{
+  "name": "canopy",
+  "version": "0.1.
+neo	richtext	17.1	#000000	#e3e8f0	正文	name
+neo	richtext	17.1	#000000	#e3e8f0	正文	role
+neo	richtext	17.1	#000000	#e3e8f0	正文	lines
+neo	richtext	17.1	#000000	#e3e8f0	正文	Markdown.kt
+neo	richtext	10.6	#303132	#e3e8f0	正文	render
+neo	richtext	16.8	#030303	#e3e8f0	正文	448
+neo	richtext	16.9	#020202	#e3e8f0	正文	Syntax.kt
+neo	richtext	7.9	#424446	#e3e8f0	正文	lex
+neo	richtext	16.8	#030303	#e3e8f0	正文	1578
+neo	richtext	17.1	#000000	#e3e8f0	正文	RichInks.kt
+neo	richtext	17.1	#000000	#e3e8f0	正文	colors
+neo	richtext	12.6	#232425	#e3e8f0	正文	80
+clay	richtext	6.8	#5146a4	#f3f1fe	大字	项目说明
+clay	richtext	6.6	#564a9e	#f3f1fe	正文	架构
+clay	richtext	18.8	#000000	#f3f1fe	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+clay	richtext	6.2	#236546	#f3f1fe	正文	判据
+clay	richtext	6.9	#5146a4	#f4f2ff	正文	•
+clay	richtext	19.0	#000000	#f4f2ff	正文	判据先行
+clay	richtext	6.6	#564a9e	#f4f2ff	正文	•
+clay	richtext	19.0	#000000	#f4f2ff	正文	负控必须真红
+clay	richtext	18.0	#090909	#f4f2ff	正文	门禁禁用缓存
+clay	richtext	16.9	#131213	#f4f2ff	正文	真窗口实拍
+clay	richtext	6.6	#5449a5	#f4f2ff	正文	1.
+clay	richtext	12.3	#2e2e30	#f4f2ff	正文	编译
+clay	richtext	6.9	#5146a4	#f4f2ff	正文	2.
+clay	richtext	17.0	#121112	#f4f2ff	正文	测试
+clay	richtext	6.6	#525168	#f4ecf1	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+clay	richtext	17.6	#000000	#ebe9fb	正文	命令
+clay	richtext	17.6	#000000	#ebe9fb	正文	作用
+clay	richtext	5.0	#1a607f	#d3dbec	正文	cambium scan
+clay	richtext	19.0	#000000	#f4f2ff	正文	扫描
+clay	richtext	5.0	#19607f	#d3dbec	正文	cambium docs
+clay	richtext	18.3	#060606	#f4f2ff	正文	文档
+clay	richtext	6.2	#5348a4	#ebe9fb	正文	kotlin
+clay	richtext	12.2	#28282b	#eae8fa	大字	fun main() {
+    val n = 42
+    println(
+clay	richtext	5.1	#6056ad	#eae8fa	正文	json
+clay	richtext	5.4	#32692f	#eae8fa	正文	{"name": "canopy", "n": 1, "ok": true}
+clay	richtext	6.4	#5146a4	#ebe9fb	正文	diff
+clay	richtext	5.1	#564ba7	#dbd8f2	正文	@@ -1,2 +1,3 @@
+clay	richtext	17.6	#000000	#ebe9fb	正文	context
+clay	richtext	5.0	#903e3e	#e0d3e3	正文	-old line
+clay	richtext	5.1	#226244	#d2d8e4	正文	+new line
+clay	richtext	6.2	#5247a4	#eae8fa	正文	package.json
+clay	richtext	5.8	#2f651b	#eae8fa	大字	{
+  "name": "canopy",
+  "version": "0.1.
+clay	richtext	17.6	#000000	#ebe9fb	正文	name
+clay	richtext	17.6	#000000	#ebe9fb	正文	role
+clay	richtext	17.6	#000000	#ebe9fb	正文	lines
+clay	richtext	19.0	#000000	#f4f2ff	正文	Markdown.kt
+clay	richtext	11.4	#333335	#f4f2ff	正文	render
+clay	richtext	18.7	#030303	#f4f2ff	正文	448
+clay	richtext	18.8	#020202	#f4f2ff	正文	Syntax.kt
+clay	richtext	8.4	#47474a	#f4f2ff	正文	lex
+clay	richtext	18.7	#030303	#f4f2ff	正文	1578
+clay	richtext	19.0	#000000	#f4f2ff	正文	RichInks.kt
+clay	richtext	19.0	#000000	#f4f2ff	正文	colors
+clay	richtext	13.8	#262527	#f4f2ff	正文	80
+neobrutal	richtext	6.0	#7a5e00	#fffcf5	大字	项目说明
+neobrutal	richtext	6.3	#5d51ab	#fffcf5	正文	架构
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+neobrutal	richtext	5.9	#227042	#fffcf5	正文	判据
+neobrutal	richtext	6.0	#7a5e00	#fffcf5	正文	•
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	判据先行
+neobrutal	richtext	6.3	#5d51ab	#fffcf5	正文	•
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	负控必须真红
+neobrutal	richtext	19.4	#090909	#fffcf5	正文	门禁禁用缓存
+neobrutal	richtext	18.1	#131313	#fffcf5	正文	真窗口实拍
+neobrutal	richtext	5.8	#7c6005	#fffcf5	正文	1.
+neobrutal	richtext	12.9	#30302e	#fffcf5	正文	编译
+neobrutal	richtext	6.0	#7a5e00	#fffcf5	正文	2.
+neobrutal	richtext	18.3	#121212	#fffcf5	正文	测试
+neobrutal	richtext	8.0	#4c4c4c	#fff5e6	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+neobrutal	richtext	19.2	#000000	#f8f4ed	正文	命令
+neobrutal	richtext	19.2	#000000	#f8f4ed	正文	作用
+neobrutal	richtext	5.1	#246677	#e0e6e3	正文	cambium scan
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	扫描
+neobrutal	richtext	5.2	#226576	#e0e6e3	正文	cambium docs
+neobrutal	richtext	19.8	#060606	#fffcf5	正文	文档
+neobrutal	richtext	5.4	#7b6003	#f8f4ed	正文	kotlin
+neobrutal	richtext	13.1	#2a2928	#f7f3ec	大字	fun main() {
+    val n = 42
+    println(
+neobrutal	richtext	4.5	#876d18	#f8f4ed	正文	json
+neobrutal	richtext	5.9	#226b40	#f7f3ec	正文	{"name": "canopy", "n": 1, "ok": true}
+neobrutal	richtext	5.6	#7a5e01	#f8f4ed	正文	diff
+neobrutal	richtext	4.7	#7b6009	#eae4d4	正文	@@ -1,2 +1,3 @@
+neobrutal	richtext	19.2	#000000	#f8f4ed	正文	context
+neobrutal	richtext	4.9	#a43939	#eddcd6	正文	-old line
+neobrutal	richtext	5.0	#206a3e	#dde3d8	正文	+new line
+neobrutal	richtext	5.5	#7b5f02	#f8f4ed	正文	package.json
+neobrutal	richtext	5.9	#226b3f	#f7f3ec	大字	{
+  "name": "canopy",
+  "version": "0.1.
+neobrutal	richtext	19.2	#000000	#f8f4ed	正文	name
+neobrutal	richtext	19.2	#000000	#f8f4ed	正文	role
+neobrutal	richtext	19.2	#000000	#f8f4ed	正文	lines
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	Markdown.kt
+neobrutal	richtext	12.0	#353533	#fffcf5	正文	render
+neobrutal	richtext	20.1	#030303	#fffcf5	正文	448
+neobrutal	richtext	20.2	#020202	#fffcf5	正文	Syntax.kt
+neobrutal	richtext	8.8	#4a4947	#fffcf5	正文	lex
+neobrutal	richtext	20.1	#030303	#fffcf5	正文	1578
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	RichInks.kt
+neobrutal	richtext	20.5	#000000	#fffcf5	正文	colors
+neobrutal	richtext	14.6	#272726	#fffcf5	正文	80
+brutal	richtext	8.4	#0000e8	#efeff0	大字	项目说明
+brutal	richtext	8.2	#800080	#f0eff0	正文	架构
+brutal	richtext	18.3	#000000	#efeff0	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+brutal	richtext	7.5	#005a00	#f0f0f0	正文	判据
+brutal	richtext	8.5	#0000e8	#f0f0f0	正文	•
+brutal	richtext	18.4	#000000	#f0f0f0	正文	判据先行
+brutal	richtext	8.3	#800080	#f0f0f0	正文	•
+brutal	richtext	18.4	#000000	#f0f0f0	正文	负控必须真红
+brutal	richtext	17.5	#090909	#f0f0f0	正文	门禁禁用缓存
+brutal	richtext	16.4	#121212	#f0f0f0	正文	真窗口实拍
+brutal	richtext	8.4	#0000e8	#efeff0	正文	1.
+brutal	richtext	12.1	#2d2d2d	#f0f0f0	正文	编译
+brutal	richtext	8.4	#0000e8	#efeff0	正文	2.
+brutal	richtext	16.6	#111111	#f0f0f0	正文	测试
+brutal	richtext	8.4	#414040	#ede7dd	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+brutal	richtext	20.1	#000000	#fafafa	正文	命令
+brutal	richtext	20.1	#000000	#fafafa	正文	作用
+brutal	richtext	5.7	#035959	#cedada	正文	cambium scan
+brutal	richtext	18.4	#000000	#f0f0f0	正文	扫描
+brutal	richtext	5.8	#025858	#cedada	正文	cambium docs
+brutal	richtext	17.8	#060606	#f0f0f0	正文	文档
+brutal	richtext	9.1	#0000e8	#f7f7f9	正文	kotlin
+brutal	richtext	9.2	#174c47	#f9f9f9	大字	fun main() {
+    val n = 42
+    println(
+brutal	richtext	6.9	#3535eb	#f8f8f9	正文	json
+brutal	richtext	8.2	#005a00	#fafafa	正文	{"name": "canopy", "n": 1, "ok": true}
+brutal	richtext	9.1	#0303e8	#f9f9f9	正文	diff
+brutal	richtext	7.1	#0c0ce9	#dfdff7	正文	@@ -1,2 +1,3 @@
+brutal	richtext	20.1	#000000	#fafafa	正文	context
+brutal	richtext	6.8	#970000	#eddada	正文	-old line
+brutal	richtext	6.6	#015a01	#dbe6db	正文	+new line
+brutal	richtext	9.1	#0000e8	#f8f8f9	正文	package.json
+brutal	richtext	8.2	#015a01	#fafafa	大字	{
+  "name": "canopy",
+  "version": "0.1.
+brutal	richtext	20.1	#000000	#fafafa	正文	name
+brutal	richtext	20.1	#000000	#fafafa	正文	role
+brutal	richtext	20.1	#000000	#fafafa	正文	lines
+brutal	richtext	18.4	#000000	#f0f0f0	正文	Markdown.kt
+brutal	richtext	11.3	#323232	#f0f0f0	正文	render
+brutal	richtext	18.1	#030303	#f0f0f0	正文	448
+brutal	richtext	18.2	#020202	#f0f0f0	正文	Syntax.kt
+brutal	richtext	8.3	#464646	#f0f0f0	正文	lex
+brutal	richtext	18.1	#030303	#f0f0f0	正文	1578
+brutal	richtext	18.4	#000000	#f0f0f0	正文	RichInks.kt
+brutal	richtext	18.4	#000000	#f0f0f0	正文	colors
+brutal	richtext	13.5	#252525	#f0f0f0	正文	80
+y2k	richtext	6.1	#fec2e6	#474752	大字	项目说明
+y2k	richtext	6.7	#ddcdfe	#42424d	正文	架构
+y2k	richtext	10.1	#fafafa	#3e3e4a	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+y2k	richtext	8.7	#90f9cc	#3b3b47	正文	判据
+y2k	richtext	7.9	#ffc3e7	#373743	正文	•
+y2k	richtext	11.2	#fafafa	#373743	正文	判据先行
+y2k	richtext	8.4	#deceff	#343440	正文	•
+y2k	richtext	11.8	#fafafb	#343440	正文	负控必须真红
+y2k	richtext	11.8	#f9f9f9	#33333f	正文	门禁禁用缓存
+y2k	richtext	12.4	#f8f8f8	#2f2f3c	正文	真窗口实拍
+y2k	richtext	8.9	#fcc0e4	#2d2d3a	正文	1.
+y2k	richtext	12.6	#f6f6f7	#2d2d3a	正文	编译
+y2k	richtext	8.8	#f9bee1	#2c2c39	正文	2.
+y2k	richtext	13.1	#f9f9f9	#2c2c39	正文	测试
+y2k	richtext	8.8	#dad8e9	#383338	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+y2k	richtext	17.8	#fdfdfd	#15151e	正文	命令
+y2k	richtext	18.0	#fefefe	#15151e	正文	作用
+y2k	richtext	8.5	#a9f1fb	#343f4c	正文	cambium scan
+y2k	richtext	15.2	#fafafa	#21212f	正文	扫描
+y2k	richtext	9.1	#a9f1fb	#303a47	正文	cambium docs
+y2k	richtext	16.1	#fafafa	#1c1c2a	正文	文档
+y2k	richtext	12.1	#fbbfe3	#12121c	正文	kotlin
+y2k	richtext	15.8	#fce7f4	#12121c	大字	fun main() {
+    val n = 42
+    println(
+y2k	richtext	11.4	#f4badc	#12121c	正文	json
+y2k	richtext	14.5	#b5edf0	#12121c	正文	{"name": "canopy", "n": 1, "ok": true}
+y2k	richtext	11.9	#f9bee1	#12121c	正文	diff
+y2k	richtext	11.4	#f9dbee	#2a2732	正文	@@ -1,2 +1,3 @@
+y2k	richtext	18.0	#fbfbfb	#12121c	正文	context
+y2k	richtext	11.0	#67fcce	#1c2e31	正文	-old line
+y2k	richtext	11.1	#97f7cd	#222d31	正文	+new line
+y2k	richtext	10.6	#fabfe2	#1f1f28	正文	package.json
+y2k	richtext	14.6	#b3eef3	#12121c	大字	{
+  "name": "canopy",
+  "version": "0.1.
+y2k	richtext	16.0	#fafafa	#1d1d26	正文	name
+y2k	richtext	16.2	#fbfbfb	#1d1d26	正文	role
+y2k	richtext	15.9	#f9f9fa	#1d1d26	正文	lines
+y2k	richtext	14.7	#fafafb	#242431	正文	Markdown.kt
+y2k	richtext	13.9	#f4f4f4	#242431	正文	render
+y2k	richtext	13.2	#fafafa	#2c2c39	正文	448
+y2k	richtext	16.1	#fafafa	#1c1c2a	正文	Syntax.kt
+y2k	richtext	14.5	#eeeeef	#1c1c2a	正文	lex
+y2k	richtext	16.1	#fafafa	#1c1c2a	正文	1578
+y2k	richtext	16.0	#f9f9fa	#1c1c2a	正文	RichInks.kt
+y2k	richtext	16.0	#f9f9f9	#1c1c2a	正文	colors
+y2k	richtext	15.6	#f6f6f6	#1c1c2a	正文	80
+frutiger	richtext	8.8	#04542c	#fafcfd	大字	项目说明
+frutiger	richtext	8.8	#134f63	#fafcfd	正文	架构
+frutiger	richtext	20.4	#000000	#fafcfd	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+frutiger	richtext	8.2	#125924	#fbfcfe	正文	判据
+frutiger	richtext	8.9	#04542c	#fbfcfe	正文	•
+frutiger	richtext	20.5	#000000	#fbfcfe	正文	判据先行
+frutiger	richtext	8.8	#134f63	#fafcfe	正文	•
+frutiger	richtext	20.3	#000000	#fafbfd	正文	负控必须真红
+frutiger	richtext	19.4	#090909	#fafcfe	正文	门禁禁用缓存
+frutiger	richtext	18.1	#131313	#fafcfe	正文	真窗口实拍
+frutiger	richtext	8.2	#0b5932	#fafcfe	正文	1.
+frutiger	richtext	12.9	#2f3030	#fafcfe	正文	编译
+frutiger	richtext	8.8	#04542c	#fafcfe	正文	2.
+frutiger	richtext	18.2	#121212	#fafcfe	正文	测试
+frutiger	richtext	8.2	#334d58	#f8f4eb	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+frutiger	richtext	19.1	#000000	#e9f6fc	正文	命令
+frutiger	richtext	19.1	#000000	#e9f6fc	正文	作用
+frutiger	richtext	11.1	#3f005e	#e0d9e7	正文	cambium scan
+frutiger	richtext	20.6	#000000	#fbfdfe	正文	扫描
+frutiger	richtext	11.1	#3f005e	#e0d9e7	正文	cambium docs
+frutiger	richtext	19.9	#060606	#fbfdfe	正文	文档
+frutiger	richtext	7.9	#085730	#e9f6fc	正文	kotlin
+frutiger	richtext	9.6	#0e4917	#e9f6fb	大字	fun main() {
+    val n = 42
+    println(
+frutiger	richtext	5.8	#256b4a	#e9f6fb	正文	json
+frutiger	richtext	13.2	#391d46	#e9f6fb	正文	{"name": "canopy", "n": 1, "ok": true}
+frutiger	richtext	8.1	#05552d	#e9f6fb	正文	diff
+frutiger	richtext	7.6	#064d2a	#d1e5e5	正文	@@ -1,2 +1,3 @@
+frutiger	richtext	19.0	#000000	#e9f6fb	正文	context
+frutiger	richtext	7.8	#6f2418	#d8dcdf	正文	-old line
+frutiger	richtext	7.9	#134259	#cde0e7	正文	+new line
+frutiger	richtext	8.2	#05542c	#e9f6fc	正文	package.json
+frutiger	richtext	9.5	#1c4802	#e7f5fb	大字	{
+  "name": "canopy",
+  "version": "0.1.
+frutiger	richtext	19.1	#000000	#e9f6fc	正文	name
+frutiger	richtext	19.1	#000000	#e9f6fc	正文	role
+frutiger	richtext	19.1	#000000	#e9f6fc	正文	lines
+frutiger	richtext	20.4	#000000	#fafcfe	正文	Markdown.kt
+frutiger	richtext	12.0	#343535	#fafcfe	正文	render
+frutiger	richtext	20.1	#030303	#fafcfe	正文	448
+frutiger	richtext	20.3	#020202	#fafdfe	正文	Syntax.kt
+frutiger	richtext	8.7	#494a4a	#fafdfe	正文	lex
+frutiger	richtext	20.2	#030303	#fafdfe	正文	1578
+frutiger	richtext	20.5	#000000	#fafdfe	正文	RichInks.kt
+frutiger	richtext	20.5	#000000	#fafdfe	正文	colors
+frutiger	richtext	14.6	#272727	#fafdfe	正文	80
+skeuo	richtext	5.9	#d5b868	#4a352b	大字	项目说明
+skeuo	richtext	5.5	#cbae94	#4a352b	正文	架构
+skeuo	richtext	11.0	#fafaf9	#4a352b	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+skeuo	richtext	5.7	#a1bf93	#4a352b	正文	判据
+skeuo	richtext	6.0	#d6b969	#4a352b	正文	•
+skeuo	richtext	11.0	#fafafa	#4a352b	正文	判据先行
+skeuo	richtext	5.5	#ccaf95	#4a352b	正文	•
+skeuo	richtext	11.0	#fbfafa	#4a352b	正文	负控必须真红
+skeuo	richtext	10.9	#faf9f9	#4a352b	正文	门禁禁用缓存
+skeuo	richtext	10.8	#f9f8f8	#4a352b	正文	真窗口实拍
+skeuo	richtext	5.9	#d4b768	#4a352b	正文	1.
+skeuo	richtext	10.7	#f7f7f6	#4a352b	正文	编译
+skeuo	richtext	6.0	#d6b969	#4a352b	正文	2.
+skeuo	richtext	10.9	#f9f9f9	#4a352b	正文	测试
+skeuo	richtext	5.1	#c6b49b	#553b2c	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+skeuo	richtext	12.5	#fdfdfd	#422e26	正文	命令
+skeuo	richtext	12.6	#fefefe	#422e26	正文	作用
+skeuo	richtext	4.6	#6acea5	#4e4b3c	正文	cambium scan
+skeuo	richtext	11.0	#fbfafa	#4a352b	正文	扫描
+skeuo	richtext	4.6	#6acea5	#4e4b3c	正文	cambium docs
+skeuo	richtext	11.1	#fbfbfa	#4a352b	正文	文档
+skeuo	richtext	6.4	#d2b567	#422e26	正文	kotlin
+skeuo	richtext	12.0	#f9f8f7	#422e26	大字	fun main() {
+    val n = 42
+    println(
+skeuo	richtext	6.1	#cdb164	#422e26	正文	json
+skeuo	richtext	6.7	#afc29e	#422e26	正文	{"name": "canopy", "n": 1, "ok": true}
+skeuo	richtext	6.4	#d2b666	#422e26	正文	diff
+skeuo	richtext	5.4	#d4ba73	#513c2e	正文	@@ -1,2 +1,3 @@
+skeuo	richtext	12.3	#fcfbfb	#422e26	正文	context
+skeuo	richtext	6.0	#96de1d	#4c4324	正文	-old line
+skeuo	richtext	5.3	#abc49e	#4f4034	正文	+new line
+skeuo	richtext	6.5	#d4b767	#422e26	正文	package.json
+skeuo	richtext	6.8	#adc59f	#422e26	大字	{
+  "name": "canopy",
+  "version": "0.1.
+skeuo	richtext	12.2	#fbfafa	#422e26	正文	name
+skeuo	richtext	12.3	#fcfbfb	#422e26	正文	role
+skeuo	richtext	12.2	#fafafa	#422e26	正文	lines
+skeuo	richtext	11.1	#fbfbfb	#4a352b	正文	Markdown.kt
+skeuo	richtext	10.4	#f5f4f3	#4a352b	正文	render
+skeuo	richtext	11.0	#fafafa	#4a352b	正文	448
+skeuo	richtext	11.1	#fbfbfa	#4a352b	正文	Syntax.kt
+skeuo	richtext	10.1	#f2f0f0	#4a352b	正文	lex
+skeuo	richtext	11.1	#fbfbfa	#4a352b	正文	1578
+skeuo	richtext	11.0	#fafafa	#4a352b	正文	RichInks.kt
+skeuo	richtext	11.0	#fafafa	#4a352b	正文	colors
+skeuo	richtext	10.7	#f7f7f6	#4a352b	正文	80
+vernacular	richtext	8.0	#00fe00	#28289e	大字	项目说明
+vernacular	richtext	5.2	#fe80fe	#28289e	正文	架构
+vernacular	richtext	10.6	#f9f9fc	#28289e	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+vernacular	richtext	8.0	#00fe00	#28289e	正文	判据
+vernacular	richtext	8.1	#00ff00	#28289e	正文	•
+vernacular	richtext	10.7	#fafafd	#28289e	正文	判据先行
+vernacular	richtext	5.2	#ff81ff	#28289e	正文	•
+vernacular	richtext	10.7	#fafafd	#28289e	正文	负控必须真红
+vernacular	richtext	10.6	#f9f9fc	#28289e	正文	门禁禁用缓存
+vernacular	richtext	10.7	#fafafc	#28289e	正文	真窗口实拍
+vernacular	richtext	8.0	#00fd00	#28289e	正文	1.
+vernacular	richtext	10.3	#f6f6fb	#28289e	正文	编译
+vernacular	richtext	8.1	#00ff00	#28289e	正文	2.
+vernacular	richtext	10.7	#fafafd	#28289e	正文	测试
+vernacular	richtext	6.1	#c6c6c9	#383191	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+vernacular	richtext	15.2	#fdfdfd	#0e0e79	正文	命令
+vernacular	richtext	15.3	#fefefe	#0e0e79	正文	作用
+vernacular	richtext	6.4	#00fafd	#2246ab	正文	cambium scan
+vernacular	richtext	10.7	#fafafd	#28289e	正文	扫描
+vernacular	richtext	6.4	#00fafd	#2246ab	正文	cambium docs
+vernacular	richtext	10.7	#fafafd	#28289e	正文	文档
+vernacular	richtext	10.7	#00f902	#0e0e79	正文	kotlin
+vernacular	richtext	13.8	#fafa10	#0e0e79	大字	fun main() {
+    val n = 42
+    println(
+vernacular	richtext	10.0	#00f106	#0e0e79	正文	json
+vernacular	richtext	7.6	#f7a403	#0e0e79	正文	{"name": "canopy", "n": 1, "ok": true}
+vernacular	richtext	10.8	#00fa02	#0e0e79	正文	diff
+vernacular	richtext	9.6	#00f902	#0c266c	正文	@@ -1,2 +1,3 @@
+vernacular	richtext	15.0	#fbfbfd	#0e0e79	正文	context
+vernacular	richtext	6.8	#fca399	#2b207d	正文	-old line
+vernacular	richtext	9.3	#00fc7f	#0c2b7a	正文	+new line
+vernacular	richtext	11.0	#00fc01	#0e0e79	正文	package.json
+vernacular	richtext	7.9	#fca701	#0e0e79	大字	{
+  "name": "canopy",
+  "version": "0.1.
+vernacular	richtext	14.8	#fafafc	#0e0e79	正文	name
+vernacular	richtext	15.0	#fbfbfc	#0e0e79	正文	role
+vernacular	richtext	14.7	#f9f9fc	#0e0e79	正文	lines
+vernacular	richtext	10.7	#fafafd	#28289e	正文	Markdown.kt
+vernacular	richtext	10.2	#f4f4fa	#28289e	正文	render
+vernacular	richtext	10.7	#fafafc	#28289e	正文	448
+vernacular	richtext	10.7	#fafafd	#28289e	正文	Syntax.kt
+vernacular	richtext	9.7	#efeff8	#28289e	正文	lex
+vernacular	richtext	10.7	#fafafd	#28289e	正文	1578
+vernacular	richtext	10.7	#fafafd	#28289e	正文	RichInks.kt
+vernacular	richtext	10.6	#f9f9fc	#28289e	正文	colors
+vernacular	richtext	10.3	#f6f6fb	#28289e	正文	80
+aqua	richtext	7.3	#224f9a	#f3f6f9	大字	项目说明
+aqua	richtext	7.0	#4b499e	#f3f5f9	正文	架构
+aqua	richtext	19.0	#000000	#f1f4f8	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+aqua	richtext	6.8	#156228	#f2f4f9	正文	判据
+aqua	richtext	7.2	#224f9a	#f1f4f9	正文	•
+aqua	richtext	19.0	#000000	#f1f4f9	正文	判据先行
+aqua	richtext	6.9	#4b499e	#f1f4f8	正文	•
+aqua	richtext	19.0	#000000	#f1f4f8	正文	负控必须真红
+aqua	richtext	17.9	#090909	#f0f3f7	正文	门禁禁用缓存
+aqua	richtext	16.7	#121313	#f0f3f8	正文	真窗口实拍
+aqua	richtext	6.8	#26529b	#f0f3f8	正文	1.
+aqua	richtext	12.2	#2d2e2f	#f0f3f8	正文	编译
+aqua	richtext	7.1	#224f9a	#eff2f8	正文	2.
+aqua	richtext	16.7	#111212	#eff2f8	正文	测试
+aqua	richtext	6.9	#455061	#efebe5	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+aqua	richtext	16.3	#000000	#dee3ed	正文	命令
+aqua	richtext	16.3	#000000	#dee3ed	正文	作用
+aqua	richtext	9.9	#151678	#ced2e5	正文	cambium scan
+aqua	richtext	18.5	#000000	#edf1f7	正文	扫描
+aqua	richtext	9.9	#151678	#ced2e5	正文	cambium docs
+aqua	richtext	17.9	#060606	#edf1f7	正文	文档
+aqua	richtext	6.0	#25519b	#dee3ed	正文	kotlin
+aqua	richtext	11.6	#262728	#dee3ed	大字	fun main() {
+    val n = 42
+    println(
+aqua	richtext	5.0	#345da2	#dee3ed	正文	json
+aqua	richtext	10.9	#142467	#dde2ec	正文	{"name": "canopy", "n": 1, "ok": true}
+aqua	richtext	6.2	#224f9a	#dee3ed	正文	diff
+aqua	richtext	4.9	#28549c	#cad3e4	正文	@@ -1,2 +1,3 @@
+aqua	richtext	16.3	#000000	#dee3ed	正文	context
+aqua	richtext	5.2	#981f18	#d5cad2	正文	-old line
+aqua	richtext	5.2	#145c26	#c5d2d4	正文	+new line
+aqua	richtext	6.1	#23509a	#dfe4ed	正文	package.json
+aqua	richtext	9.1	#143d4a	#dde3ec	大字	{
+  "name": "canopy",
+  "version": "0.1.
+aqua	richtext	16.6	#000000	#e0e5ee	正文	name
+aqua	richtext	16.6	#000000	#e0e5ee	正文	role
+aqua	richtext	16.6	#000000	#e0e5ee	正文	lines
+aqua	richtext	18.7	#000000	#eff2f7	正文	Markdown.kt
+aqua	richtext	11.3	#323334	#eff2f7	正文	render
+aqua	richtext	18.4	#030303	#eff2f7	正文	448
+aqua	richtext	18.3	#020202	#edf1f7	正文	Syntax.kt
+aqua	richtext	8.3	#454648	#edf1f7	正文	lex
+aqua	richtext	18.2	#030303	#edf1f7	正文	1578
+aqua	richtext	18.5	#000000	#edf1f7	正文	RichInks.kt
+aqua	richtext	18.5	#000000	#edf1f7	正文	colors
+aqua	richtext	13.5	#252526	#edf1f7	正文	80
+aero	richtext	5.8	#c6e3fc	#485466	大字	项目说明
+aero	richtext	5.7	#e2d5fe	#465365	正文	架构
+aero	richtext	7.7	#fafafb	#445164	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+aero	richtext	6.4	#c4eecd	#435062	正文	判据
+aero	richtext	6.4	#c7e4fd	#414e61	正文	•
+aero	richtext	8.0	#fafbfb	#414f63	正文	判据先行
+aero	richtext	6.3	#e3d6ff	#404d60	正文	•
+aero	richtext	8.1	#fbfbfb	#404f62	正文	负控必须真红
+aero	richtext	8.0	#f9fafa	#404f63	正文	门禁禁用缓存
+aero	richtext	8.0	#fafafb	#3f4f64	正文	真窗口实拍
+aero	richtext	6.6	#c5e2fc	#3d4b5e	正文	1.
+aero	richtext	7.9	#f7f7f8	#3d4e64	正文	编译
+aero	richtext	6.6	#c3dff9	#3c495c	正文	2.
+aero	richtext	8.1	#fafafb	#3d4e64	正文	测试
+aero	richtext	6.3	#d8e5f2	#4a515c	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+aero	richtext	12.9	#fdfdfd	#213147	正文	命令
+aero	richtext	13.1	#fefefe	#213147	正文	作用
+aero	richtext	5.7	#fae9ec	#535c6d	正文	cambium scan
+aero	richtext	9.1	#fafbfb	#38475b	正文	扫描
+aero	richtext	5.8	#fae9ec	#525b6d	正文	cambium docs
+aero	richtext	9.4	#fbfbfc	#36455a	正文	文档
+aero	richtext	9.7	#c3dff9	#203046	正文	kotlin
+aero	richtext	12.1	#edf5fc	#203046	大字	fun main() {
+    val n = 42
+    println(
+aero	richtext	9.3	#bfdbf4	#203046	正文	json
+aero	richtext	11.2	#f9e7eb	#203046	正文	{"name": "canopy", "n": 1, "ok": true}
+aero	richtext	9.7	#c2dff8	#203046	正文	diff
+aero	richtext	8.4	#e2eef9	#344458	正文	@@ -1,2 +1,3 @@
+aero	richtext	12.9	#fbfbfb	#203046	正文	context
+aero	richtext	8.5	#e1fdc6	#384955	正文	-old line
+aero	richtext	8.1	#f8edcf	#3b4756	正文	+new line
+aero	richtext	9.1	#c3e0f9	#25354a	正文	package.json
+aero	richtext	11.3	#f9e8eb	#203046	大字	{
+  "name": "canopy",
+  "version": "0.1.
+aero	richtext	12.0	#fafbfb	#25354b	正文	name
+aero	richtext	12.0	#fbfbfc	#25354b	正文	role
+aero	richtext	12.0	#f9fafa	#25344a	正文	lines
+aero	richtext	8.4	#fafbfb	#3c4c61	正文	Markdown.kt
+aero	richtext	8.2	#f4f5f6	#3c4a5e	正文	render
+aero	richtext	8.8	#fafafb	#3c495c	正文	448
+aero	richtext	9.2	#fafafa	#35465c	正文	Syntax.kt
+aero	richtext	8.7	#f1f2f3	#35455a	正文	lex
+aero	richtext	9.7	#fbfbfb	#354357	正文	1578
+aero	richtext	9.2	#fafafb	#35465d	正文	RichInks.kt
+aero	richtext	9.4	#fafafb	#35455a	正文	colors
+aero	richtext	9.5	#f8f8f9	#354357	正文	80
+minimal	richtext	18.9	#111111	#ffffff	大字	项目说明
+minimal	richtext	7.9	#5e35b1	#fefefe	正文	架构
+minimal	richtext	21.0	#000000	#ffffff	正文	客户端 canopy 只负责渲染，经 cambium --json 调引擎。详见
+minimal	richtext	5.9	#29732d	#ffffff	正文	判据
+minimal	richtext	18.9	#111111	#ffffff	正文	•
+minimal	richtext	21.0	#000000	#ffffff	正文	判据先行
+minimal	richtext	7.9	#5e35b1	#fefefe	正文	•
+minimal	richtext	21.0	#000000	#ffffff	正文	负控必须真红
+minimal	richtext	19.9	#090909	#ffffff	正文	门禁禁用缓存
+minimal	richtext	18.6	#131313	#ffffff	正文	真窗口实拍
+minimal	richtext	18.9	#111111	#ffffff	正文	1.
+minimal	richtext	13.2	#303030	#ffffff	正文	编译
+minimal	richtext	18.9	#111111	#ffffff	正文	2.
+minimal	richtext	18.7	#121212	#ffffff	正文	测试
+minimal	richtext	6.0	#5d5d5c	#fef3eb	正文	缺字段不回落成 0：引擎没说 ≠ 没有。
+minimal	richtext	21.0	#000000	#ffffff	正文	命令
+minimal	richtext	21.0	#000000	#ffffff	正文	作用
+minimal	richtext	4.8	#036f79	#daeaeb	正文	cambium scan
+minimal	richtext	21.0	#000000	#ffffff	正文	扫描
+minimal	richtext	4.8	#026f78	#daeaeb	正文	cambium docs
+minimal	richtext	20.3	#060606	#ffffff	正文	文档
+minimal	richtext	18.9	#111111	#ffffff	正文	kotlin
+minimal	richtext	18.8	#111111	#fffefe	大字	fun main() {
+    val n = 42
+    println(
+minimal	richtext	9.9	#434343	#ffffff	正文	json
+minimal	richtext	6.0	#0b6f64	#fffefe	正文	{"name": "canopy", "n": 1, "ok": true}
+minimal	richtext	18.6	#131313	#ffffff	正文	diff
+minimal	richtext	13.8	#1c1c1c	#e7e7e7	正文	@@ -1,2 +1,3 @@
+minimal	richtext	21.0	#000000	#ffffff	正文	context
+minimal	richtext	5.1	#b72727	#f6e4e4	正文	-old line
+minimal	richtext	4.9	#29732d	#e5eee5	正文	+new line
+minimal	richtext	18.9	#111111	#ffffff	正文	package.json
+minimal	richtext	6.1	#246e48	#fefefe	大字	{
+  "name": "canopy",
+  "version": "0.1.
+minimal	richtext	21.0	#000000	#ffffff	正文	name
+minimal	richtext	21.0	#000000	#ffffff	正文	role
+minimal	richtext	21.0	#000000	#ffffff	正文	lines
+minimal	richtext	21.0	#000000	#ffffff	正文	Markdown.kt
+minimal	richtext	12.3	#353535	#ffffff	正文	render
+minimal	richtext	20.6	#030303	#ffffff	正文	448
+minimal	richtext	20.7	#020202	#ffffff	正文	Syntax.kt
+minimal	richtext	8.9	#4a4a4a	#ffffff	正文	lex
+minimal	richtext	20.6	#030303	#ffffff	正文	1578
+minimal	richtext	21.0	#000000	#ffffff	正文	RichInks.kt
+minimal	richtext	21.0	#000000	#ffffff	正文	colors
+minimal	richtext	14.9	#272727	#ffffff	正文	80

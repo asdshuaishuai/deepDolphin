@@ -528,7 +528,8 @@ private fun ManagedDocCard(d: DocContent, modifier: Modifier = Modifier) {
         if (d.content.isBlank()) {
             Text(L10n.t("cmp.detail.emptyFile"), style = Type.label, color = Palette.TextTertiary)
         } else {
-            MarkdownText(d.content, Modifier.fillMaxWidth())
+            // 按文件格式渲染：.md 走彩色 Markdown，其余按扩展名语法着色
+            DocumentText(file = d.file, content = d.content, modifier = Modifier.fillMaxWidth())
         }
     }
 }
