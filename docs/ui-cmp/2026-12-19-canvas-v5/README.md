@@ -334,3 +334,38 @@ cambium git log <project> --json [--limit N]
   ② `xdotool getmouselocation` 报告的 WINDOW 就是目标窗口（先把指针移到目标窗口内一点再查）；
   ③ `LockedHint=no`。三者任一不满足 → 零键鼠，只按窗口 ID 取图（`import -window` 不受锁屏影响，
   本轮 `real/26` 就是这样取到的）。
+
+## 12. 一窗一份 + 适配可读下限 + 点击定位 + 放大/还原（2026-12-30）
+
+用户实拍（1600 宽窗口、四扇窗、画布缩到 60%）：「用户看什么都很模糊，太小了」；要求：画布自适应大小、
+选中后面上有放大/还原标记、一个子面板只放一个元素（多份文档是多扇窗，不是一个窗里上下滚动）、
+点主画板的元素能定位跳转到对应面板。
+
+- **适配有可读下限**：`fitScaleFor` 下限从 0.25 提到 `SCENE_READABLE_MIN_SCALE = 0.85`——「适配」最多缩到 85%，
+  再放不下就靠平移（滚轮 / 拖空白），不再把整张画布缩成蚂蚁。手动缩小（滚轮 / 减号）不受限。
+  同理开窗时把倍率锁在当前值：场景每多一扇窗，「按内容适配」就会把倍率往下拽一点。
+- **一窗一份文档**：`ActiveChild.panelKey` 的 DOC 键改为 `doc:<文件名>`，点 STACK 卡的不同行开出不同的窗；
+  文档窗只渲染 `active.doc` 这一份（标题就是文件名，顶部一行「共 N 份受管文档 · 只读 / 已同步 x/N」），
+  标签条与「全部文档上下堆叠滚动」取消。面板里点到别的文档 = 再开一扇 / 定位到已有的那扇。
+  STACK 卡高亮所有已打开的文档行。
+- **点击 = 定位**：`openPanel` 对已打开的键不再重复开窗，而是 `locatePanel`——`scenePanToShowRect` 算出把那扇窗
+  平移进视口的 pan（260ms 动画，只平移不改倍率）；画板和这扇窗一起放得下时定位的是「画板 + 窗」整段
+  （点完还能接着点画板上的下一个元素），放不下才只定位窗本身。新开的窗同样在下一帧定位。
+- **放大 / 还原**：面板头部与主画板头部各有一枚自绘的放大标记（`MaximizeGlyphButton`）。
+  面板放大 = `MaximizedPanelOverlay`：盖在整个舞台上、不随场景缩放、按 100% **重排**（行宽与可见行数随窗口变——
+  这才是「自适应大小」）；主画板放大 = `sceneGeometryForRect` 连同边距铺满舞台居中（≤1.5 倍，构图不变）。
+  放大态下其余元素不渲染、平移缩放手势让位，Esc 先还原再关窗；同一枚标记变成「还原」。
+- **判据**：`DesktopCanvasLogicTest`：`fitNeverShrinksBelowReadableMinimum`、
+  `panToShowRectKeepsBoardWhenTogetherTheyFitElseShowsThePanelAlone`、`geometryForRectFillsViewportWithMarginAndCenters`、
+  `docPanelKeyIsPerFileSoDocsOpenOneWindowEach`；`wireAndGeometryFollowPanelSpans` 改钉「宽场景停在 85% 靠平移」。
+  `DesktopCanvasUiTest`：`clickLocatesOpenPanelAndMaximizeFillsStage`（两份文档两扇窗、倍率 ≥ 85%、点击定位到
+  视口右侧与画板并排、放大铺满舞台且其余窗不渲染、还原回原宽、主画板放大倍率变大再还原），
+  `docSyncAndGitPanelsRenderAndCapture` 改为「README 窗里不该堆着 AGENTS / CLAUDE 的章节」。
+  负控：适配下限改回 0.25 → 两条红；定位不带画板上下文 → 红；文档键不分文件 → 红；开窗不定位 → 红
+  （第一条负控曾因增量构建跑旧字节码而假绿，`--rerun-tasks` 后真红——门禁必须禁缓存又一条实证）。
+- **取证**：`ui-fixture/09-doc-sync.png`（85%，画板 + README 窗并排，窗头有放大标记）、`10-doc-sync-claude.png`
+  （第二扇窗 CLAUDE 缺失占位）、`21-locate.png`（点 README 行定位：画板 + 窗整段并排）、
+  `22-maximized-doc.png`（文档窗放大铺满舞台、100% 重排）、`23-maximized-board.png`（主画板放大 127%）。
+- **边界**：窗多了以后画布是可平移的宽场景，定位到远处的窗后画板会移出视口，要再点画板上的元素需先平移回来
+  （或点「适配」）；放大态的文档窗按 100% 重排，但字号不变（不提供放大字号）；`--paths` 等引擎侧无关。
+- **门禁**：禁用缓存全量 **518 项，517 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。

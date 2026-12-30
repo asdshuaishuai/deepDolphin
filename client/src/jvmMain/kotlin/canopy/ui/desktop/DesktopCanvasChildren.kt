@@ -15,9 +15,6 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,85 +62,106 @@ import kotlinx.coroutines.launch
 
 // ══════════════════ 子组件宿主 ══════════════════
 
+/** 子面板宿主需要的数据与动作：面板层与放大浮层共用一份，免得二十个参数抄两遍。 */
+internal class ChildHostParams(
+    val repoName: String,
+    val project: Project?,
+    val docs: DocsPayload?,
+    val docEntries: List<DocSyncEntry>,
+    val opRows: List<CanvasOpRow>,
+    val runs: List<CanvasAgentRun>,
+    val gitLog: GitLogPayload?,
+    val gitLogState: LoadState,
+    val pending: PendingPermission?,
+    val gitStatus: CanvasGitStatus,
+    val gitFeedback: CanvasGitFeedback?,
+    val busy: Boolean,
+    val onRetryGitLog: () -> Unit,
+    val onGitOp: (String) -> Unit,
+    val onCommit: (String) -> Unit,
+    val onRunBrief: (List<String>) -> Unit,
+    val onStop: () -> Unit,
+)
+
 @Composable
 internal fun CanvasChildHost(
     active: ActiveChild,
     accent: Color,
-    repoName: String,
-    project: Project?,
-    docs: DocsPayload?,
-    docEntries: List<DocSyncEntry>,
-    rows: List<CanvasOpRow>,
-    runs: List<CanvasAgentRun>,
-    gitLog: GitLogPayload?,
-    gitLogState: LoadState,
-    pending: PendingPermission?,
-    gitStatus: CanvasGitStatus,
-    gitFeedback: CanvasGitFeedback?,
-    busy: Boolean,
+    host: ChildHostParams,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
     onOpenDoc: (String) -> Unit,
-    onRetryGitLog: () -> Unit,
-    onGitOp: (String) -> Unit,
-    onCommit: (String) -> Unit,
-    onRunBrief: (List<String>) -> Unit,
-    onStop: () -> Unit,
 ) {
+    val rows = host.opRows
+    val runs = host.runs
     when (active.kind) {
         CanvasChildKind.DOC -> DocSyncChild(
             active = active,
             accent = accent,
-            entries = docEntries,
-            onClose = onClose,
-        )
-        CanvasChildKind.AGENT -> AgentChild(
-            active = active,
-            accent = accent,
-            run = resolveChildRun(active, runs),
-            pending = pending,
-            busy = busy,
-            onStop = onStop,
+            entries = host.docEntries,
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onClose = onClose,
         )
         CanvasChildKind.GIT -> GitChild(
-            repoName = repoName,
-            project = project,
-            status = gitStatus,
-            feedback = gitFeedback,
+            repoName = host.repoName,
+            project = host.project,
+            status = host.gitStatus,
+            feedback = host.gitFeedback,
             rows = rows,
             accent = accent,
             sourceLabel = active.sourceLabel,
-            busy = busy,
-            onGitOp = onGitOp,
-            onCommit = onCommit,
+            busy = host.busy,
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
+            onGitOp = host.onGitOp,
+            onCommit = host.onCommit,
             onClose = onClose,
         )
         CanvasChildKind.GITTREE -> GitTreeChild(
             active = active,
             accent = accent,
-            project = project,
-            gitLog = gitLog,
-            gitLogState = gitLogState,
-            onRetry = onRetryGitLog,
+            project = host.project,
+            gitLog = host.gitLog,
+            gitLogState = host.gitLogState,
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
+            onRetry = host.onRetryGitLog,
             onClose = onClose,
         )
         CanvasChildKind.OP_DETAIL -> OpDetailChild(
             active = active,
             accent = accent,
             row = rows.firstOrNull { it.id == active.opId },
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onOpenDoc = onOpenDoc,
             onClose = onClose,
         )
         CanvasChildKind.BRIEF -> BriefChild(
             active = active,
             accent = accent,
-            repoName = repoName,
-            project = project,
-            docs = docs,
+            repoName = host.repoName,
+            project = host.project,
+            docs = host.docs,
             rows = rows,
-            gitLog = gitLog,
-            busy = busy,
-            onRunBrief = onRunBrief,
+            gitLog = host.gitLog,
+            busy = host.busy,
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
+            onRunBrief = host.onRunBrief,
+            onClose = onClose,
+        )
+        CanvasChildKind.AGENT -> AgentChild(
+            active = active,
+            accent = accent,
+            run = resolveChildRun(active, runs),
+            pending = host.pending,
+            busy = host.busy,
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
+            onStop = host.onStop,
             onClose = onClose,
         )
     }
@@ -161,6 +181,8 @@ private fun ChildHeader(
     accent: Color,
     sourceLabel: String,
     title: String,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
     tags: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -195,6 +217,10 @@ private fun ChildHeader(
                     tags?.invoke(this)
                 }
             }
+            // 放大 / 还原：选中面板后头部的「放大」标记；放大态下同一位置变成「还原」。
+            Spacer(Modifier.width(Space.xs))
+            MaximizeGlyphButton(maximized = maximized, onClick = onToggleMaximize)
+            Spacer(Modifier.width(Space.xs))
             D4ToolButton(
                 FluentIcon.Dismiss,
                 onClick = onClose,
@@ -204,6 +230,49 @@ private fun ChildHeader(
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
+    }
+}
+
+/**
+ * 放大 / 还原标记：26dp 描边小按钮，自绘字形（本仓图标集没有这两个字形，也不拿 Unicode 凑——
+ * 见 Icons.kt 开头的约定）。放大 = 方框 + 指向右上角的箭头；还原 = 两只错开的方框。
+ */
+@Composable
+internal fun MaximizeGlyphButton(maximized: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val desc = if (maximized) L10n.t("cmp.d4.canvas.restore") else L10n.t("cmp.d4.canvas.maximize")
+    Box(
+        modifier.size(26.dp).clip(RoundedCornerShape(Radius.tile))
+            .background(if (hovered) Palette.RowSurface else Color.Transparent)
+            .border(Material.borderWidth, if (hovered) Palette.StrokeHover else Palette.Stroke, RoundedCornerShape(Radius.tile))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics { contentDescription = desc }
+            .testTag(if (maximized) "canvas-restore" else "canvas-maximize"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(12.dp)) {
+            val stroke = 1.4.dp.toPx()
+            val c = if (hovered) Palette.TextPrimary else Palette.TextSecondary
+            val d = size.width
+            val r = 1.5.dp.toPx()
+            if (!maximized) {
+                // 方框（左下）+ 右上角箭头
+                val box = androidx.compose.ui.geometry.Rect(0f, d * 0.35f, d * 0.65f, d)
+                drawRoundRect(c, topLeft = box.topLeft, size = box.size, cornerRadius = CornerRadius(r, r), style = Stroke(stroke))
+                drawLine(c, Offset(d * 0.55f, d * 0.45f), Offset(d, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(d * 0.6f, 0f), Offset(d, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(d, d * 0.4f), Offset(d, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+            } else {
+                // 两只错开的方框：后面一只（右上）只剩两条边，前面一只完整
+                drawLine(c, Offset(d * 0.35f, d * 0.3f), Offset(d * 0.65f, d * 0.0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(d * 0.65f, 0f), Offset(d, 0f), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(d, 0f), Offset(d, d * 0.35f), strokeWidth = stroke, cap = StrokeCap.Round)
+                val box = androidx.compose.ui.geometry.Rect(0f, d * 0.35f, d * 0.65f, d)
+                drawRoundRect(c, topLeft = box.topLeft, size = box.size, cornerRadius = CornerRadius(r, r), style = Stroke(stroke))
+            }
+        }
     }
 }
 
@@ -283,115 +352,56 @@ private fun DocSyncChild(
     active: ActiveChild,
     accent: Color,
     entries: List<DocSyncEntry>,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val initial = remember(active.doc, entries) { docSyncInitialSelection(entries, active.doc) }
-    var selected by remember(active.doc, entries) { mutableStateOf(initial) }
-    val state = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-
-    fun goTo(file: String) {
-        selected = file
-        val idx = entries.indexOfFirst { it.file == file }
-        if (idx < 0) return
-        scope.launch {
-            if (Motion.reducedMotion) state.scrollToItem(idx + 0)
-            else state.animateScrollToItem(idx)
-        }
-    }
-    LaunchedEffect(initial) {
-        val idx = entries.indexOfFirst { it.file == initial }
-        if (idx > 0) state.scrollToItem(idx)
-    }
-
+    // 一窗一份文档（用户 2026-12-30 定）：面板只放 active.doc 这一个元素，多份文档是多扇窗。
+    // 以前在一个面板里用标签条切换 + 全部文档上下堆叠滚动，放大了才看得清，和「一个子面板只有一个
+    // 元素内容」相悖。
+    val file = active.doc ?: active.sourceKey ?: ""
+    val entry = remember(entries, file) { entries.firstOrNull { it.file == file } }
     Column(Modifier.fillMaxSize()) {
         ChildHeader(
             icon = FluentIcon.DocumentText,
             accent = accent,
             sourceLabel = active.sourceLabel,
-            title = L10n.t("cmp.d4.canvas.doc.title"),
+            // 标题就是文件名：一窗一份，不需要再靠标签区分
+            title = file.ifBlank { L10n.t("cmp.d4.canvas.doc.title") },
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onClose = onClose,
-            tags = { if (entries.isNotEmpty()) CanvasTag(L10n.t("cmp.d4.canvas.doc.syncTag"), accent) },
-        )
-        if (entries.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
-                D4EmptyNote(L10n.t("cmp.d4.canvas.docsNone"), Modifier.fillMaxWidth().align(Alignment.TopCenter))
-            }
-        } else {
-            // sticky 同步标签：固定在子组件顶部，不随文档栈滚走
-            Column(
-                Modifier.fillMaxWidth().background(Palette.Panel)
-                    .padding(start = Space.md, end = Space.md, top = Space.md, bottom = Space.xs),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    entries.forEach { entry ->
-                        val activeTab = selected == entry.file
-                        val interaction = remember(entry.file) { MutableInteractionSource() }
-                        val hovered by interaction.collectIsHoveredAsState()
-                        Row(
-                            Modifier.height(23.dp).clip(RoundedCornerShape(Radius.tile))
-                                .background(
-                                    when {
-                                        activeTab -> Palette.RowSurface
-                                        hovered -> Palette.RowSurface.copy(alpha = 0.55f)
-                                        else -> Color.Transparent
-                                    },
-                                )
-                                .then(
-                                    if (activeTab) Modifier.border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
-                                    else Modifier,
-                                )
-                                .hoverable(interaction)
-                                .clickable(interactionSource = interaction, indication = null) { goTo(entry.file) }
-                                .padding(horizontal = Space.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            val dot = when (entry.state) {
-                                DocSyncState.CURRENT -> Palette.Green
-                                DocSyncState.MISSING -> Palette.Amber
-                                DocSyncState.UNREADABLE -> Palette.Red
-                                DocSyncState.EMPTY -> Palette.TextSecondary
-                                DocSyncState.UNKNOWN -> Palette.TextSecondary
-                            }
-                            Box(Modifier.size(5.dp).clip(RoundedCornerShape(999.dp)).background(dot))
-                            Text(
-                                entry.file,
-                                style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = if (activeTab) FontWeight.Bold else FontWeight.Medium),
-                                color = if (activeTab) Palette.TextPrimary else Palette.TextSecondary,
-                                maxLines = 1, softWrap = false,
-                            )
-                        }
-                    }
+            tags = {
+                val st = entry?.state
+                if (st != null) {
+                    CanvasTag(docSyncStateTagKey(st)?.let(L10n::t) ?: "?", docStateColor(st))
                 }
-                Spacer(Modifier.height(Space.xs))
-                Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            },
+        )
+        when {
+            entry == null ->
+                Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
+                    D4EmptyNote(L10n.t("cmp.d4.canvas.doc.notFound", file), Modifier.fillMaxWidth())
+                }
+            else -> Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.md),
+                verticalArrangement = Arrangement.spacedBy(Space.sm),
+            ) {
+                // 同步总览留在顶部一行：这份是 N 份里的哪一份、整体同步了几份
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         L10n.t("cmp.d4.canvas.doc.syncMeta", entries.size),
                         style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
                         color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("doc-panel-meta"),
                     )
                     Text(
-                        L10n.t("cmp.d4.canvas.doc.syncHint"),
+                        L10n.t("cmp.d4.canvas.doc.allSynced", docSyncSyncedCount(entries), entries.size),
                         style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                        color = Palette.TextSecondary, maxLines = 1, softWrap = false,
+                        color = Palette.TextSecondary, maxLines = 1,
                     )
                 }
-            }
-            LazyColumn(
-                state = state,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-                verticalArrangement = Arrangement.spacedBy(Space.sm),
-            ) {
-                itemsIndexed(entries, key = { _, e -> e.file }) { _, entry ->
-                    DocSyncSection(entry, selected == entry.file)
-                }
+                DocSyncSection(entry, true)
             }
         }
         ChildFooter(
@@ -399,6 +409,13 @@ private fun DocSyncChild(
             onClose = onClose,
         )
     }
+}
+
+private fun docStateColor(state: DocSyncState): Color = when (state) {
+    DocSyncState.CURRENT -> Palette.Green
+    DocSyncState.MISSING -> Palette.Amber
+    DocSyncState.UNREADABLE -> Palette.Red
+    DocSyncState.EMPTY, DocSyncState.UNKNOWN -> Palette.Inlay
 }
 
 @Composable
@@ -495,13 +512,17 @@ private fun AgentChild(
     pending: PendingPermission?,
     busy: Boolean,
     onStop: () -> Unit,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
 ) {
     if (run == null) {
         Column(Modifier.fillMaxSize()) {
             ChildHeader(
                 icon = FluentIcon.Bot, accent = accent, sourceLabel = active.sourceLabel,
-                title = L10n.t("cmp.d4.canvas.agent.none"), onClose = onClose,
+                title = L10n.t("cmp.d4.canvas.agent.none"), maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
+            onClose = onClose,
             )
             Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
                 D4EmptyNote(L10n.t("cmp.d4.thread.none"), Modifier.fillMaxWidth())
@@ -528,6 +549,8 @@ private fun AgentChild(
             accent = accent,
             sourceLabel = active.sourceLabel,
             title = run.title,
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onClose = onClose,
             tags = { CanvasTag(statusText, statusColor) },
         )
@@ -777,6 +800,8 @@ private fun GitChild(
     busy: Boolean,
     onGitOp: (String) -> Unit,
     onCommit: (String) -> Unit,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
 ) {
     val isGit = project?.isGit == true && project.isReadable
@@ -800,6 +825,8 @@ private fun GitChild(
             accent = accent,
             sourceLabel = sourceLabel,
             title = L10n.t("cmp.d4.canvas.git.ops"),
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onClose = onClose,
         )
         Column(
@@ -1124,6 +1151,8 @@ private fun GitTreeChild(
     gitLog: GitLogPayload?,
     gitLogState: LoadState,
     onRetry: () -> Unit,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
 ) {
     val currentBranch = project?.currentBranch?.takeIf { it.isNotBlank() } ?: project?.defaultBranch?.takeIf { it.isNotBlank() } ?: "?"
@@ -1145,6 +1174,8 @@ private fun GitTreeChild(
             accent = accent,
             sourceLabel = active.sourceLabel,
             title = "Git Tree",
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onClose = onClose,
             tags = { CanvasTag(L10n.t("cmp.d4.canvas.tree.badge"), accent) },
         )
@@ -1461,13 +1492,17 @@ private fun OpDetailChild(
     accent: Color,
     row: CanvasOpRow?,
     onOpenDoc: (String) -> Unit,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
 ) {
     if (row == null) {
         Column(Modifier.fillMaxSize()) {
             ChildHeader(
                 icon = FluentIcon.Info, accent = accent, sourceLabel = active.sourceLabel,
-                title = L10n.t("cmp.d4.canvas.op.empty"), onClose = onClose,
+                title = L10n.t("cmp.d4.canvas.op.empty"), maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
+            onClose = onClose,
             )
             Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
                 D4EmptyNote(L10n.t("cmp.d4.canvas.op.empty"), Modifier.fillMaxWidth())
@@ -1485,7 +1520,8 @@ private fun OpDetailChild(
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
         ChildHeader(
-            icon = icon, accent = accent, sourceLabel = active.sourceLabel, title = row.title, onClose = onClose,
+            icon = icon, accent = accent, sourceLabel = active.sourceLabel, title = row.title,
+            maximized = maximized, onToggleMaximize = onToggleMaximize, onClose = onClose,
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
@@ -1541,6 +1577,8 @@ private fun BriefChild(
     gitLog: GitLogPayload?,
     busy: Boolean,
     onRunBrief: (List<String>) -> Unit,
+    maximized: Boolean,
+    onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
 ) {
     val facts = remember(project, docs, rows, gitLog) { canvasBriefFacts(project, docs, rows, gitLog) }
@@ -1561,6 +1599,8 @@ private fun BriefChild(
             accent = accent,
             sourceLabel = active.sourceLabel,
             title = L10n.t("cmp.d4.canvas.brief"),
+            maximized = maximized,
+            onToggleMaximize = onToggleMaximize,
             onClose = onClose,
         )
         Column(

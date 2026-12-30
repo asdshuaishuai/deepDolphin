@@ -231,34 +231,41 @@ class DesktopCanvasUiTest {
             val gitPill = L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)
             assertTrue(hasAnyText(gitPill), "Git 胶囊应显示 2 修改 / 1 未跟踪：$gitPill")
 
-            // 打开受管文档同步子组件：三份文档一起打开（CLAUDE.md 缺失占位）
-            onNodeWithText("README.md", useUnmergedTree = true).performClick()
+            // 一窗一份文档：点 README 行只开 README 这一扇窗，窗里不堆别的文档
+            onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
             settle()
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.title")), "应展开受管文档子组件")
-            assertTrue(hasAnyText("AGENTS.md"), "AGENTS.md 标签/章节应同步出现")
-            assertTrue(hasAnyText("CLAUDE.md"), "CLAUDE.md 标签/缺失章节应同步出现")
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.missingPlaceholder")), "缺失文档应显示明确占位，不是空文件")
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.syncMeta", 3)), "应显示 3 份受管文档同步打开")
+            val readmePanel = onNodeWithTag("canvas-panel-doc:README.md", useUnmergedTree = true)
+            assertTrue(readmePanel.fetchSemanticsNode().let { true }, "应展开 README.md 文档窗")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.syncMeta", 3)), "窗顶应有「共 3 份受管文档」总览")
+            assertTrue(onAllNodesWithTag("doc-section-AGENTS.md", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "README 窗里不该堆着 AGENTS.md 的章节")
+            assertTrue(onAllNodesWithTag("doc-section-CLAUDE.md", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "README 窗里不该堆着 CLAUDE.md 的章节")
             capture(captureDir, "ui-doc-sync")
-            // 点 CLAUDE.md 标签：滚动定位到缺失占位并高亮
-            onAllNodesWithText("CLAUDE.md", useUnmergedTree = true)[0].performClick()
+            // 再点 CLAUDE.md 行：第二扇窗（缺失占位在这扇窗里）
+            onNodeWithTag("doc-row-CLAUDE.md", useUnmergedTree = true).performClick()
             settle()
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.missingPlaceholder")), "点击 CLAUDE.md 标签后应定位到缺失占位")
+            onNodeWithTag("canvas-panel-doc:CLAUDE.md", useUnmergedTree = true).fetchSemanticsNode()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.missingPlaceholder")), "缺失文档应显示明确占位，不是空文件")
             capture(captureDir, "ui-doc-sync-claude")
 
-            // 不关文档面板，直接点 Git 胶囊：同一仓库同时打开多个子面板（并排、各自连线）
+            // 不关文档面板，直接点 Git 胶囊：同一仓库同时打开多个子面板（并排、各自连线）。
+            // 两扇窗放不进视口时 AGENTS 窗被单独定位、画板移出视口——先「适配」把画板收回来再点（真实使用里就是平移回来）
+            onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
             onNodeWithText(gitPill, useUnmergedTree = true).performClick()
             settle()
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.title")), "打开 Git 面板后文档面板应仍然保留")
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "应新增 Git 操作子组件并与文档面板并排")
-            val closeButtons = onAllNodesWithContentDescription(L10n.t("common.close"), useUnmergedTree = true)
-            assertEquals(2, closeButtons.fetchSemanticsNodes().size, "应有两个面板各自的关闭按钮")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.doc.syncMeta", 3)), "打开 Git 面板后文档窗应仍然保留")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "应新增 Git 操作子组件并与文档窗并排")
+            fun closeCount() = onAllNodesWithContentDescription(L10n.t("common.close"), useUnmergedTree = true).fetchSemanticsNodes().size
+            assertEquals(3, closeCount(), "应有三扇窗各自的关闭按钮（README 窗 / CLAUDE 窗 / Git）")
             capture(captureDir, "ui-multi-panel")
-            // 只关文档面板，Git 面板保留
-            closeButtons[0].performClick()
+            // 只关两扇文档窗，Git 面板保留
+            onAllNodesWithContentDescription(L10n.t("common.close"), useUnmergedTree = true)[0].performClick()
             settle()
-            assertFalse(hasAnyText(L10n.t("cmp.d4.canvas.doc.title")), "关闭文档面板后不应残留")
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "关闭文档面板不应影响同时打开的 Git 面板")
+            onAllNodesWithContentDescription(L10n.t("common.close"), useUnmergedTree = true)[0].performClick()
+            settle()
+            assertFalse(hasAnyText(L10n.t("cmp.d4.canvas.doc.syncMeta", 3)), "关闭文档窗后不应残留")
+            assertEquals(1, closeCount(), "只剩 Git 面板")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.ops")), "关闭文档窗不应影响同时打开的 Git 面板")
             capture(captureDir, "ui-git")
             onNodeWithText(L10n.t("cmp.d4.canvas.git.commitEntry"), useUnmergedTree = true).performClick()
             settle()
@@ -366,16 +373,16 @@ class DesktopCanvasUiTest {
             }
             waitFor { model.gitLogState.value !is LoadState.Loading }
             settle()
-            onNodeWithText("README.md", useUnmergedTree = true).performClick()
+            onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
             settle()
             // 文档面板按「最大适配」默认 560×720（density 缩放到语义 px）
             val d = density.density
             fun panelSize(): androidx.compose.ui.unit.IntSize =
-                onNodeWithTag("canvas-panel-doc", useUnmergedTree = true).fetchSemanticsNode().size
+                onNodeWithTag("canvas-panel-doc:README.md", useUnmergedTree = true).fetchSemanticsNode().size
             // SemanticsNode.size / boundsInRoot 是「取用时现读」的——必须立刻拷成值，否则拖完再读前后都一样大。
             data class PanelMeasure(val size: androidx.compose.ui.unit.IntSize, val onScreenWidth: Float)
             fun measure(): PanelMeasure {
-                val n = onNodeWithTag("canvas-panel-doc", useUnmergedTree = true).fetchSemanticsNode()
+                val n = onNodeWithTag("canvas-panel-doc:README.md", useUnmergedTree = true).fetchSemanticsNode()
                 return PanelMeasure(n.size, n.boundsInRoot.width)
             }
             val before = measure()
@@ -410,8 +417,11 @@ class DesktopCanvasUiTest {
             val after = measure()
             assertTrue(after.size.width - small.size.width >= (150 * d).toInt(), "继续拖拽应继续加宽：${small.size} -> ${after.size}")
             assertTrue(after.size.height - small.size.height >= (90 * d).toInt(), "继续拖拽应继续加高：${small.size} -> ${after.size}")
-            // 3) 面板长出窗口后角点会被裁到窗口外：先点「适配」把整个场景收回视口，再反方向拖验证可收缩
+            // 3) 面板长出窗口后角点会被裁到窗口外：先点「适配」（画板回到视口），再点 README 行——
+            //    点击 = 定位，面板被平移到视口正中，角点才点得到；然后反方向拖验证可收缩
             onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
+            onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
             settle()
             onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
                 moveTo(center)
@@ -570,6 +580,94 @@ class DesktopCanvasUiTest {
                 }
             }
             capture(captureDir, "ui-edge-insets")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    @Test
+    fun clickLocatesOpenPanelAndMaximizeFillsStage() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            fun zoomLabel(): Int = onNodeWithTag("canvas-zoom-label", useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.firstOrNull()?.text
+                ?.trimEnd('%')?.toIntOrNull() ?: -1
+            fun panelBounds(key: String): androidx.compose.ui.geometry.Rect =
+                onNodeWithTag("canvas-panel-$key", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            // 开两扇文档窗
+            onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
+            settle()
+            onNodeWithTag("doc-row-AGENTS.md", useUnmergedTree = true).performClick()
+            settle()
+            val closeDesc = L10n.t("common.close")
+            fun openPanels(): Int = onAllNodesWithContentDescription(closeDesc, useUnmergedTree = true).fetchSemanticsNodes().size
+            assertEquals(2, openPanels(), "两份文档 = 两扇窗")
+            // 适配有可读下限：开了两扇窗也不许把画布缩到看不清
+            assertTrue(zoomLabel() >= 85, "适配/定位后的缩放不得低于可读下限 85%：${zoomLabel()}%")
+            // 点击定位：AGENTS 窗刚被单独定位（两扇窗和画板放不进一行），画板被移出视口——先「适配」把画板收回来
+            // （真实使用里就是平移回来），再点 README 行 = 跳到那扇窗（这次画板 + README 窗放得下，整段并排）
+            onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
+            onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
+            settle()
+            assertEquals(2, openPanels(), "点已打开的元素不再开新窗")
+            val located = panelBounds("doc:README.md")
+            capture(captureDir, "ui-locate")
+            assertTrue(located.left >= -1f && located.right <= 1441f && located.top >= -1f && located.bottom <= 901f,
+                "点击主画板元素应把对应窗定位进视口：$located")
+            // 定位的是「画板 + 这扇窗」整段：窗贴在右侧、画板在左边还在眼前（不定位时场景居中，窗的右缘只在 ~1090）
+            assertTrue(located.right > 1250f, "定位后窗应与画板并排贴到视口右侧：$located")
+            val widthBefore = located.width
+            // 放大：面板头部的「放大」标记 → 铺满舞台（100% 重排），其余窗不渲染
+            assertEquals(1, onAllNodesWithTag("canvas-maximize", useUnmergedTree = true).fetchSemanticsNodes().count { b -> b.boundsInRoot.left >= located.left && b.boundsInRoot.right <= located.right }, "每扇窗一枚放大标记")
+            onAllNodesWithTag("canvas-maximize", useUnmergedTree = true)[onAllNodesWithTag("canvas-maximize", useUnmergedTree = true).fetchSemanticsNodes()
+                .indexOfFirst { b -> b.boundsInRoot.left >= located.left && b.boundsInRoot.right <= located.right }].performClick()
+            settle()
+            onNodeWithTag("canvas-maximized", useUnmergedTree = true).fetchSemanticsNode()
+            val maxed = panelBounds("doc:README.md")
+            assertTrue(maxed.width > widthBefore * 1.3f, "放大后应铺满舞台、比场景里宽得多：$widthBefore -> ${maxed.width}")
+            assertTrue(maxed.left >= 0f && maxed.right <= 1440f && maxed.top >= 0f && maxed.bottom <= 900f, "放大窗应落在舞台内：$maxed")
+            assertEquals(1, openPanels(), "放大态下其余窗不渲染")
+            assertEquals(1, onAllNodesWithTag("canvas-restore", useUnmergedTree = true).fetchSemanticsNodes().size, "放大态头部变成「还原」")
+            capture(captureDir, "ui-maximized-doc")
+            // 还原：回到场景里的跨度，另一扇窗回来
+            onNodeWithTag("canvas-restore", useUnmergedTree = true).performClick()
+            settle()
+            assertEquals(2, openPanels(), "还原后两扇窗都在")
+            val restored = panelBounds("doc:README.md")
+            assertTrue(kotlin.math.abs(restored.width - widthBefore) <= 2f, "还原后应回到场景里的宽度：$restored")
+            // 主画板的放大：缩放百分比变大（画板铺满舞台），面板不渲染；还原后回来。
+            // 先「适配」让画板回到视口里（上一步 README 窗被单独定位，画板在视口外）
+            onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
+            settle()
+            val zoomBefore = zoomLabel()
+            onNodeWithTag("canvas-board-maximize", useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(zoomLabel() > zoomBefore, "主画板放大后倍率应变大：$zoomBefore -> ${zoomLabel()}")
+            assertEquals(0, openPanels(), "主画板放大态下子面板不渲染")
+            capture(captureDir, "ui-maximized-board")
+            // 主画板头部是同一枚开关：放大态下它的语义是「还原」（contentDescription 随状态换），再点一下还原
+            assertEquals(L10n.t("cmp.d4.canvas.restore"), onNodeWithTag("canvas-board-maximize", useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.firstOrNull())
+            onNodeWithTag("canvas-board-maximize", useUnmergedTree = true).performClick()
+            settle()
+            assertEquals(2, openPanels(), "主画板还原后子面板回来")
         } finally {
             AcpPermissionCenter.respond(null)
             Skins.apply(priorSkin)

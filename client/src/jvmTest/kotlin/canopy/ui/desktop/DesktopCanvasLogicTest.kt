@@ -24,6 +24,7 @@ import canopy.engine.UpdateReceipt
 import canopy.ui.AppLanguage
 import canopy.ui.L10n
 import kotlin.test.BeforeTest
+import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -481,7 +482,12 @@ class DesktopCanvasLogicTest {
         assertEquals(scene.children[1].y + CANVAS_CHILD_ANCHOR_Y, wire.end.y, 0.001f)
         val g = sceneGeometry(1440f, 900f, 1f, 0f, 0f, 2, spans)
         assertEquals(scene.width * g.scale, g.contentW, 0.01f)
-        assertTrue(g.offsetX >= 0f && g.offsetY >= 0f, "大跨度场景也应完整落在视口内")
+        // 适配有可读下限：这么宽的场景不再被缩进视口（那会把字缩糊），而是停在 0.85 靠平移；
+        // 放得下的场景仍然完整居中在视口里
+        assertEquals(SCENE_READABLE_MIN_SCALE, g.scale, 0.001f, "大跨度场景的适配停在可读下限")
+        assertTrue(g.offsetX < 0f, "超出视口的部分靠平移，场景左缘允许出视口")
+        val fits = sceneGeometry(1440f, 900f, 1f, 0f, 0f, 1, listOf(CanvasPanelSpan()))
+        assertTrue(fits.offsetX >= 0f && fits.offsetY >= 0f, "放得下的场景应完整落在视口内")
         val zoom = sceneZoomAtPoint(1440f, 900f, 1f, 0f, 0f, 1.1f, Offset(700f, 450f), 2, spans)
         assertTrue(zoom.first > 1f, "以指针为锚的缩放应随跨度生效")
     }
@@ -565,6 +571,74 @@ class DesktopCanvasLogicTest {
         assertEquals(0.6f, canvasSheetScaleFromDrag(-500f, -400f, 1f), 0.001f)
         // 没有位移 → 倍率不变
         assertEquals(1.3f, canvasSheetScaleFromDrag(920f * 1.3f, 620f * 1.3f, 1.3f), 0.001f)
+    }
+
+    @Test
+    fun fitNeverShrinksBelowReadableMinimum() {
+        // 用户实拍：四扇窗时适配把画布缩到 60%，12sp 的字只剩 7px，看什么都是糊的。
+        val spans = listOf(CanvasPanelSpan(560f, 720f), CanvasPanelSpan(), CanvasPanelSpan(), CanvasPanelSpan())
+        val wide = sceneScale(1392f, 816f, 1f, 4, spans)
+        assertEquals(SCENE_READABLE_MIN_SCALE, wide, 0.001f, "场景再宽，适配也只缩到可读下限")
+        // 下限不是固定值：大视口照常按内容适配，最高 1.15 封顶
+        val scene = canvasScene(4, spans)
+        assertEquals(min(3000f / scene.width, 2000f / scene.height) * 0.895f, sceneScale(3000f, 2000f, 1f, 4, spans), 0.001f)
+        assertEquals(1.15f, sceneScale(5000f, 4000f, 1f, 4, spans), 0.001f)
+        // 手动缩小不受限（滚轮 / 减号是用户自己的选择）
+        assertTrue(sceneScale(1392f, 816f, 0.5f, 1, spans) < SCENE_READABLE_MIN_SCALE)
+    }
+
+    @Test
+    fun panToShowRectKeepsBoardWhenTogetherTheyFitElseShowsThePanelAlone() {
+        val spans = listOf(CanvasPanelSpan(560f, 720f))
+        val scene = canvasScene(1, spans)
+        val panel = scene.child!!
+        val scale = 0.85f
+        // 不带上下文：面板放得下 → 居中
+        val pan = scenePanToShowRect(1392f, 816f, scale, scene.width, scene.height, panel)
+        val g = sceneGeometryAtScale(1392f, 816f, scale, pan.x, pan.y, 1, spans)
+        val left = g.offsetX + panel.x * scale
+        assertEquals((1392f - panel.w * scale) / 2f, left, 0.5f, "放得下的面板定位后应居中")
+        // 带主画板：画板 + 面板一起放得下 → 整段可见（点完画板上的元素，画板还在眼前）
+        val pan2 = scenePanToShowRect(1392f, 816f, scale, scene.width, scene.height, panel, context = scene.sheet)
+        val g2 = sceneGeometryAtScale(1392f, 816f, scale, pan2.x, pan2.y, 1, spans)
+        val boardLeft = g2.offsetX + scene.sheet.x * scale
+        val panelRight = g2.offsetX + (panel.x + panel.w) * scale
+        assertTrue(boardLeft >= -0.5f && panelRight <= 1392.5f, "画板与面板都应完整在视口里：board=$boardLeft panelRight=$panelRight")
+        assertEquals((1392f - (scene.sheet union panel).w * scale) / 2f, boardLeft, 0.5f, "整段放得下时居中（没给边距）")
+        // 窄视口：画板 + 面板放不下 → 只保证面板完整可见
+        val pan3 = scenePanToShowRect(800f, 816f, scale, scene.width, scene.height, panel, context = scene.sheet)
+        val g3 = sceneGeometryAtScale(800f, 816f, scale, pan3.x, pan3.y, 1, spans)
+        val l3 = g3.offsetX + panel.x * scale
+        assertTrue(l3 >= -0.5f && l3 + panel.w * scale <= 800.5f, "窄视口下面板仍应完整可见：left=$l3 right=${l3 + panel.w * scale}")
+        // 第二扇窄面板（前面隔着一扇宽面板）在宽视口里也能被完整定位到
+        val two = canvasScene(2, listOf(CanvasPanelSpan(560f, 720f), CanvasPanelSpan()))
+        val second = two.children[1]
+        val pan4 = scenePanToShowRect(1392f, 816f, scale, two.width, two.height, second, 16f, context = two.sheet)
+        val g4 = sceneGeometryAtScale(1392f, 816f, scale, pan4.x, pan4.y, 2, listOf(CanvasPanelSpan(560f, 720f), CanvasPanelSpan()))
+        val l4 = g4.offsetX + second.x * scale
+        assertTrue(l4 >= -0.5f && l4 + second.w * scale <= 1392.5f, "被定位的第二扇窗应完整可见：left=$l4 right=${l4 + second.w * scale}")
+    }
+
+    @Test
+    fun geometryForRectFillsViewportWithMarginAndCenters() {
+        val rect = CanvasRect(0f, 32f, 920f, 620f)
+        val g = sceneGeometryForRect(1392f, 816f, rect, marginPx = 16f, maxScale = 1.5f)
+        // 高度先到边：(816 - 32) / 620 = 1.2645 < 1.5 封顶
+        assertEquals((816f - 32f) / 620f, g.scale, 0.001f)
+        assertEquals((1392f - 920f * g.scale) / 2f, g.offsetX, 0.01f, "放大后左右居中")
+        assertEquals((816f - 620f * g.scale) / 2f - 32f * g.scale, g.offsetY, 0.01f, "上下居中（矩形自身在场景里有 y 偏移）")
+        // 封顶：大视口里最多 1.5 倍
+        assertEquals(1.5f, sceneGeometryForRect(4000f, 3000f, rect, 16f, 1.5f).scale, 0.001f)
+    }
+
+    @Test
+    fun docPanelKeyIsPerFileSoDocsOpenOneWindowEach() {
+        val a = ActiveChild(CanvasChildKind.DOC, CanvasChildSource.DOC_ROW, "s", CanvasRect(0f, 0f, 1f, 1f), sourceKey = "README.md", doc = "README.md")
+        val b = ActiveChild(CanvasChildKind.DOC, CanvasChildSource.DOC_ROW, "s", CanvasRect(0f, 0f, 1f, 1f), sourceKey = "AGENTS.md", doc = "AGENTS.md")
+        assertTrue(a.panelKey != b.panelKey, "两份文档是两扇窗，键必须不同：${a.panelKey} vs ${b.panelKey}")
+        assertEquals(a.panelKey, a.copy(source = CanvasChildSource.OP_ROW, sourceLabel = "别的来源").panelKey, "同一份文档从别的入口点，仍是同一扇窗（点击 = 定位）")
+        // 其余类型不变
+        assertEquals("git", ActiveChild(CanvasChildKind.GIT, CanvasChildSource.GIT_PILL, "s", CanvasRect(0f, 0f, 1f, 1f)).panelKey)
     }
 
     @Test

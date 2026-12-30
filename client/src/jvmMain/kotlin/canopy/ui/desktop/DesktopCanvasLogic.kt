@@ -51,6 +51,17 @@ const val CANVAS_DOC_CHILD_H = 720f
 const val SCENE_MIN_SCALE = 0.25f
 const val SCENE_MAX_SCALE = 1.6f
 /**
+ * 「适配」的可读下限。适配的本意是「把场景收进视口」，但面板一多它就会把整张画布缩到 60%：
+ * 12sp 的字只剩 7px，用户看什么都是糊的（实拍反馈）。现在适配最多缩到 0.8，再放不下就靠平移——
+ * 开/点面板会自动定位过去（scenePanToShowRect），要细看就放大（sceneGeometryForRect）。
+ * 手动缩放（滚轮 / 加减号）不受这条限制：那是用户自己的选择。
+ */
+const val SCENE_READABLE_MIN_SCALE = 0.85f
+/** 主画板在「最大化」状态下的键（面板键形如 doc:x / op:x，不会撞）。 */
+const val CANVAS_BOARD_KEY = "board"
+/** 最大化 / 定位时给视口四周留的边距（dp）。 */
+const val CANVAS_STAGE_MARGIN_DP = 16f
+/**
  * 根画板也可以由用户拖拽调尺寸（右缘 / 底缘 / 角点，与子面板同一套手柄）。画板内部是固定
  * 920×620 的三列构图，这里只做**等比**缩放、不拉伸：宽高锁定 920:620，拖任意一边都按同一比例走
  * （拉伸会让文字变形，按任意尺寸重排则等于重新设计整块看板）。下限 0.6 ≈ 552×372，再小 12sp 的
@@ -124,7 +135,69 @@ fun canvasScene(childOpen: Boolean): CanvasScene = canvasScene(if (childOpen) 1 
 private fun fitScaleFor(viewportW: Float, viewportH: Float, contentW: Float, contentH: Float, padding: Float): Float {
     if (viewportW <= 0f || viewportH <= 0f) return 1f
     val raw = min(viewportW / contentW, viewportH / contentH) * padding
-    return raw.coerceIn(SCENE_MIN_SCALE, 1.15f)
+    // 下限是可读下限而不是 SCENE_MIN_SCALE：适配不许把画布缩到看不清，放不下交给平移
+    return raw.coerceIn(SCENE_READABLE_MIN_SCALE, 1.15f)
+}
+
+/**
+ * 把场景里的一个矩形「定位」到视口里所需的 pan（经 clampPan 钳制）。
+ * 矩形在缩放后放得下就居中；放不下就让它带着边距贴住左上角（读文档从左上开始，比居中裁掉开头强）。
+ * 调用方拿到 Offset 直接写 panState 即可，缩放不动——定位只平移，不偷偷改倍率。
+ *
+ * context（通常是主画板）：面板和它一起放得下时，定位的是「画板 + 面板」这一整段——用户点完主画板上的元素，
+ * 画板还在眼前，可以接着点下一个；放不下（中间隔着别的面板）才只定位面板本身。
+ */
+fun scenePanToShowRect(
+    viewportW: Float,
+    viewportH: Float,
+    scale: Float,
+    sceneWidth: Float,
+    sceneHeight: Float,
+    rect: CanvasRect,
+    marginPx: Float = 0f,
+    context: CanvasRect? = null,
+): Offset {
+    val vw = viewportW.coerceAtLeast(1f)
+    val vh = viewportH.coerceAtLeast(1f)
+    val contentW = sceneWidth * scale
+    val contentH = sceneHeight * scale
+    val centeredX = (vw - contentW) / 2f
+    val centeredY = (vh - contentH) / 2f
+    var target = rect
+    if (context != null) {
+        val union = context union rect
+        if (union.w * scale + marginPx * 2f <= vw && union.h * scale + marginPx * 2f <= vh) target = union
+    }
+    // 期望的屏幕落点：矩形左上角在视口里的位置
+    val shownW = target.w * scale
+    val shownH = target.h * scale
+    val wantLeft = if (shownW + marginPx * 2f <= vw) { (vw - shownW) / 2f } else { marginPx }
+    val wantTop = if (shownH + marginPx * 2f <= vh) { (vh - shownH) / 2f } else { marginPx }
+    // 场景原点要落到哪：wantLeft - 矩形在场景里的位置 × scale
+    val originX = wantLeft - target.x * scale
+    val originY = wantTop - target.y * scale
+    val (dx, dy) = clampPan(originX, originY, contentW, contentH, vw, vh)
+    return Offset(dx - centeredX, dy - centeredY)
+}
+
+/**
+ * 让一个矩形（连同 margin）铺满视口的几何：主画板「最大化」用。
+ * 倍率 = 放得下的最大值再封顶 maxScale（画板是固定构图，放太大只是把字放大）；
+ * 平移让矩形居中。面板的最大化不走这里——面板是重排铺满，不是缩放铺满。
+ */
+fun sceneGeometryForRect(
+    viewportW: Float,
+    viewportH: Float,
+    rect: CanvasRect,
+    marginPx: Float,
+    maxScale: Float,
+): CanvasGeometry {
+    val vw = viewportW.coerceAtLeast(1f)
+    val vh = viewportH.coerceAtLeast(1f)
+    val s = min((vw - marginPx * 2f) / rect.w, (vh - marginPx * 2f) / rect.h).coerceIn(SCENE_MIN_SCALE, maxScale)
+    val offsetX = (vw - rect.w * s) / 2f - rect.x * s
+    val offsetY = (vh - rect.h * s) / 2f - rect.y * s
+    return CanvasGeometry(s, offsetX, offsetY, offsetX, offsetY, rect.w * s, rect.h * s)
 }
 
 /** 有效缩放（只依赖视口/zoom/面板跨度，不含 pan；供工具条百分比在独立重组域里读）。 */

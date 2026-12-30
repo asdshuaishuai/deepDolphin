@@ -87,7 +87,16 @@ const val CANVAS_H = 620f
 const val CANVAS_MIN_ZOOM = 0.55f
 const val CANVAS_MAX_ZOOM = 1.35f
 
-data class CanvasRect(val x: Float, val y: Float, val w: Float, val h: Float)
+data class CanvasRect(val x: Float, val y: Float, val w: Float, val h: Float) {
+    /** 两个矩形的外接矩形（同在场景坐标系里）。 */
+    infix fun union(other: CanvasRect): CanvasRect {
+        val x0 = min(x, other.x)
+        val y0 = min(y, other.y)
+        val x1 = max(x + w, other.x + other.w)
+        val y1 = max(y + h, other.y + other.h)
+        return CanvasRect(x0, y0, x1 - x0, y1 - y0)
+    }
+}
 
 enum class CanvasObjectId {
     UPDATE, GRAPH_PORTAL, BRIEF, STAMP, OPS, AGENT_LANE, DOCS, PULSE

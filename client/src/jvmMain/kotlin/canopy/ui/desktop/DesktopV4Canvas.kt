@@ -9,6 +9,7 @@
 package canopy.ui.desktop
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import canopy.agent.AcpPermissionCenter
 import canopy.engine.Project
 import canopy.ui.AppModel
@@ -94,6 +96,8 @@ import canopy.ui.ink
 import canopy.ui.livenessOf
 import canopy.ui.readableOn
 import canopy.ui.skinShadow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -117,9 +121,13 @@ data class ActiveChild(
     val opId: String? = null,
     val hash: String? = null,
 ) {
-    /** 同一类面板的可替换键：文档同步/ Git / Git Tree / 项目说明各唯一；操作详情与每次 Agent 执行可并存。 */
+    /**
+     * 同一类面板的可替换键。文档**按文件各成一窗**（用户 2026-12-30 定：一个子面板只放一个元素，
+     * 多份文档是多扇窗，不是在一个窗里上下滚动）；Git / Git Tree / 项目说明各唯一；
+     * 操作详情与每次 Agent 执行可并存。点已打开的元素不会重复开窗，而是定位到那扇窗（openPanel → locatePanel）。
+     */
     val panelKey: String get() = when (kind) {
-        CanvasChildKind.DOC -> "doc"
+        CanvasChildKind.DOC -> "doc:${doc ?: sourceKey ?: "?"}"
         CanvasChildKind.GIT -> "git"
         CanvasChildKind.GITTREE -> "gittree"
         CanvasChildKind.BRIEF -> "brief"
@@ -283,14 +291,29 @@ fun DesktopCanvasPage(
     // resizeAnchor 记起拖时画板左上角的屏幕位置，拖拽中把左上角钉在那里，面板只朝右/下长。
     val scaleLockState = remember(repoName) { mutableStateOf<Float?>(null) }
     val resizeAnchorState = remember { mutableStateOf<Offset?>(null) }
+    // 最大化（放大 / 还原）：CANVAS_BOARD_KEY = 主画板铺满舞台（按比例放大，构图不变）；面板键 = 该面板
+    // 铺满舞台并按 100% 重排（真正的自适应大小）。只在绘制 / 布局 / 回调里读，和 zoom/pan 同纪律。
+    val maximizedKeyState = remember(repoName) { mutableStateOf<String?>(null) }
+    val locateScope = rememberCoroutineScope()
+    var locateJob by remember { mutableStateOf<Job?>(null) }
+    var pendingLocateKey by remember { mutableStateOf<String?>(null) }
+    val density = LocalDensity.current
     // 根画板纵向位置：展开面板时顶部留 32 给走线，否则贴场景顶。
     val sheetTop = if (panelCount > 0) CANVAS_OPEN_TOP.dp else 0.dp
+    // 主画板最大化时的几何：画板连同边距铺满视口、居中；此时缩放 / 平移手势全部让位（见舞台的 pointerInput）
+    fun boardGeometry(): CanvasGeometry {
+        val vp = viewportState.value
+        val scene = canvasScene(panelCount, orderedSpans(), sheetScaleState.value)
+        return sceneGeometryForRect(vp.width.toFloat(), vp.height.toFloat(), scene.sheet, CANVAS_STAGE_MARGIN_DP * density.density, 1.5f)
+    }
     fun currentScale(): Float {
+        if (maximizedKeyState.value == CANVAS_BOARD_KEY) return boardGeometry().scale
         scaleLockState.value?.let { return it.coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE) }
         val vp = viewportState.value
         return sceneScale(vp.width.toFloat(), vp.height.toFloat(), zoomState.value, panelCount, orderedSpans(), sheetScaleState.value)
     }
     fun currentGeometry(): CanvasGeometry {
+        if (maximizedKeyState.value == CANVAS_BOARD_KEY) return boardGeometry()
         val vp = viewportState.value
         val w = vp.width.toFloat()
         val h = vp.height.toFloat()
@@ -298,7 +321,7 @@ fun DesktopCanvasPage(
         return scaleLockState.value?.let { sceneGeometryAtScale(w, h, it, p.x, p.y, panelCount, orderedSpans(), sheetScaleState.value) }
             ?: sceneGeometry(w, h, zoomState.value, p.x, p.y, panelCount, orderedSpans(), sheetScaleState.value)
     }
-    fun fit() { scaleLockState.value = null; zoomState.value = 1f; panState.value = Offset.Zero }
+    fun fit() { maximizedKeyState.value = null; scaleLockState.value = null; zoomState.value = 1f; panState.value = Offset.Zero }
     fun zoomAt(factor: Float, anchor: Offset) {
         val vp = viewportState.value
         val w = vp.width.toFloat()
@@ -349,24 +372,95 @@ fun DesktopCanvasPage(
         resizeAnchorState.value = Offset(g.offsetX, g.offsetY)
     }
     fun endPanelResize() { resizeAnchorState.value = null }
+    // 定位：把某扇窗平移到视口里（只平移，倍率低于可读下限时先提到下限）。带动画，新定位打断旧动画。
+    fun locatePanel(key: String) {
+        val idx = openChildren.indexOfFirst { it.panelKey == key }
+        if (idx < 0) return
+        val vp = viewportState.value
+        val w = vp.width.toFloat()
+        val h = vp.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        if (maximizedKeyState.value != null && maximizedKeyState.value != key) maximizedKeyState.value = null
+        if (maximizedKeyState.value == key) return
+        // 场景每多一扇窗，「按内容适配」就会把倍率往下拽一点——开窗时把倍率锁在当前值，窗多了靠平移不靠缩
+        var scale = currentScale()
+        if (scale < SCENE_READABLE_MIN_SCALE) scale = SCENE_READABLE_MIN_SCALE
+        scaleLockState.value = scale
+        val scene = canvasScene(panelCount, orderedSpans(), sheetScaleState.value)
+        val rect = scene.children.getOrNull(idx) ?: return
+        val target = scenePanToShowRect(
+            w, h, scale, scene.width, scene.height, rect, CANVAS_STAGE_MARGIN_DP * density.density,
+            // 画板和这扇窗一起放得下就整段定位：点完还能接着点画板上的下一个元素
+            context = scene.sheet,
+        )
+        val from = panState.value
+        focusedKey = key
+        // 一条进度动画同时插值两个轴（两个协程各动一轴会互相覆盖）；只写 panState = 只走绘制层
+        locateJob?.cancel()
+        locateJob = locateScope.launch {
+            if (Motion.reducedMotion) {
+                panState.value = target
+                return@launch
+            }
+            animate(0f, 1f, animationSpec = tween(Motion.duration(260), easing = Motion.easeOut)) { t, _ ->
+                panState.value = Offset(lerp(from.x, target.x, t), lerp(from.y, target.y, t))
+            }
+        }
+    }
     fun openPanel(child: ActiveChild) {
         val key = child.panelKey
-        openChildren = if (openChildren.any { it.panelKey == key }) {
+        val exists = openChildren.any { it.panelKey == key }
+        openChildren = if (exists) {
             openChildren.map { if (it.panelKey == key) child else it }
         } else openChildren + child
         focusedKey = key
+        // 新窗要等它进了场景才有矩形可定位：记下来，下一帧（openChildren 变化）再定位
+        pendingLocateKey = key
     }
     fun closePanel(key: String) {
         openChildren = openChildren.filterNot { it.panelKey == key }
         if (focusedKey == key) focusedKey = openChildren.lastOrNull()?.panelKey
+        if (maximizedKeyState.value == key) maximizedKeyState.value = null
     }
-    LaunchedEffect(panelCount) { fit() }
+    fun toggleMaximize(key: String) {
+        maximizedKeyState.value = if (maximizedKeyState.value == key) null else key
+    }
+    LaunchedEffect(openChildren.size, pendingLocateKey) {
+        val key = pendingLocateKey ?: return@LaunchedEffect
+        pendingLocateKey = null
+        locatePanel(key)
+    }
     LaunchedEffect(repoName) { model.loadGitLog(repoName) }
 
     val resolvedSources = remember(openChildren, layout, filteredRows, docEntries, runs) {
         openChildren.associate { it.panelKey to resolveSourceRect(it, layout, filteredRows, docEntries, runs) }
     }
-    val activeDoc = openChildren.lastOrNull { it.kind == CanvasChildKind.DOC }?.doc
+    // 子面板宿主的数据与动作：面板层与放大浮层共用同一份（稳定引用，拖拽帧里未变化的面板整体跳过重组）
+    val hostParams = remember(
+        repoName, liveProject, docsPayload, docEntries, opRows, runs, gitLog, gitLogState, pendingPermission, gitStatus, fbModel, busy,
+    ) {
+        ChildHostParams(
+            repoName = repoName,
+            project = liveProject,
+            docs = docsPayload,
+            docEntries = docEntries,
+            opRows = opRows,
+            runs = runs,
+            gitLog = gitLog,
+            gitLogState = gitLogState,
+            pending = pendingPermission,
+            gitStatus = gitStatus,
+            gitFeedback = fbModel,
+            busy = busy,
+            onRetryGitLog = { model.loadGitLog(repoName, force = true) },
+            onGitOp = { op -> model.gitOp(op, repoName) },
+            onCommit = { msg -> model.gitOp("commit", repoName, msg) },
+            onRunBrief = { focus -> model.runBrief(repoName, focus) },
+            onStop = { model.stopUpdate() },
+        )
+    }
+    // STACK 卡上高亮所有已打开的文档窗（文档按文件各成一窗）
+    val openDocs = remember(openChildren) { openChildren.filter { it.kind == CanvasChildKind.DOC }.mapNotNull { it.doc }.toSet() }
     val activeRunIds = remember(openChildren, runs) {
         openChildren.filter { it.kind == CanvasChildKind.AGENT }
             .mapNotNull { resolveActiveRun(it, runs)?.id }.toSet()
@@ -379,9 +473,16 @@ fun DesktopCanvasPage(
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && panelOpen) {
-                    val key = focusedKey ?: openChildren.lastOrNull()?.panelKey
-                    if (key != null) closePanel(key)
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                    when {
+                        // 放大态下 Esc 先还原，不关窗（关窗是不可逆的，还原不是）
+                        maximizedKeyState.value != null -> maximizedKeyState.value = null
+                        panelOpen -> {
+                            val key = focusedKey ?: openChildren.lastOrNull()?.panelKey
+                            if (key != null) closePanel(key)
+                        }
+                        else -> return@onPreviewKeyEvent false
+                    }
                     true
                 } else false
             }
@@ -436,6 +537,7 @@ fun DesktopCanvasPage(
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
+                            if (maximizedKeyState.value != null) continue
                             if (event.type == PointerEventType.Scroll) {
                                 val change = event.changes.firstOrNull() ?: continue
                                 val delta = change.scrollDelta
@@ -471,6 +573,8 @@ fun DesktopCanvasPage(
                         val w = vp.width.toFloat()
                         val h = vp.height.toFloat()
                         if (w <= 0f || h <= 0f) return@detectDragGestures
+                        // 放大态：画布不响应平移（放大态的几何由 boardGeometry / 浮层接管）
+                        if (maximizedKeyState.value != null) return@detectDragGestures
                         val curPan = panState.value
                         val spans = orderedSpans()
                         val g = currentGeometry()
@@ -501,6 +605,10 @@ fun DesktopCanvasPage(
                     translationY = g.offsetY
                 },
             ) {
+                // 放大态（任何一项）：场景里的其它元素都不渲染——放大浮层 / 主画板铺满舞台，背后的东西画了也看不见
+                val maximizedKey = maximizedKeyState.value
+                val boardMaximized = maximizedKey == CANVAS_BOARD_KEY
+                if (maximizedKey == null || boardMaximized) {
                 // ── 根画板：内容固定按 920×620 排版，外框按用户拖拽的等比倍率（sheetScale）撑大 ──
                 Box(
                     Modifier.testTag("canvas-sheet")
@@ -540,6 +648,8 @@ fun DesktopCanvasPage(
                         needs = liveProject?.isReadable == false || pendingPermission != null || liveness == Liveness.NEEDS_ACTION,
                         pendingCount = if (pendingPermission != null) 1 else 0,
                         onOpenMilestones = onOpenMilestones,
+                        boardMaximized = boardMaximized,
+                        onToggleMaximize = { toggleMaximize(CANVAS_BOARD_KEY) },
                     )
                     CanvasObjectHost(layout.getValue(CanvasObjectId.UPDATE)) {
                         UpdateRailCard(
@@ -663,7 +773,7 @@ fun DesktopCanvasPage(
                         DocsStackCard(
                             entries = docEntries,
                             layout = layout,
-                            activeDoc = activeDoc,
+                            activeDocs = openDocs,
                             onOpenDoc = { entry, index ->
                                 openPanel(ActiveChild(
                                     kind = CanvasChildKind.DOC,
@@ -687,7 +797,8 @@ fun DesktopCanvasPage(
                     )
                     }
                     // 主画板调尺寸手柄（与子面板同一套）：右缘拉宽 / 底缘拉高 / 角点双向；等比锁定见 canvasSheetScaleFromDrag。
-                    // 手柄挂在未缩放的外框上：拖拽增量就是场景 dp，画板屏幕尺寸 1:1 跟手。
+                    // 手柄挂在未缩放的外框上：拖拽增量就是场景 dp，画板屏幕尺寸 1:1 跟手。放大态不出手柄（放大态几何不归手柄管）。
+                    if (!boardMaximized) {
                     PanelResizeGrip(
                         cursorMode = java.awt.Cursor.E_RESIZE_CURSOR,
                         drawGrip = false,
@@ -716,40 +827,45 @@ fun DesktopCanvasPage(
                         modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp)
                             .testTag("canvas-sheet-resize-corner").size(22.dp),
                     )
+                    }
+                }
                 }
 
                 // ── 右侧关联子组件：独立重组域。拖拽调尺寸只重组这一层（子面板 + 活动连线），
                 //    主画板卡片、点阵、平移缩放都不受影响；文档面板默认按「最大适配」开大。──
+                if (maximizedKey == null) {
                 CanvasChildPanelsLayer(
                     openChildren = openChildren,
                     focusedKey = focusedKey,
                     panelSpansState = panelSpansState,
                     resolvedSources = resolvedSources,
-                    runs = runs,
-                    opRows = opRows,
-                    repoName = repoName,
-                    project = liveProject,
-                    docs = docsPayload,
-                    docEntries = docEntries,
-                    gitLog = gitLog,
-                    gitLogState = gitLogState,
-                    pending = pendingPermission,
-                    gitStatus = gitStatus,
-                    gitFeedback = fbModel,
-                    busy = busy,
                     onClosePanel = { closePanel(it) },
                     onOpenPanel = { openPanel(it) },
+                    host = hostParams,
                     sheetScaleState = sheetScaleState,
                     onResizePanel = ::resizePanel,
                     onResizeStarted = ::beginPanelResize,
                     onResizeFinished = ::endPanelResize,
-                    onRetryGitLog = { model.loadGitLog(repoName, force = true) },
-                    onGitOp = { op -> model.gitOp(op, repoName) },
-                    onCommit = { msg -> model.gitOp("commit", repoName, msg) },
-                    onRunBrief = { focus -> model.runBrief(repoName, focus) },
-                    onStop = { model.stopUpdate() },
+                    onToggleMaximize = { toggleMaximize(it) },
                 )
+                }
             }
+
+            // ── 放大态的面板：盖在整个舞台上、不随场景缩放，内容按 100% 重排（自适应大小）──
+            val maxKey = maximizedKeyState.value
+            if (maxKey != null && maxKey != CANVAS_BOARD_KEY) {
+                val maxIndex = openChildren.indexOfFirst { it.panelKey == maxKey }
+                if (maxIndex >= 0) {
+                    MaximizedPanelOverlay(
+                        child = openChildren[maxIndex],
+                        host = hostParams,
+                        onClose = { closePanel(it) },
+                        onOpenPanel = { openPanel(it) },
+                        onToggleMaximize = { toggleMaximize(it) },
+                    )
+                }
+            }
+            if (maxKey == null) {
             Text(
                 L10n.t("cmp.d4.canvas.stageHint"),
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp),
@@ -758,6 +874,7 @@ fun DesktopCanvasPage(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            }
         }
     }
 }
@@ -910,6 +1027,8 @@ private fun CanvasSheetHeader(
     needs: Boolean,
     pendingCount: Int,
     onOpenMilestones: () -> Unit,
+    boardMaximized: Boolean = false,
+    onToggleMaximize: () -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Space.xxl),
@@ -958,6 +1077,9 @@ private fun CanvasSheetHeader(
             Spacer(Modifier.width(Space.sm))
             CanvasTag(L10n.t("cmp.d4.status.needsYou"), Palette.Amber, solid = false)
         }
+        // 主画板的放大 / 还原标记（与子面板头部同一枚）：整张画布缩到看不清时，一键铺满舞台
+        Spacer(Modifier.width(Space.sm))
+        MaximizeGlyphButton(maximized = boardMaximized, onClick = onToggleMaximize, modifier = Modifier.testTag("canvas-board-maximize"))
     }
 }
 
@@ -1951,7 +2073,7 @@ private fun AgentRunCard(run: CanvasAgentRun, selected: Boolean, onClick: () -> 
 private fun DocsStackCard(
     entries: List<DocSyncEntry>,
     layout: Map<CanvasObjectId, CanvasRect>,
-    activeDoc: String?,
+    activeDocs: Set<String>,
     onOpenDoc: (entry: DocSyncEntry, index: Int) -> Unit,
 ) {
     val synced = docSyncSyncedCount(entries)
@@ -1981,7 +2103,7 @@ private fun DocsStackCard(
                 entries.forEachIndexed { idx, entry ->
                     val interaction = remember(entry.file) { MutableInteractionSource() }
                     val hovered by interaction.collectIsHoveredAsState()
-                    val selected = activeDoc == entry.file
+                    val selected = entry.file in activeDocs
                     Row(
                         Modifier.fillMaxWidth().height(21.dp).clip(RoundedCornerShape(Radius.tile))
                             .background(if (hovered) Palette.RowSurface else Palette.Inset)
@@ -1991,7 +2113,9 @@ private fun DocsStackCard(
                             )
                             .hoverable(interaction)
                             .clickable(interactionSource = interaction, indication = null) { onOpenDoc(entry, idx) }
-                            .padding(horizontal = Space.md),
+                            .padding(horizontal = Space.md)
+                            // 点击 = 定位：已打开的文档再点一下是跳到那扇窗，不是再开一扇
+                            .testTag("doc-row-${entry.file}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -2017,7 +2141,7 @@ private fun DocsStackCard(
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (entries.isNotEmpty()) L10n.t("cmp.d4.canvas.doc.syncOpenHint", entries.size) else "",
+                if (entries.isNotEmpty()) L10n.t("cmp.d4.canvas.doc.syncOpenHint") else "",
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
                 color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -2077,37 +2201,22 @@ private fun PulseCell(value: String, label: String, modifier: Modifier, tag: Str
  * 右侧关联子面板层（画板内展开、非弹窗）。面板宽度/高度可由用户拖拽右缘/底缘/角点调整：
  * 文档同步面板默认按「最大适配」开大（560×720），其余面板默认 316×620；跨度存
  * [panelSpansState]，只在本层 / 场景布局 / 绘制期读——拖拽改尺寸只重组这一层，
- * 主画板卡片与平移缩放不受影响。
+ * 主画板卡片与平移缩放不受影响。任何面板处于放大态时整层不渲染（放大浮层盖在舞台上）。
  */
 @Composable
 private fun CanvasChildPanelsLayer(
     openChildren: List<ActiveChild>,
     focusedKey: String?,
     panelSpansState: State<Map<String, CanvasPanelSpan>>,
-    sheetScaleState: State<Float>,
     resolvedSources: Map<String, CanvasRect>,
-    runs: List<CanvasAgentRun>,
-    opRows: List<CanvasOpRow>,
-    repoName: String,
-    project: Project?,
-    docs: canopy.engine.DocsPayload?,
-    docEntries: List<DocSyncEntry>,
-    gitLog: canopy.engine.GitLogPayload?,
-    gitLogState: LoadState,
-    pending: canopy.agent.PendingPermission?,
-    gitStatus: CanvasGitStatus,
-    gitFeedback: CanvasGitFeedback?,
-    busy: Boolean,
+    host: ChildHostParams,
+    sheetScaleState: State<Float>,
     onClosePanel: (String) -> Unit,
     onOpenPanel: (ActiveChild) -> Unit,
     onResizePanel: (String, Float, Float) -> Unit,
     onResizeStarted: () -> Unit,
     onResizeFinished: () -> Unit,
-    onRetryGitLog: () -> Unit,
-    onGitOp: (String) -> Unit,
-    onCommit: (String) -> Unit,
-    onRunBrief: (List<String>) -> Unit,
-    onStop: () -> Unit,
+    onToggleMaximize: (String) -> Unit,
 ) {
     val spans = openChildren.map { panelSpansState.value[it.panelKey] ?: canvasPanelDefaultSize(it.kind == CanvasChildKind.DOC) }
     // 主画板拖大时子面板整体右移：scene 记住 sheetScale，只有位置变了的面板重组。
@@ -2134,33 +2243,20 @@ private fun CanvasChildPanelsLayer(
             CanvasChildPanelItem(
                 child = child,
                 childRect = childRect,
-                accent = childAccent(child, runs, opRows),
+                accent = childAccent(child, host.runs, host.opRows),
                 focused = child.panelKey == focusedKey,
                 frozenSpansState = frozenSpansState,
                 onFreeze = freezePanel,
                 onUnfreeze = unfreezePanel,
-                repoName = repoName,
-                project = project,
-                docs = docs,
-                docEntries = docEntries,
-                opRows = opRows,
-                runs = runs,
-                gitLog = gitLog,
-                gitLogState = gitLogState,
-                pending = pending,
-                gitStatus = gitStatus,
-                gitFeedback = gitFeedback,
-                busy = busy,
-                onClosePanel = onClosePanel,
+                host = host,
+                onClose = onClosePanel,
                 onOpenPanel = onOpenPanel,
                 onResizePanel = onResizePanel,
                 onResizeStarted = onResizeStarted,
                 onResizeFinished = onResizeFinished,
-                onRetryGitLog = onRetryGitLog,
-                onGitOp = onGitOp,
-                onCommit = onCommit,
-                onRunBrief = onRunBrief,
-                onStop = onStop,
+                resizable = true,
+                maximized = false,
+                onToggleMaximize = onToggleMaximize,
             )
         }
     }
@@ -2173,16 +2269,55 @@ private fun CanvasChildPanelsLayer(
             sourceRect = src,
             panelIndex = panelIndex,
             zone = canvasSourceZone(src),
-            color = childAccent(child, runs, opRows),
+            color = childAccent(child, host.runs, host.opRows),
             panelSpans = spans,
             // 绘制期读：主画板拖拽帧里连线端口跟着卡片走，只重绘不重组。
             sheetScale = { sheetScaleState.value },
         )
     }
-
 }
 
-/** 单个子面板：外框 + 冻结内容盒 + 三枚调尺寸手柄。参数全部稳定，未变化的面板在拖拽帧里整体跳过。 */
+/**
+ * 放大态的面板：铺满舞台（扣掉边距）、**不随场景缩放**，内容按 100% 重新排版。
+ * 这才是「自适应大小」——不是把面板按倍率放大（字会糊），而是给它整块舞台让它自己重排：
+ * 文档行宽随窗口变、一屏能看到的行数随窗口变。还原 = 回到场景里的跨度。
+ */
+@Composable
+private fun MaximizedPanelOverlay(
+    child: ActiveChild,
+    host: ChildHostParams,
+    onClose: (String) -> Unit,
+    onOpenPanel: (ActiveChild) -> Unit,
+    onToggleMaximize: (String) -> Unit,
+) {
+    Box(
+        Modifier.fillMaxSize().background(Palette.BgBase)
+            .padding(CANVAS_STAGE_MARGIN_DP.dp)
+            .testTag("canvas-maximized"),
+    ) {
+        CanvasChildPanelItem(
+            child = child,
+            childRect = CanvasRect(0f, 0f, 0f, 0f),
+            accent = childAccent(child, host.runs, host.opRows),
+            focused = true,
+            frozenSpansState = remember { mutableStateOf<Map<String, CanvasPanelSpan>>(emptyMap()) },
+            onFreeze = { _, _ -> },
+            onUnfreeze = {},
+            host = host,
+            onClose = onClose,
+            onOpenPanel = onOpenPanel,
+            onResizePanel = { _, _, _ -> },
+            onResizeStarted = {},
+            onResizeFinished = {},
+            resizable = false,
+            maximized = true,
+            onToggleMaximize = onToggleMaximize,
+        )
+    }
+}
+
+/** 单个子面板：外框 + 内容盒 + 三枚调尺寸手柄。参数全部稳定，未变化的面板在拖拽帧里整体跳过。
+ *  放大态（maximized）铺满父容器、不带手柄；childRect 此时无意义。 */
 @Composable
 private fun CanvasChildPanelItem(
     child: ActiveChild,
@@ -2192,28 +2327,15 @@ private fun CanvasChildPanelItem(
     frozenSpansState: State<Map<String, CanvasPanelSpan>>,
     onFreeze: (String, CanvasPanelSpan) -> Unit,
     onUnfreeze: (String) -> Unit,
-    repoName: String,
-    project: Project?,
-    docs: canopy.engine.DocsPayload?,
-    docEntries: List<DocSyncEntry>,
-    opRows: List<CanvasOpRow>,
-    runs: List<CanvasAgentRun>,
-    gitLog: canopy.engine.GitLogPayload?,
-    gitLogState: LoadState,
-    pending: canopy.agent.PendingPermission?,
-    gitStatus: CanvasGitStatus,
-    gitFeedback: CanvasGitFeedback?,
-    busy: Boolean,
-    onClosePanel: (String) -> Unit,
+    host: ChildHostParams,
+    onClose: (String) -> Unit,
     onOpenPanel: (ActiveChild) -> Unit,
     onResizePanel: (String, Float, Float) -> Unit,
     onResizeStarted: () -> Unit,
     onResizeFinished: () -> Unit,
-    onRetryGitLog: () -> Unit,
-    onGitOp: (String) -> Unit,
-    onCommit: (String) -> Unit,
-    onRunBrief: (List<String>) -> Unit,
-    onStop: () -> Unit,
+    resizable: Boolean,
+    maximized: Boolean,
+    onToggleMaximize: (String) -> Unit,
 ) {
     val key0 = child.panelKey
     val enter = remember(key0) { Animatable(if (Motion.reducedMotion) 1f else 0f) }
@@ -2223,8 +2345,11 @@ private fun CanvasChildPanelItem(
     }
     val childShape = RoundedCornerShape(Radius.panel)
     Box(
-        Modifier.offset(childRect.x.dp, childRect.y.dp)
-            .size(childRect.w.dp, childRect.h.dp)
+        (if (maximized) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.offset(childRect.x.dp, childRect.y.dp).size(childRect.w.dp, childRect.h.dp)
+        })
             .testTag("canvas-panel-$key0")
             .graphicsLayer {
                 alpha = enter.value
@@ -2241,10 +2366,10 @@ private fun CanvasChildPanelItem(
     ) {
         // 内容锁在拖拽起点尺寸：拖拽帧里外框实时变大、内容不重排（省掉逐帧全文换行），
         // 松手解冻后按最终跨度重排一次。冻结盒小于外框时留白、大于时被面板圆角裁切。
-        val frozenSpan = frozenSpansState.value[key0]
+        val frozenSpan = if (maximized) null else frozenSpansState.value[key0]
         Box(
             Modifier.align(Alignment.TopStart)
-                .size((frozenSpan?.width ?: childRect.w).dp, (frozenSpan?.height ?: childRect.h).dp)
+                .then(if (frozenSpan == null) Modifier.fillMaxSize() else Modifier.size(frozenSpan.width.dp, frozenSpan.height.dp))
                 // 内容自己的绘制层：外框逐帧变大时这份（冻结尺寸的）内容显示列表不重录，拖拽帧只剩外框。
                 .graphicsLayer(),
         ) {
@@ -2252,20 +2377,12 @@ private fun CanvasChildPanelItem(
                 CanvasChildHost(
                     active = child,
                     accent = accent,
-                    repoName = repoName,
-                    project = project,
-                    docs = docs,
-                    docEntries = docEntries,
-                    rows = opRows,
-                    runs = runs,
-                    gitLog = gitLog,
-                    gitLogState = gitLogState,
-                    pending = pending,
-                    gitStatus = gitStatus,
-                    gitFeedback = gitFeedback,
-                    busy = busy,
-                    onClose = { onClosePanel(key0) },
+                    host = host,
+                    maximized = maximized,
+                    onToggleMaximize = { onToggleMaximize(key0) },
+                    onClose = { onClose(key0) },
                     onOpenDoc = { file ->
+                        // 面板里点到另一份文档：同样一窗一份——已开就定位，没开就再开一扇
                         onOpenPanel(ActiveChild(
                             kind = CanvasChildKind.DOC,
                             source = child.source,
@@ -2275,14 +2392,10 @@ private fun CanvasChildPanelItem(
                             doc = file,
                         ))
                     },
-                    onRetryGitLog = onRetryGitLog,
-                    onGitOp = onGitOp,
-                    onCommit = onCommit,
-                    onRunBrief = onRunBrief,
-                    onStop = onStop,
                 )
             }
         }
+        if (!resizable) return@Box
         // 拖拽调尺寸（与拖窗口边框同体验）：右缘拉宽 / 底缘拉高 / 角点双向，外框逐帧实时跟随；
         // 手柄在本层消费事件，画板平移不会抢。
         val span = rememberUpdatedState(CanvasPanelSpan(childRect.w, childRect.h))
