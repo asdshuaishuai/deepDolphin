@@ -480,7 +480,13 @@ fun DesktopCanvasPage(
             .mapNotNull { resolveActiveRun(it, runs)?.id }.toSet()
     }
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(panelCount, focusedKey) { if (panelOpen) runCatching { focusRequester.requestFocus() } }
+    // 放大 / 还原也要重新要焦点：鼠标点过的那枚标记按钮会随场景里的窗（放大）或随放大浮层（还原）离开组合树，
+    // 焦点跟着丢，Esc 就再也送不到画布（onPreviewKeyEvent 只在子树里有焦点节点时触发；真窗口实拍抓到——
+    // 单测的语义点击不动焦点，判据得用真指针点击 + 真按键：escapeStillReachesTheCanvasAfterMaximizingWithTheMouse）
+    val maximizedForFocus = maximizedKeyState.value
+    LaunchedEffect(panelCount, focusedKey, maximizedForFocus) {
+        if (panelOpen || maximizedForFocus != null) runCatching { focusRequester.requestFocus() }
+    }
 
     Column(
         Modifier.fillMaxSize()

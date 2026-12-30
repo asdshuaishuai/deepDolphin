@@ -13,10 +13,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,7 +29,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.text.style.TextOverflow
 import canopy.agent.AcpPermissionCenter
@@ -672,6 +676,45 @@ class DesktopCanvasUiTest {
             onNodeWithTag("canvas-board-maximize", useUnmergedTree = true).performClick()
             settle()
             assertEquals(2, openPanels(), "主画板还原后子面板回来")
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    @Test
+    fun escapeStillReachesTheCanvasAfterMaximizingWithTheMouse() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        // 真窗口实拍抓到的回归：鼠标点「放大」标记后，那枚按钮随场景里的窗一起离开组合树，焦点丢失，Esc 再也送不到
+        // 画布（onPreviewKeyEvent 只在子树里有焦点节点时触发）。语义点击 performClick 不动焦点，必须真指针点击 + 真按键
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performMouseInput { click(center) }
+            settle()
+            onAllNodesWithTag("canvas-maximize", useUnmergedTree = true)[0].performMouseInput { click(center) }
+            settle()
+            onNodeWithTag("canvas-maximized", useUnmergedTree = true).assertExists()
+            onNode(isRoot(), useUnmergedTree = true).performKeyInput { pressKey(Key.Escape) }
+            settle()
+            onNodeWithTag("canvas-maximized", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("canvas-panel-doc:README.md", useUnmergedTree = true).assertExists()
+            // 还原之后再按一次：关掉焦点窗（还原时放大浮层里的「还原」按钮同样会离开组合树，焦点不能跟着丢）
+            onNode(isRoot(), useUnmergedTree = true).performKeyInput { pressKey(Key.Escape) }
+            settle()
+            onNodeWithTag("canvas-panel-doc:README.md", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             AcpPermissionCenter.respond(null)
             Skins.apply(priorSkin)
