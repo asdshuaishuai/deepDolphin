@@ -17,6 +17,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import canopy.agent.AcpPermissionCenter
 import canopy.agent.PendingPermission
+import canopy.ai.AiEventKind
+import canopy.ai.AiLogEntry
 import canopy.ai.AiOperationKind
 import canopy.ai.AiOperationStatus
 import canopy.engine.DocsPayload
@@ -52,6 +55,9 @@ import canopy.engine.Project
 import canopy.ui.FluentIcon
 import canopy.ui.IconBox
 import canopy.ui.L10n
+import canopy.ui.subtleLayer
+import canopy.ui.MarkdownText
+import canopy.ui.eventLabel
 import canopy.ui.LoadState
 import canopy.ui.DocumentText
 import canopy.ui.Material
@@ -72,6 +78,8 @@ internal class ChildHostParams(
     val docEntries: List<DocSyncEntry>,
     val opRows: List<CanvasOpRow>,
     val runs: List<CanvasAgentRun>,
+    /** 进程级 AI 操作日志原文：Agent 子组件按 run.id 取出这次执行的完整日志（agentRunLog）。 */
+    val aiEntries: List<AiLogEntry>,
     val gitLog: GitLogPayload?,
     val gitLogState: LoadState,
     val pending: PendingPermission?,
@@ -162,6 +170,7 @@ internal fun CanvasChildHost(
             active = active,
             accent = accent,
             run = resolveChildRun(active, runs),
+            aiEntries = host.aiEntries,
             pending = host.pending,
             busy = host.busy,
             maximized = maximized,
@@ -521,6 +530,7 @@ private fun AgentChild(
     active: ActiveChild,
     accent: Color,
     run: CanvasAgentRun?,
+    aiEntries: List<AiLogEntry>,
     pending: PendingPermission?,
     busy: Boolean,
     onStop: () -> Unit,
@@ -553,8 +563,20 @@ private fun AgentChild(
     }
     var decision by remember(active.sourceKey, active.sourceLabel, run.id) { mutableStateOf<String?>(null) }
     val livePending = pending?.takeIf { run.waiting }
-    val scroll = rememberScrollState()
-
+    // 执行日志：执行中铺开、结束即收拢（agentLogMode）。用户态按 run.active 记忆——运行一结束就回到「没点过」，
+    // 自动收拢不靠额外事件，也不会因为用户在执行中点过一次就卡在展开。
+    var userOpen by remember(run.id, run.active) { mutableStateOf<Boolean?>(null) }
+    val log = remember(aiEntries, run.id) { agentRunLog(aiEntries, run.id) }
+    val mode = agentLogMode(run.active, userOpen)
+    val logScroll = rememberScrollState()
+    val topScroll = rememberScrollState()
+    LaunchedEffect(mode, log.size) {
+        // 执行中跟着最新一条走：这是「看 agent 干到哪了」的面板，不是回看
+        if (mode == AgentLogMode.LIVE && log.isNotEmpty()) logScroll.animateScrollTo(logScroll.maxValue)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // 子面板标准 820 高；步骤块最多占它的一半多，剩下留给日志（执行时盯的是日志）
+    val stepsMax = maxHeight * 0.55f
     Column(Modifier.fillMaxSize()) {
         ChildHeader(
             icon = icon,
@@ -566,9 +588,9 @@ private fun AgentChild(
             onClose = onClose,
             tags = { CanvasTag(statusText, statusColor) },
         )
+        // 主体不再整体滚动：步骤在上、日志在下各占各的——整体滚的话日志一长就把步骤和权限盒顶出视口
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                .padding(CANVAS_FRAME_INSET.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(CANVAS_FRAME_INSET.dp),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text(
@@ -592,8 +614,9 @@ private fun AgentChild(
                     modifier = Modifier.weight(1f),
                 )
             }
-            // 竖向时间线 + 内联权限盒
-            Column(Modifier.fillMaxWidth()) {
+            // 竖向时间线 + 内联权限盒。标准面板高度下整块放得下（4 步 + 权限盒约 330）；面板被拖矮时它自己滚，
+            // 不去挤下面的日志——日志才是执行时要盯的东西
+            Column(Modifier.fillMaxWidth().heightIn(max = stepsMax).verticalScroll(topScroll)) {
                 run.steps.forEachIndexed { idx, step ->
                     val st = states.getOrNull(idx) ?: AgentStepState.TODO
                     val last = idx == run.steps.lastIndex
@@ -657,15 +680,15 @@ private fun AgentChild(
                     }
                 }
             }
-            // 最近输出（真实 AI 日志消息；没有就如实说没有）
-            DetailBox {
-                SectionLabel(L10n.t("cmp.d4.canvas.agent.live"))
-                Text(
-                    run.latestMessage.ifBlank { L10n.t("cmp.d4.canvas.agent.noOutput") },
-                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                    color = Palette.TextSecondary,
-                )
-            }
+            // 执行日志：执行中铺满余下的高度并跟到最新；结束后收成一行（最近一条消息），点标题展开
+            AgentRunLog(
+                log = log,
+                mode = mode,
+                latestMessage = run.latestMessage,
+                scroll = logScroll,
+                onToggle = { userOpen = mode == AgentLogMode.COLLAPSED },
+                modifier = Modifier.weight(1f, fill = mode != AgentLogMode.COLLAPSED),
+            )
         }
         ChildFooter(
             meta = L10n.t("cmp.d4.canvas.agent.foot"),
@@ -682,6 +705,115 @@ private fun AgentChild(
             },
             onClose = null,
         )
+    }
+    }
+}
+
+/** 执行日志盒：头行（标题 · 条数 · 状态 · 开合箭头）常驻；正文随 [mode] 铺开 / 收拢。 */
+@Composable
+private fun AgentRunLog(
+    log: List<AiLogEntry>,
+    mode: AgentLogMode,
+    latestMessage: String,
+    scroll: ScrollState,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    DetailBox(modifier) {
+        val headInteraction = remember { MutableInteractionSource() }
+        Row(
+            Modifier.fillMaxWidth().d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.tile))
+                // 文字动作：悬停出底、按下走按下面（与 ActionText 同一套层反馈；clickable 必须显式 indication = null，MotionTest 守门）
+                .subtleLayer(headInteraction, radius = Radius.tile, backdrop = Palette.Inset)
+                .clickable(interactionSource = headInteraction, indication = null, onClick = onToggle)
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            SectionLabel(L10n.t("cmp.d4.canvas.agent.logTitle"), Modifier.weight(1f))
+            Text(L10n.t("cmp.d4.canvas.agent.logCount", log.size), style = Type.micro, color = Palette.TextTertiary, maxLines = 1)
+            CanvasTag(
+                when (mode) {
+                    AgentLogMode.LIVE -> L10n.t("cmp.d4.canvas.agent.logLive")
+                    AgentLogMode.EXPANDED -> L10n.t("cmp.d4.canvas.agent.logOpen")
+                    AgentLogMode.COLLAPSED -> L10n.t("cmp.d4.canvas.agent.logFolded")
+                },
+                if (mode == AgentLogMode.LIVE) Palette.Ai else Palette.TextTertiary,
+            )
+            IconBox(
+                if (mode == AgentLogMode.COLLAPSED) FluentIcon.ChevronDown else FluentIcon.ChevronUp,
+                size = 12.dp,
+                tint = Palette.TextSecondary,
+            )
+        }
+        when (mode) {
+            AgentLogMode.COLLAPSED -> Text(
+                latestMessage.ifBlank { L10n.t("cmp.d4.canvas.agent.noOutput") },
+                style = Type.label.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            else -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                if (log.isEmpty()) {
+                    D4EmptyNote(L10n.t("cmp.d4.canvas.agent.logEmpty"), Modifier.align(Alignment.TopStart))
+                } else {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(scroll),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        log.forEach { AgentLogRow(it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 一条日志：色点（按事件类别）· 时:分:秒 · 事件名 · 工具名 · 用时；正文按 Markdown；detail 等宽、默认 6 行、点一下展开全文。 */
+@Composable
+private fun AgentLogRow(entry: AiLogEntry) {
+    var open by remember(entry.id) { mutableStateOf(false) }
+    val detailInteraction = remember(entry.id) { MutableInteractionSource() }
+    val kind = AiEventKind.entries.firstOrNull { it.name == entry.event }
+    val dot = when (kind) {
+        AiEventKind.ERROR -> Palette.Red
+        AiEventKind.TOOL_STARTED, AiEventKind.TOOL_FINISHED -> Palette.Accent
+        AiEventKind.MODEL_CALL -> Palette.Ai
+        AiEventKind.ASSISTANT_TEXT -> Palette.TextPrimary
+        AiEventKind.FINISHED -> Palette.Shallow
+        AiEventKind.CANCELLED -> Palette.Amber
+        else -> Palette.TextSecondary
+    }
+    val meta = buildString {
+        append(clockLabelSeconds(entry.timestamp))
+        eventLabel(entry.event)?.let { append(" · ").append(it) }
+        entry.toolName?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+        entry.durationMs?.takeIf { it >= 0 }?.let { append(" · ").append(it).append(" ms") }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(dot))
+            Spacer(Modifier.width(Space.sm))
+            Text(meta, style = Type.micro, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(2.dp))
+        MarkdownText(
+            entry.message,
+            style = Type.label.copy(fontSize = 12.sp, lineHeight = 17.sp, color = if (kind == AiEventKind.ERROR) Palette.RedText else Palette.TextPrimary),
+        )
+        entry.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+            Spacer(Modifier.height(2.dp))
+            Text(
+                detail,
+                style = Type.label.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp),
+                color = Palette.TextSecondary,
+                maxLines = if (open) Int.MAX_VALUE else 6,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile)).background(Palette.Panel)
+                    .subtleLayer(detailInteraction, radius = Radius.tile, backdrop = Palette.Panel)
+                    .clickable(interactionSource = detailInteraction, indication = null) { open = !open }
+                    .padding(Space.xs),
+            )
+        }
     }
 }
 

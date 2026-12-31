@@ -134,7 +134,8 @@ private fun StatusPill(status: AiOperationStatus) {
 private fun AiLogRow(entry: AiLogEntry) {
     val time = Instant.ofEpochMilli(entry.timestamp).atZone(ZoneId.systemDefault()).toLocalTime().toString()
     Column(Modifier.fillMaxWidth().padding(top = Space.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("$time · ${eventLabel(entry.title)}", style = Type.micro, color = Palette.TextTertiary)
+        // 事件名来自 entry.event（title 是任务名——此前拿 title 去对事件表，从来对不上，行首一直显示的是任务名）
+        Text(listOfNotNull(time, eventLabel(entry.event)).joinToString(" · "), style = Type.micro, color = Palette.TextTertiary)
         MarkdownText(entry.message, style = Type.micro)
         entry.detail?.takeIf { it.isNotBlank() }?.let { detail ->
             Text(
@@ -167,8 +168,9 @@ private fun statusLabel(status: AiOperationStatus): String = L10n.t(
     },
 )
 
-private fun eventLabel(raw: String): String {
-    val kind = AiEventKind.entries.firstOrNull { it.name == raw } ?: return raw
+/** 事件名的译法（活动日志单与画布 Agent 子组件共用一份）；不是事件类别名 = null。 */
+internal fun eventLabel(raw: String?): String? {
+    val kind = AiEventKind.entries.firstOrNull { it.name == raw } ?: return null
     return L10n.t(
         when (kind) {
             AiEventKind.STARTED -> "cmp.ai.event.started"

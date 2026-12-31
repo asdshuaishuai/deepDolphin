@@ -56,6 +56,7 @@ import canopy.agent.PendingPermission
 import canopy.ai.AiEvent
 import canopy.ai.AiEventKind
 import canopy.ai.AiOperationKind
+import canopy.ai.AiOperationStatus
 import canopy.ui.AppLanguage
 import canopy.ui.AppModel
 import canopy.ui.FluentShapes
@@ -1033,6 +1034,60 @@ class DesktopCanvasUiTest {
         } finally {
             AcpPermissionCenter.respond(null)
             worker.join(500)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    /** 执行中把这次执行的完整日志铺出来、结束即收拢、点标题再展开（用户 2026-12-31）。 */
+    @Test
+    fun agentPanelStreamsTheFullLogWhileRunningAndFoldsWhenDone() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            val op = model.aiOperations.begin(AiOperationKind.AGENT, "gameflow", "深度更新 · gameflow", "Claude Agent")
+            model.aiOperations.record(op, AiEvent(AiEventKind.TOOL_STARTED, "读取 README.md", toolName = "read_file"))
+            model.aiOperations.record(op, AiEvent(AiEventKind.TOOL_FINISHED, "写入 AGENTS.md", detail = "+ 规约一\n+ 规约二", toolName = "write_file"))
+            model.aiOperations.record(op, AiEvent(AiEventKind.ASSISTANT_TEXT, "文档已同步，准备提交"))
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            onAllNodesWithText(L10n.t("cmp.d4.canvas.exec.open"), useUnmergedTree = true)[0].performClick()
+            settle()
+            fun hasText(part: String) = onAllNodesWithText(part, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            // begin() 自己记一条 STARTED，加这里三条 = 4
+            assertTrue(hasText("读取 README.md") && hasText("写入 AGENTS.md") && hasText("文档已同步，准备提交"), "执行中应把这次执行的完整日志铺出来")
+            assertTrue(hasText("read_file") && hasText("write_file"), "工具名随行走")
+            assertTrue(hasText(L10n.t("cmp.ai.event.toolStarted")) && hasText(L10n.t("cmp.ai.event.toolFinished")), "事件类别随行走（entry.event）")
+            assertTrue(hasText("+ 规约一"), "detail 也要出来（等宽块）")
+            assertTrue(hasText(L10n.t("cmp.d4.canvas.agent.logLive")), "执行中标「实时」")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.agent.logCount", 4)), "条数 = 这次执行的全部事件（含 STARTED）")
+            capture(captureDir, "ui-agent-log-live")
+            // 结束：自动收拢，只留最近一条
+            model.aiOperations.finish(op, AiOperationStatus.SUCCEEDED, "完成")
+            settle()
+            assertFalse(hasText("读取 README.md"), "执行完成应自动收拢日志")
+            assertTrue(hasText(L10n.t("cmp.d4.canvas.agent.logFolded")), "收拢后标「已收拢」")
+            assertTrue(hasAnyText("完成"), "收拢后留最近一条消息")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.agent.logCount", 5)), "条数照常计数（含 FINISHED）")
+            capture(captureDir, "ui-agent-log-folded")
+            // 点标题再展开
+            onNodeWithText(L10n.t("cmp.d4.canvas.agent.logTitle"), useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(hasText("读取 README.md"), "点开后日志重新展开")
+            assertTrue(hasText(L10n.t("cmp.d4.canvas.agent.logOpen")), "展开后标「已展开」")
+            capture(captureDir, "ui-agent-log-open")
+        } finally {
             Skins.apply(priorSkin)
             model.stop()
         }

@@ -462,6 +462,7 @@ fun DesktopCanvasPage(
             docEntries = docEntries,
             opRows = opRows,
             runs = runs,
+            aiEntries = aiEntries,
             gitLog = gitLog,
             gitLogState = gitLogState,
             pending = pendingPermission,

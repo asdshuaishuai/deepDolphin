@@ -2620,3 +2620,43 @@ sidecar），不提供裸 deb 作为发行路径。
   参数把两个口径故意拆开（userDirty 2 / 1，dirty 节 5 / 7），胶囊必须显示 5 / 7；胶囊退回单读 userDirtyCount → 红。
 - 门禁：禁用缓存全量 **569 项，568 passed / 1 skipped / 0 failed**。
 - 补拍归档：`docs/ui-cmp/2026-12-31-commit-paths/`（画板 → Git 面板 → 内联表单），上一节「没拍到的」到此补齐。
+
+## Agent 子组件的执行日志：执行中铺开、完成即收拢（2026-12-31，用户：「执行的时候可以将 agent 的完整执行日志内容显示出来，执行完成再收拢即可」）
+
+用户实拍：深度更新运行中，Agent 子组件只有一行「最近进度 · LIVE：开始」，下面一大片空。数据其实一直都在——
+`AiOperationStore` 记着每次执行的全部事件（开始 / 模型调用 / 工具开始·结束 / 回答 / 进度 / 错误 / 取消 / 结束，带 message、
+detail、工具名、用时），「AI 活动日志」单就是按它渲染的；Agent 子组件只取了最后一条（`run.latestMessage`）。
+
+做法：
+- 纯函数 `agentLogMode(active, userOpen)`：执行中一律 LIVE；结束默认 COLLAPSED；用户点开才 EXPANDED。UI 里用户态按
+  `run.active` 记忆（`remember(run.id, run.active)`）——状态一翻就清零，「执行完自动收拢」不靠额外事件，也不会被用户
+  在执行中点过一次就卡在展开。
+- `agentRunLog(entries, operationId)`：只取这次执行、按时间正序；`ChildHostParams.aiEntries` 把原文带进子组件
+  （面板层与放大浮层共用一份参数）。
+- 主体布局改成「步骤在上、日志在下」各占各的：原来整体一列滚动，日志一长会把步骤和权限盒顶出视口；现在步骤块
+  `heightIn(max = 55%)` 自滚（标准 820 高下整块放得下，面板被拖矮时才滚），日志盒 `weight(1f)` 铺满余下高度、内部滚动，
+  LIVE 时自动跟到最新一条。收拢时盒子只包内容（头行 + 最近一条消息），与原来一样高。
+- 日志行：色点（按事件类别）· 时:分:秒（`clockLabelSeconds`）· 事件名 · 工具名 · 用时；正文走 MarkdownText；detail 等宽块
+  默认 6 行、点一下展开全文。事件名译法与活动日志单共用（`eventLabel` 改 internal）。
+- **顺带修了一个老 bug**：`AiLogEntry` 从来没存事件类别——`title` 是任务名，`record()` 把 `event.kind` 丢了；活动日志单的
+  `eventLabel(entry.title)` 拿任务名去对事件表永远对不上，行首一直显示的是任务名。补 `AiLogEntry.event`
+  （begin = STARTED、record = 事件名、finish = FINISHED / 取消 = CANCELLED），两处都改读 `event`。进程内有界内存，无 schema 影响。
+- 四语言新键：`cmp.d4.canvas.agent.logTitle / logCount / logLive / logOpen / logFolded / logEmpty`。
+
+判据：
+- `DesktopCanvasLogicTest.agentLogIsLiveWhileRunningAndFoldsOnceDone`（执行中用户点过也不收；结束默认收拢；点开才展开）、
+  `agentRunLogKeepsOnlyThatOperationInTimeOrder`（过滤 + 正序 + 空 id、时间到秒）。
+- `DesktopCanvasUiTest.agentPanelStreamsTheFullLogWhileRunningAndFoldsWhenDone`：真实组件树上，执行中这次执行的 4 条
+  （含 begin 自己记的 STARTED）全部可见，工具名 / detail / 事件名 / 「实时」/ 条数都在；`finish(SUCCEEDED)` 后日志消失、
+  「已收拢」+ 最近一条 + 条数 5；点标题 → 日志回来 +「已展开」。`textKeepsItsDistanceFromEdgesWithAgentRuns`（EdgeAudit）
+  在新布局上仍 0 违规。
+- 负控真红：`agentLogMode` 结束后恒展开 → 逻辑 + UI 两条红；`agentRunLog` 不按执行过滤 → 逻辑红。还原后绿。
+- `MotionTest.noClickableCallSiteLeavesItsIndicationToMaterial` 抓到两处新 clickable 没写 indication（会回落 Material 水波纹），
+  改成 `subtleLayer + clickable(indication = null)`——守门判据自己起作用的一次。
+- 门禁：禁用缓存全量 **572 项，571 passed / 1 skipped / 0 failed**。
+
+边界：
+- 日志只存内存（`AiOperationStore` 上限 500 条、重启清空），与活动日志单同源；没有新的落盘。
+- 一次执行的日志行数不设上限（受 store 上限约束）、整列渲染、没做懒加载——单次执行通常几十条；真出现几百条再量再优化。
+- 真窗口实拍需要一个真实运行中的执行（深更新会在用户仓库里写文档、提交），没有擅自触发；离屏取证见
+  `CANOPY_CANVAS_CAPTURE` 下的 `ui-agent-log-live / -folded / -open`。

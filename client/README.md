@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **569 项，568 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **572 项，571 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
   `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
   当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
@@ -34,6 +34,13 @@
   重排（KPI 124 / 仓库卡 146 / 里程碑卡 136 / 顶栏 42），中英文各量一遍。仓库卡任务片下那排**没有字的五格色块**
   （用户：「只有一个框框什么信息都没有」——色和任务片还对不上）已拆掉，见 [PLAN.md](PLAN.md)「仓库卡的无字色块拆掉」。
   详见 [PLAN.md](PLAN.md)「留白纪律」「留白纪律·外壳」。
+- **提交对齐引擎的选文件提交（2026-12-31）**：提交单勾了子集就能提交，而且**永远带勾选集**（引擎清单只列前 30 个路径，
+  全选 ≠ 整仓，没列出的改动不会被悄悄带进去）；文件名含英文逗号的路径 CLI 表达不出来，按钮禁用并说清怎么办；画布内联
+  表单仍是整仓提交，但明说带几个文件，下方给「只提交部分文件…」入口。判据 `GitOpArgsTest` / `CommitPathsWiringTest`
+  用假引擎把真实 argv 落盘，证明勾选集真的到了子进程。详见 [PLAN.md](PLAN.md)「提交对齐引擎的选文件提交」。
+- **Agent 子组件的执行日志（2026-12-31）**：执行中把这次执行的完整日志铺在步骤下面（事件名 / 工具名 / 正文 / detail，
+  自动跟到最新），执行完成自动收拢成一行，点标题再展开；`AiLogEntry` 补 `event` 字段，活动日志单的行首事件名从此前
+  一直显示任务名改为真正的事件名。详见 [PLAN.md](PLAN.md)「Agent 子组件的执行日志」。
 - **v0.5 画布重构（2026-12-19）**：仓库任务画布改为三列白板（初版 920×620：232 / 352 / 256，现 992×820：256 / 376 / 280）；
   中列整列为「操作记录」主面板（更新 / 文档 / Git / AI 聚合 + 筛选计数 + 底部 **GIT · 最新提交**
   小栏目 + 底栏），右列无 AI 时执行轨道收成 84 高、STACK/PULSE 各 196，有 AI 时为 206 + 两卡轨道

@@ -40,6 +40,8 @@ data class AiLogEntry(
     val model: String? = null,
     val toolName: String? = null,
     val durationMs: Long? = null,
+    /** 事件类别名（[AiEventKind]）；[title] 是任务名，不是事件——此前类别没落进条目，日志行只能显示任务名。 */
+    val event: String? = null,
 )
 
 /**
@@ -85,6 +87,7 @@ class AiOperationStore(private val maxEntries: Int = 500) {
                 backend = backend,
                 provider = provider,
                 model = model,
+                event = AiEventKind.STARTED.name,
             ),
         )
         return id
@@ -121,6 +124,7 @@ class AiOperationStore(private val maxEntries: Int = 500) {
                 provider = meta?.provider,
                 model = meta?.model,
                 toolName = event.toolName,
+                event = event.kind.name,
             ),
         )
     }
@@ -148,6 +152,7 @@ class AiOperationStore(private val maxEntries: Int = 500) {
                 provider = meta?.provider,
                 model = meta?.model,
                 durationMs = duration,
+                event = (if (status == AiOperationStatus.CANCELLED) AiEventKind.CANCELLED else AiEventKind.FINISHED).name,
             ),
         )
     }

@@ -24,6 +24,8 @@ import canopy.engine.UpdateReceipt
 import canopy.ui.AppLanguage
 import canopy.ui.L10n
 import kotlin.test.BeforeTest
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -759,5 +761,28 @@ class DesktopCanvasLogicTest {
         assertEquals(rows.count { it.kind == CanvasOpKind.GIT }, facts.gitCount)
         assertNotNull(facts.latestCommit)
         assertEquals(66, facts.coverage)
+    }
+
+    // ── Agent 子组件的执行日志：执行中铺开、结束即收拢（用户：「执行的时候把 agent 的完整执行日志显示出来，执行完成再收拢」）──
+
+    private fun logEntry(id: Long, op: String) =
+        AiLogEntry(id = id, operationId = op, kind = AiOperationKind.AGENT, scope = "gameflow", status = AiOperationStatus.RUNNING, timestamp = id, title = "PROGRESS", message = "m$id")
+
+    @Test
+    fun agentLogIsLiveWhileRunningAndFoldsOnceDone() {
+        assertEquals(AgentLogMode.LIVE, agentLogMode(active = true))
+        assertEquals(AgentLogMode.LIVE, agentLogMode(active = true, userOpen = false), "执行中用户点过也不收：执行时看日志是这块面板的本职")
+        assertEquals(AgentLogMode.COLLAPSED, agentLogMode(active = false), "结束后默认收拢")
+        assertEquals(AgentLogMode.COLLAPSED, agentLogMode(active = false, userOpen = false))
+        assertEquals(AgentLogMode.EXPANDED, agentLogMode(active = false, userOpen = true), "结束后用户点开才展开")
+    }
+
+    @Test
+    fun agentRunLogKeepsOnlyThatOperationInTimeOrder() {
+        val entries = listOf(logEntry(3, "ai-2"), logEntry(2, "ai-1"), logEntry(1, "ai-1"), logEntry(4, "ai-3"))
+        assertEquals(listOf(1L, 2L), agentRunLog(entries, "ai-1").map { it.id }, "只取这次执行、按时间正序")
+        assertTrue(agentRunLog(entries, null).isEmpty(), "没有 run id（合成卡）= 没有日志")
+        assertTrue(agentRunLog(entries, "ai-9").isEmpty())
+        assertEquals("12:05:09", clockLabelSeconds(Instant.parse("2026-12-31T04:05:09Z").toEpochMilli(), ZoneId.of("Asia/Shanghai")), "日志行的时间到秒")
     }
 }

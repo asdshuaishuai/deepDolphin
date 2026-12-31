@@ -9,6 +9,7 @@ package canopy.ui.desktop
 
 import androidx.compose.ui.geometry.Offset
 import canopy.agent.PendingPermission
+import canopy.ai.AiLogEntry
 import canopy.ai.AiOperationKind
 import canopy.ai.AiOperationStatus
 import canopy.engine.Branch
@@ -1019,6 +1020,31 @@ fun canvasAgentRuns(threads: List<ThreadSummary>, pending: PendingPermission?): 
     }
     return runs
 }
+
+// ── Agent 子组件的执行日志（用户 2026-12-31：「执行的时候把 agent 的完整执行日志显示出来，执行完成再收拢即可」）──
+
+/** 执行日志的展示态：执行中铺开（LIVE）；结束后默认收拢（COLLAPSED），用户点开才展开（EXPANDED）。 */
+enum class AgentLogMode { LIVE, COLLAPSED, EXPANDED }
+
+/**
+ * [userOpen] 是用户手动态（null = 没点过）。执行中一律 LIVE；执行结束回到「没点过」= 收拢。
+ * UI 里把用户态按 `run.active` 记忆：状态一翻就清零，「执行完自动收拢」不靠额外事件，也不会被用户在执行中点过一次就卡在展开。
+ */
+fun agentLogMode(active: Boolean, userOpen: Boolean? = null): AgentLogMode = when {
+    active -> AgentLogMode.LIVE
+    userOpen == true -> AgentLogMode.EXPANDED
+    else -> AgentLogMode.COLLAPSED
+}
+
+/** 某次执行的完整日志，按时间正序；与「AI 活动日志」单读同一份 [AiLogEntry]，不另存一份。 */
+fun agentRunLog(entries: List<AiLogEntry>, operationId: String?): List<AiLogEntry> =
+    if (operationId == null) emptyList() else entries.filter { it.operationId == operationId }.sortedBy { it.timestamp }
+
+private val clockSecFmt = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+/** 日志行的时间：到秒（执行中的日志几分几秒才有意义）。 */
+fun clockLabelSeconds(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    clockSecFmt.format(Instant.ofEpochMilli(ms).atZone(zone))
 
 fun agentStepStates(run: CanvasAgentRun): List<AgentStepState> {
     val total = run.stepTotal
