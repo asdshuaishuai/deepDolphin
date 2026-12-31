@@ -365,24 +365,28 @@ fun D4ObjectTitle(
     }
 }
 
+/** 标签的三色：前景 / 底 / 描边。D4Tag（外壳）与 CanvasTag（画布）共用这一处——原来两份各写一遍。 */
+internal class TagInks(val fg: Color, val bg: Color, val border: Color, val neutral: Boolean)
+
+/** 标签配色：实底用可读前景；语义色铺 10% 底 + 42% 描边；中性（Inlay / Card / Panel / Inset / StrokeHover）用次级文字压 [Palette.ChipFill]。 */
+@Composable
+internal fun tagInks(color: Color, solid: Boolean): TagInks {
+    val neutral = color == Palette.Inlay || color == Palette.Card || color == Palette.Panel || color == Palette.Inset || color == Palette.StrokeHover
+    return when {
+        solid -> TagInks(readableOn(color), color, Color.Transparent, neutral)
+        neutral -> TagInks(Palette.TextSecondary, Palette.ChipFill, Color.Transparent, true)
+        else -> TagInks(ink(color), color.copy(alpha = 0.10f), color.copy(alpha = 0.42f), false)
+    }
+}
+
 /** 状态胶囊：默认主题化描边胶囊（填充为语义色低透明度，前景用文字级语义色）；[solid] 才用实底。 */
 @Composable
 fun D4Tag(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean = false, solid: Boolean = false) {
-    val neutral = color == Palette.Inlay || color == Palette.Card || color == Palette.Panel || color == Palette.Inset
-    val fg = when {
-        solid -> readableOn(color)
-        neutral -> Palette.TextSecondary
-        else -> ink(color)
-    }
-    val bg = when {
-        solid -> color
-        neutral -> Palette.RowSurface.copy(alpha = 0.65f)
-        else -> color.copy(alpha = 0.10f)
-    }
-    val border = when {
-        solid || neutral -> Color.Transparent
-        else -> color.copy(alpha = 0.42f)
-    }
+    val inks = tagInks(color, solid)
+    val fg = inks.fg
+    val bg = inks.bg
+    val border = inks.border
+    val neutral = inks.neutral
     Row(
         modifier
             .d4Edge(D4Edge.CONTROL)

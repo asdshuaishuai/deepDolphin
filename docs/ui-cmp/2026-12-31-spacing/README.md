@@ -42,7 +42,13 @@
 
 顶栏 42 高（文字离窗口上沿 12.5）、侧栏底部状态条 12，在每张图里都能看到。
 
-## 3. 离屏取证（判据自己量）
+## 3. 透光皮肤的中性标签（`skins/`）
+
+台账遗留项「liquid 在 settings / dashboard 页报 38 处冲突」。`liquid-settings-before.png` 是修前：ACP 标签浅字压亮板（1.7:1）；
+`liquid-settings-after.png` 是修后：中性 chip 改用卡内凹槽做底。`summary.txt` 是修后的体检：fluent / glass / liquid / aero ×
+settings + dashboard 冲突 0。此前 settings 页的冲突清单里其余都是模态底下被压暗的外壳文字——体检现在只量模态子树。
+
+## 4. 离屏取证（判据自己量）
 
 通用判据 `DesktopCanvasUiTest.textKeepsItsDistanceFromEdges`（`--tests '*DesktopCanvasUiTest.textKeepsItsDistance*'`）
 在真实组件树上逐个文字量到最近边框容器的距离，覆盖主画板（有 / 无 AI 记录）、放大态与全部子面板。外壳用同一把尺（`ShellSpacingTest`，8 个用例）：综合预览 / 里程碑 /

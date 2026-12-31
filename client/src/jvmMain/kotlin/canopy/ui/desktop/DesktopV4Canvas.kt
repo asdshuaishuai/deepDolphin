@@ -1539,18 +1539,11 @@ private fun StampCardV4(receipt: canopy.engine.UpdateReceipt?, busy: Boolean, la
 
 @Composable
 internal fun CanvasTag(text: String, color: Color, solid: Boolean = false, modifier: Modifier = Modifier) {
-    val neutral = color == Palette.Inlay || color == Palette.Card || color == Palette.Panel || color == Palette.Inset || color == Palette.StrokeHover
-    val fg = when {
-        solid -> readableOn(color)
-        neutral -> Palette.TextSecondary
-        else -> ink(color)
-    }
-    val bg = when {
-        solid -> color
-        neutral -> Palette.RowSurface.copy(alpha = 0.65f)
-        else -> color.copy(alpha = 0.10f)
-    }
-    val border = if (solid || neutral) Color.Transparent else color.copy(alpha = 0.42f)
+    // 配色与 D4Tag 同源（tagInks）
+    val inks = tagInks(color, solid)
+    val fg = inks.fg
+    val bg = inks.bg
+    val border = inks.border
     Row(
         modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(999.dp)).background(bg)
             .then(if (border != Color.Transparent) Modifier.border(Material.borderWidth, border, RoundedCornerShape(999.dp)) else Modifier)

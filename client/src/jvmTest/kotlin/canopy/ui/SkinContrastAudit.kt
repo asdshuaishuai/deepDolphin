@@ -102,7 +102,9 @@ class SkinContrastAudit {
             var targets = 0
             for (p in pages) {
                 withScene(p, settleMs) {
-                    val rest = snapshot()
+                    // 偏好是模态：底下的外壳被模糊 + 压暗，是「被遮住的内容」（WCAG 对非活动 / 被遮挡内容不设要求）——
+                    // 只量模态里的文字。此前 settings 页的冲突清单全是遮罩下的外壳文字（fluent 33 处、liquid 38 处都是）
+                    val rest = snapshot(insideTag = if (p.section == "settings") "desktop-prefs-modal" else null)
                     File(out, "${skin.id}-${p.section}.png").writeBytes(png(rest))
                     hits += measure(rest, rest.spots, p.section)
                     if (sweepHover) {
@@ -174,9 +176,21 @@ class SkinContrastAudit {
         }
     }
 
-    /** 当前帧：位图 + 每段文字的位置。 */
+    /**
+     * 只收 [insideTag] 那个节点的**子树**里的文字（按语义祖先关系，不按坐标）：模态盖在页面中间，底下的页面文字
+     * 有一大半中心也落在模态外框之内，按坐标筛筛不掉。
+     */
     @OptIn(ExperimentalTestApi::class)
-    private fun ComposeUiTest.snapshot(): Frame {
+    private fun ComposeUiTest.snapshot(insideTag: String? = null): Frame {
+        val keep = if (insideTag == null) null else {
+            val root = onAllNodes(SemanticsMatcher("isContainer") { it.config.getOrNull(SemanticsProperties.TestTag) == insideTag }, useUnmergedTree = true)
+                .fetchSemanticsNodes().singleOrNull()
+                ?: error("场景里没有 testTag=$insideTag 的节点——模态没开，量不到偏好自己的文字")
+            val ids = HashSet<Int>()
+            fun walk(n: androidx.compose.ui.semantics.SemanticsNode) { ids += n.id; n.children.forEach(::walk) }
+            walk(root)
+            ids
+        }
         // 禁用的控件不量：禁用态的文字本来就淡（WCAG 对非活动组件不设要求），量了只是噪声。
         // 未合并树里「禁用」标记在可点节点上、不在文字节点上——按范围判断：文字中心落在禁用节点里就跳过
         val disabled = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled), useUnmergedTree = true)
@@ -185,6 +199,7 @@ class SkinContrastAudit {
         onAllNodes(ANY_TEXT, useUnmergedTree = true).fetchSemanticsNodes().forEach { n ->
             val center = n.boundsInRoot.center
             if (disabled.any { it.contains(center) }) return@forEach
+            if (keep != null && n.id !in keep) return@forEach
             val text = n.config.getOrNull(SemanticsProperties.Text)!!.joinToString(" ") { it.text }.trim()
             spots.add(TextSpot(text, n.boundsInRoot, n.size.height))
         }

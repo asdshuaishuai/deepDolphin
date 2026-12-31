@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -154,6 +155,7 @@ fun DesktopPrefsOverlay(
                 .align(Alignment.Center)
                 .width(modalW)
                 .height(modalH)
+                .testTag("desktop-prefs-modal")
                 .d4Edge(D4Edge.FRAME)
                 .graphicsLayer {
                     alpha = appear.value

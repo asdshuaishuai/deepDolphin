@@ -107,6 +107,13 @@ object Palette {
     var Stroke by mutableStateOf(Color(0x14FFFFFF))
     /** hover 描边（白 14%）。 */
     var StrokeHover by mutableStateOf(Color(0x24FFFFFF))
+    /**
+     * 中性 chip（D4Tag / CanvasTag 的 Inlay / Card / Panel / Inset 配色）的底。由 Skins.apply 派生——
+     * 不透明皮肤 = 卡与悬停面之间 65%（抬一档），透光皮肤 = 卡内凹槽（压一档）。**不能在调用点 `RowSurface.copy(alpha = …)`**：
+     * 那是改写透明度而不是按比例叠，liquid 的悬停面是 17% 的白，copy 成 65% 就成了一块亮板，浅色次级文字压上去 1.7:1
+     * （偏好的 ACP 标签实拍）。次级文字在这块底上 ≥ 4.5 由 SkinTest 钉。
+     */
+    var ChipFill by mutableStateOf(Color(0xFF252525))
     /** 语言分布条底轨。 */
     var BarTrack by mutableStateOf(Color(0xFF303030))
 

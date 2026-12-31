@@ -119,6 +119,12 @@ class SkinTest {
                 // 体检的状态遍里悬停弹出提示条时单独量过它（vernacular 5.4、aqua 8.3）
                 check(worst(Palette.TextPrimary, listOf(Palette.Popover)), 6.9f, "${skin.id} 菜单底上的文字不到 7:1")?.let(failures::add)
                 check(worst(Palette.TextSecondary, listOf(Palette.PopoverRaised)), 4.4f, "${skin.id} 提示条底上的文字不到 4.5:1")?.let(failures::add)
+                // 中性 chip：次级文字压在 ChipFill 叠到每个底的卡面上（偏好的 ACP 标签在 liquid 上实拍 1.7:1）
+                backdropBases(skin.backdrop, skin.bgBase).forEach { base ->
+                    val chip = Palette.ChipFill.compositeOver(skin.card.compositeOver(base))
+                    val c = onSurface(Palette.TextSecondary, chip)
+                    if (c < 4.4f) failures.add("${skin.id} 中性 chip 上的次级文字不到 4.5:1：${Palette.TextSecondary.toCss()} on ${chip.toCss()} = ${"%.1f".format(c)}")
+                }
                 inks.forEach { (name, get) ->
                     check(worst(get(), s.resting), 4.4f, "${skin.id} 文字级 $name 在静置面上不到 4.5:1")?.let(failures::add)
                     check(worst(get(), s.all), 2.9f, "${skin.id} 文字级 $name 在抬升面上不到 3:1")?.let(failures::add)

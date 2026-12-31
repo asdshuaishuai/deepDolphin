@@ -386,6 +386,12 @@ object Skins {
             androidx.compose.ui.graphics.lerp(c, skin.bgBase, 0.58f)
         }
         Palette.RowSurface = if (glassy) skin.cardHover else skin.cardHover.copy(alpha = 1f)
+        // 中性 chip 的底（见 Palette.ChipFill）：不透明皮肤取卡 → 悬停面的 65%（等于原来 RowSurface 65% 叠在卡上的样子，
+        // 卡与悬停面上次级文字都保了底、夹在中间的面只会更稳）；透光皮肤用卡内凹槽（Well）——悬停面在这些皮肤里也是淡白，
+        // 叠在中调壁纸上会把浅色次级文字压到 4.1（SkinTest 实测），凹槽是静置面、次级文字对它保 6
+        Palette.ChipFill = if (glassy) Palette.Well else androidx.compose.ui.graphics.lerp(
+            skin.card.copy(alpha = 1f), skin.cardHover.copy(alpha = 1f), 0.65f,
+        )
         normalizeContrast()
         // 文档 / 代码的语法墨从文字级墨派生（撞色的角色转色相）：必须在保底之后，派生出来的还要再保底一次
         RichInks.apply(skin)

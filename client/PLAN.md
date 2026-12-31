@@ -5008,3 +5008,26 @@ sidecar），不提供裸 deb 作为发行路径。
 - **边界**：图谱页（WebView 内的文字）量不到；顶栏下拉菜单弹出态、Agent 批量结果单、引擎缺席态没进场景；
   `ui/` 下只剩旧根（`Main.kt` 的兼容路径）还在用的 DashboardView / MilestonesView / BoardView / ProjectDetailView 没逐页收
   （CMP 外壳不走它们；GlassCard 作为共用原语已改）。
+
+## 中性 chip 在透光皮肤上的对比度 + 体检只量模态自己（2026-12-31，遗留项清理）
+
+台账里记着「liquid 皮肤在 settings / dashboard 页体检报 38 处冲突，本轮没动」。重跑体检拆开看，是两件事叠在一起：
+
+- **真问题一处**：偏好的 ACP 标签（`D4Tag` / `CanvasTag` 的中性配色）在 liquid / glass / aero 上是**浅字压亮板**——
+  `#f3f3f3 on #babbc`，1.7:1。根因在中性 chip 的底写的是 `Palette.RowSurface.copy(alpha = 0.65f)`：`copy(alpha)` 是**改写**
+  透明度而不是按比例叠，透光皮肤的悬停面是 17% 的白，被改成 65% 就成了一块亮板；不透明皮肤里 RowSurface 本来不透明，所以没事。
+- **体检口径一处**：settings 页的其余冲突全是**模态底下被模糊压暗的外壳文字**（fluent 也报 33 处）——那是被遮住的内容，
+  WCAG 不设要求；总览 / 画布 / 里程碑 / 项目页 liquid 本来就是 0。
+
+做法：
+- 新令牌 `Palette.ChipFill`（`Skins.apply` 派生，单一出处）：不透明皮肤 = 卡 → 悬停面的 65%（与原样一致）；透光皮肤 = 卡内凹槽
+  `Well`（压一档而不是抬一档——先试过「悬停面自己的透明度」，叠在中调壁纸上浅色次级文字只有 4.1，`SkinTest` 当场红了 6 条）。
+  `D4Tag` 与 `CanvasTag` 的三色计算合并成 `tagInks()`（原来两份各写一遍）。
+- `SkinTest.textAndInkAreReadableInEverySkin` 加钉：每套皮肤 × 每个底色，次级文字压在 ChipFill 叠到卡面上 ≥ 4.5。
+- `SkinContrastAudit` 的 settings 页改成**只量偏好模态子树**里的文字（按语义祖先关系，不按坐标——模态盖在窗口中间，底下的
+  KPI 卡文字中心也落在模态外框之内）；模态挂 `testTag("desktop-prefs-modal")`。
+
+结果：fluent / glass / liquid / aero × settings + dashboard，**冲突 0**（liquid 116 段文字，偏弱 0）；修前 liquid settings 36 处冲突
+里 18 处是中性标签。归档 `docs/ui-cmp/2026-12-31-spacing/skins/`（修前 / 修后 + summary）。
+门禁：禁用缓存全量 **559 项，558 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）
+边界：只修了中性 chip；语义色 chip（10% 淡铺 + 文字级墨）本来就由 `inkLevel` 连自己的淡铺底一起保底，没动。
