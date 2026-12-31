@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **576 项，575 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **581 项，580 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
   `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
   当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
@@ -43,7 +43,8 @@
   一直显示任务名改为真正的事件名。详见 [PLAN.md](PLAN.md)「Agent 子组件的执行日志」。
 - **失败态的重试区（2026-12-31）**：深更新 / 浅更新 / git 操作失败时原地给一枚「重试…」（Agent 面板、操作详情、Git 面板三处
   同一枚），按同样的参数再跑一次（commit 连信息与勾选集原样重放）；提示语只对像网络问题的失败文案说「看着像网络问题」。
-  详见 [PLAN.md](PLAN.md)「失败态的重试区」。
+  详见 [PLAN.md](PLAN.md)「失败态的重试区」。同批修：git 操作 / 更新失败时引擎回的是 ok=false 的**结构化回执**+退出码 1，
+  客户端原来按异常处理、原因丢成「引擎退出码 1：{」——现在收下回执，`output` / `pull.output` 原话直达界面（`EngineFailureEnvelopeTest`）。
 - **v0.5 画布重构（2026-12-19）**：仓库任务画布改为三列白板（初版 920×620：232 / 352 / 256，现 992×820：256 / 376 / 280）；
   中列整列为「操作记录」主面板（更新 / 文档 / Git / AI 聚合 + 筛选计数 + 底部 **GIT · 最新提交**
   小栏目 + 底栏），右列无 AI 时执行轨道收成 84 高、STACK/PULSE 各 196，有 AI 时为 206 + 两卡轨道

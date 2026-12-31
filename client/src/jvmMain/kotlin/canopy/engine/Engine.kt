@@ -65,7 +65,9 @@ open class Engine(val bin: String) {
                 ),
             cause,
         )
-        if (rc != 0 && !tolerateNonZeroExit) fail()
+        // 结构化回执型命令（git op / 更新）失败时给的是 ok=false 的回执 + 退出码 1：收下回执，原因在它自己的字段里。
+        // 通用错误信封（带 message）仍按失败抛——否则会被解成一份全默认值的「回执」，引擎给的原因就丢了。
+        if (rc != 0 && (!tolerateNonZeroExit || engineMessageOf(out) != null)) fail()
         try {
             decodeOrThrow(serializer, out)
         } catch (e: Exception) {
@@ -142,7 +144,9 @@ open class Engine(val bin: String) {
         // 330s：必须 ≥ 引擎侧预算 + 宽限，否则客户端先超时，用户只看得到一句笼统的「引擎超时」，
         // 拿不到引擎那句「操作被掐断、结果未知、先核对再重试」（引擎 AGENTS.md 不变量 141）。
         // 引擎：pull/push/fetch 300s（GIT_OP_NETWORK_TIMEOUT_MS），commit/stash/unstash 120s，杀进程后再给 2s 收尾。
-        return call(GitOpResponse.serializer(), args, GIT_OP_CLIENT_TIMEOUT_SEC)
+        // git 操作失败（没贮藏可恢复、pull 被拒、网络断了…）引擎回的是 {op, ok:false, output:原因, project} + 退出码 1：
+        // 原来按「非 0 即异常」处理，原因被丢成「引擎退出码 1：{」。收下这份结构化回执，让 output 原样到界面上。
+        return call(GitOpResponse.serializer(), args, GIT_OP_CLIENT_TIMEOUT_SEC, tolerateNonZeroExit = true)
     }
 
     /** 只读提交历史：Git Tree 子组件的唯一数据源（不直接跑 git 读操作，全部经引擎）。 */
@@ -150,8 +154,10 @@ open class Engine(val bin: String) {
         call(GitLogPayload.serializer(), listOf("git", "log", project, "--limit", limit.toString()), 60)
 
     // ── 更新（C4：浅/深；单项目/全项目）──
+    // 更新失败时引擎回的是一份 ok=false 的回执 + 退出码 1（pull.output 带原因）：要收下回执而不是当成「退出码 1」丢掉原因。
+    // 解不出回执（真崩了）照旧走 EngineException——call() 在 rc != 0 且解不开时仍会 fail()。
     suspend fun update(project: String, deep: Boolean): UpdateReceipt =
-        call(UpdateReceipt.serializer(), listOf(if (deep) "deep" else "update", project) + quiet, deepTimeout(deep, false))
+        call(UpdateReceipt.serializer(), listOf(if (deep) "deep" else "update", project) + quiet, deepTimeout(deep, false), tolerateNonZeroExit = true)
 
     suspend fun updateAll(deep: Boolean): MultiResults =
         call(MultiResults.serializer(), listOf(if (deep) "deep" else "update") + quiet, deepTimeout(deep, true))

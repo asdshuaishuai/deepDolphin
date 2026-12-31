@@ -558,6 +558,8 @@ class AppModel(private val engineBin: String) {
             val note = "AI 不可用，已使用规则同步：${e.message}"
             try {
                 val receipt = engine.update(project, deep = true)
+                // 规则同步回了一份 ok=false 的回执（引擎不靠异常说失败，退出码 1 + 回执一起给）：按失败走，原因取 pull.output
+                if (!receipt.ok) throw EngineException(updateFailureText(L10n.t("update.deepWord"), project, receipt))
                 aiOperations.finish(operationId, AiOperationStatus.DEGRADED, note)
                 receipt to note
             } catch (fallbackError: Exception) {
@@ -598,6 +600,8 @@ class AppModel(private val engineBin: String) {
             withAction("$word $name", successOf = { it }) {
                 val (r, note) = if (deep) deepUpdateWithFallback(name) else engine.update(name, deep = false) to null
                 _lastUpdate.value = r
+                // ok=false 的回执也是回执（行里有重试区），但结果行不能报成「文档 0 处变更」——那看着像成功
+                if (!r.ok) throw EngineException(updateFailureText(word, name, r))
                 val text = L10n.t("cmp.update.doneDocs", word, name, r.docs.count { it.changed || it.created })
                 if (note == null) text else "$text；$note"
             }
@@ -941,3 +945,7 @@ internal fun msActionOutcome(r: canopy.engine.MilestoneActionReceipt): String {
     }
     return if (r.applied) verb else verb + L10n.t("cmp.ms.notApplied", r.requested, r.status)
 }
+
+/** 更新回执 ok=false 时给用户看的那句：引擎在 pull.output 里写原因（「git pull --ff-only 失败：…」）；没写就说没写，不编。 */
+internal fun updateFailureText(word: String, name: String, r: UpdateReceipt): String =
+    r.pull?.output?.takeIf { it.isNotBlank() }?.let { "$word $name ✗ $it" } ?: L10n.t("cmp.update.failedNoReason", word, name)

@@ -2694,3 +2694,17 @@ detail、工具名、用时），「AI 活动日志」单就是按它渲染的�
 边界：
 - 没做自动重试（不替用户决定重跑——深更新会叫 agent、可能写文档），没做次数 / 退避：先给手动的，看用得多不多。
 - 浅更新失败若引擎直接抛异常（没有回执）不产生回执行，操作详情里的重试区只在有回执行时出现；这种失败走反馈条的错误文案。
+
+**真窗口实拍时抓到的老 bug，同批修：失败原因被丢成「引擎退出码 1：{」。** 对 gameflow 点 Unstash（没有贮藏）后回执只显示
+「引擎退出码 1：{」。真机跑 `cambium git unstash gameflow --json`：失败回的是**结构化回执** + 退出码 1——
+`{"op":"unstash","ok":false,"output":"未发现贮藏条目。","project":"gameflow"}`。客户端 `call()` 原来按「非 0 即异常」处理，再去
+信封里找通用错误信封的 `message` 键，没有就回落到 stdout 第一行 `{`。引擎的口径是 git op / 更新的失败**不靠异常说**，是一份
+ok=false 的回执（更新的原因在 `pull.output`）。
+- `Engine.gitOp` / `Engine.update(project, deep)` 改为 `tolerateNonZeroExit = true` 收下回执；`call()` 里通用错误信封（带
+  `message`）与解不出回执的仍按失败抛——否则 `{"code":"UNSUPPORTED","message":…}` 会被解成一份全默认值的「回执」，原因又丢了。
+- `updateProject`：ok=false 的回执也落 `lastUpdate`（操作详情有重试区），但结果行不能报成「文档 0 处变更」——抛
+  `EngineException(updateFailureText)`，文案 = `pull.output`（「git pull --ff-only 失败：…」）或如实说引擎没给原因。
+  `deepUpdateWithFallback` 的规则同步分支同理：回执 ok=false 按失败走，AI 执行记录的结束消息写原话。
+- 判据 `EngineFailureEnvelopeTest`（5 条，`/bin/sh` 假引擎）：git 失败回执 `output` 原样带回（含网络原话）；更新失败是带
+  `pull.output` 的回执；通用错误信封仍抛且带引擎 message；退出码非 0 且解不出回执仍抛。负控：去掉 tolerate → 2 红。
+- 新键 `cmp.update.failedNoReason`（四语言）。门禁：禁用缓存全量 **581 项，580 passed / 1 skipped / 0 failed**。
