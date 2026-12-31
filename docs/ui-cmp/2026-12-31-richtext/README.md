@@ -36,4 +36,13 @@ CANOPY_SKIN_AUDIT=/tmp/skin-audit CANOPY_SKIN_AUDIT_PAGES=richtext \
 
 ## 2. 真窗口实拍（`real/`）
 
-清单随真窗口实拍的 `docs(ui)` 提交补入（安装包重打后、按窗口 ID 捕获）。
+重打安装包后启动 `canopy --section project --project gameflow`，窗口 1600×1000，按窗口 ID 取图（不从屏幕合成结果取）；
+动键鼠前过三重锁屏校验。这组是留白纪律落地（`docs/ui-cmp/2026-12-31-spacing/`）之后重拍的，画面来自同一份安装包。
+
+| 文件 | 画面 | 看什么 |
+| --- | --- | --- |
+| `01-board.png` | 主画板「适配」态（91%） | 文档堆四行；点文档行开窗 |
+| `02-doc-window.png` | README 文档窗（场景里，85%） | 蓝色一级标题 + 同色细线、紫色二级标题、表格首列加粗、行内代码青字底片 |
+| `03-doc-maximized.png` | 文档窗放大（铺满舞台，100% 重排） | 同一份 README 放大后的多色渲染；受管文档都是 `.md`，非 Markdown 格式的着色见离屏样板右列 |
+| `04-two-docs.png` | README 与 AGENTS 两扇窗并排 | 一窗一份：AGENTS 窗里嵌套列表四色圆点、加粗标签、行内代码、带语言标签的代码块、斜体说明 |
+
