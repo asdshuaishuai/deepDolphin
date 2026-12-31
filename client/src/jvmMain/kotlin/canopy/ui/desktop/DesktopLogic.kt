@@ -82,8 +82,9 @@ fun needsAttentionProjects(projects: List<Project>): List<Project> =
     projects.filter { !it.isReadable || livenessOf(it) == Liveness.NEEDS_ACTION }
 
 /** 画布内容坐标系（单位：dp 的设计基准；实际缩放由 fitScale 决定）。 */
-const val CANVAS_W = 920f
-const val CANVAS_H = 620f
+/** 画板构图尺寸。2026-12-31 从 920×620 放大到 992×820：外框留白 12 → 24、卡内行按文字实排高度重算之后放不回原尺寸，见 PLAN「留白纪律」。 */
+const val CANVAS_W = 992f
+const val CANVAS_H = 820f
 const val CANVAS_MIN_ZOOM = 0.55f
 const val CANVAS_MAX_ZOOM = 1.35f
 
@@ -103,39 +104,42 @@ enum class CanvasObjectId {
 }
 
 /**
- * 画布物件布局（与设计稿 v0.5 的 920×620 世界坐标对齐）：
- * 三列 232 / 352 / 256（边距 24、列距 12 / 20）；左列四卡严格铺满 500 高，
- * 中列整列是操作记录主面板（含底部 Git 最新提交小栏目），
- * 右列是紧凑执行记录轨道 + 文档堆 + 仓库脉搏。无 AI 记录时执行轨道收到 84 高，
- * 文档与脉搏均分多出的高度（不再留两块大空面板）。所有尺寸都是 4 的倍数。
- *
- * 左列 198 + 116 + 94 + 56：NOTE 卡 94（原 86）——贴边文字离卡片边至少 12dp（3 个 4dp 单位）的
- * 纪律下，眉标 / 标题 / 提示 / 链接四行共 70，加上下各 12 正好 94；多出的 8dp 从 RAIL 卡
- * （两行操作之间原本 30 的弹性留白）里等量让出，PORTAL 与 STAMP 不动。
+ * 画布物件布局（992×820 世界坐标；2026-12-31 从 920×620 放大——留白纪律：外框 24 / 卡内行 12，行高按文字实排高度算）：
+ * 三列 256 / 376 / 280（边距 24、列距 12 / 20）：列宽各加 24，内宽与原来一样，文字换行不变；
+ * 左列四卡铺满 712 高：RAIL 236（两行 60 的动作行）/ PORTAL 188 / NOTE 152 / STAMP 100，间距 12；
+ * 中列整列是操作记录主面板，**正好 7 行**操作（标题 40 + 筛选 22 + 行区 444 + Git 最新提交小栏目 92 + 底栏 40）；
+ * 右列是执行记录轨道（无 AI 记录 144 / 有记录 240：两张 78 的执行卡）+ 文档堆（无记录放得下 5 行 / 有记录 3 行，
+ * 行高 44）+ 仓库脉搏 208（四个格子各 68：数字 22 + 说明 17 + 内框留白 12×2 + 描边 = 65 起）。
+ * 文字实排高度（探针实测，见 PLAN）：12sp → 17、13sp → 19、15sp → 22；行高 = 文字 + 内框留白 12×2 再取 4 的倍数。
+ * 所有尺寸都是 4 的倍数。
  */
 fun canvasLayout(hasAgents: Boolean = true): Map<CanvasObjectId, CanvasRect> {
-    val boardTop = 76f
-    val boardH = 500f
+    val boardTop = 84f
+    val boardH = 712f
     val leftX = 24f
-    val centerX = 268f
-    val rightX = 640f
-    val leftW = 232f
-    val centerW = 352f
-    val rightW = 256f
+    val centerX = 292f
+    val rightX = 688f
+    val leftW = 256f
+    val centerW = 376f
+    val rightW = 280f
     val gap = 12f
-    val agentH = if (hasAgents) 206f else 84f
-    val halfH = (boardH - agentH - gap * 2f) / 2f
+    // 执行轨道：无 AI 记录时只放「暂无」信息盒（144）；有记录时两张执行卡（240 = 外框 24×2 + 眉标 18 + 间距 8 + 78×2 + 8 + 描边）
+    val agentH = if (hasAgents) 240f else 144f
+    // 文档堆：有 AI 记录时放得下 3 行（240），没有时 5 行（336）；行区都是整行放完不留半行。
+    // 脉搏拿剩下的 208：四个格子各 68
+    val docsH = if (hasAgents) 240f else 336f
+    val pulseH = boardH - agentH - docsH - gap * 2f
     val docsY = boardTop + agentH + gap
-    val pulseY = docsY + halfH + gap
+    val pulseY = docsY + docsH + gap
     return linkedMapOf(
-        CanvasObjectId.UPDATE to CanvasRect(leftX, boardTop, leftW, 198f),
-        CanvasObjectId.GRAPH_PORTAL to CanvasRect(leftX, boardTop + 210f, leftW, 116f),
-        CanvasObjectId.BRIEF to CanvasRect(leftX, boardTop + 338f, leftW, 94f),
-        CanvasObjectId.STAMP to CanvasRect(leftX, boardTop + 444f, leftW, 56f),
+        CanvasObjectId.UPDATE to CanvasRect(leftX, boardTop, leftW, 236f),
+        CanvasObjectId.GRAPH_PORTAL to CanvasRect(leftX, boardTop + 248f, leftW, 188f),
+        CanvasObjectId.BRIEF to CanvasRect(leftX, boardTop + 448f, leftW, 152f),
+        CanvasObjectId.STAMP to CanvasRect(leftX, boardTop + 612f, leftW, 100f),
         CanvasObjectId.OPS to CanvasRect(centerX, boardTop, centerW, boardH),
         CanvasObjectId.AGENT_LANE to CanvasRect(rightX, boardTop, rightW, agentH),
-        CanvasObjectId.DOCS to CanvasRect(rightX, docsY, rightW, halfH),
-        CanvasObjectId.PULSE to CanvasRect(rightX, pulseY, rightW, halfH),
+        CanvasObjectId.DOCS to CanvasRect(rightX, docsY, rightW, docsH),
+        CanvasObjectId.PULSE to CanvasRect(rightX, pulseY, rightW, pulseH),
     )
 }
 

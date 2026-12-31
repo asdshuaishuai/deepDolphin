@@ -7,16 +7,32 @@
 package canopy.ui.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import canopy.ui.Type
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
@@ -331,8 +347,9 @@ class DesktopCanvasUiTest {
             val gitCountsNode = onNodeWithTag("git-summary-counts", useUnmergedTree = true).fetchSemanticsNode()
             val gitCounts = gitCountsNode.boundsInRoot
             assertTrue(gitCounts.left >= gitSummary.left - 0.5f && gitCounts.right <= gitSummary.right + 0.5f, "Git 计数应完整落在摘要卡内：counts=$gitCounts summary=$gitSummary")
-            // 英文计数整串约 136px；被分支/状态挤出时会缩到 30px 左右（旧写法实测截断），这里守住完整宽度。
-            assertTrue(gitCounts.width >= 120f, "Git 计数标签不应被长分支名/英文文案截断：bounds=$gitCounts")
+            // 英文计数整串约 136dp（屏幕像素随场景倍率走）；被分支/状态挤出时会缩到 30 左右（旧写法实测截断），按 dp 守住完整宽度。
+            val gitCountsDp = gitCounts.width / sceneScale()
+            assertTrue(gitCountsDp >= 128f, "Git 计数标签不应被长分支名/英文文案截断：bounds=$gitCounts（${gitCountsDp}dp，倍率 ${sceneScale()}）")
             val gitBranch = onNodeWithTag("git-summary-branch", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue(gitBranch.right <= gitSummary.right, "分支名过长时应省略而不是越界：$gitBranch")
             assertTrue(gitBranch.width >= 35f, "分支名即使超长也应保留可见的一段，不能被状态标签挤成 0 宽：$gitBranch")
@@ -360,7 +377,7 @@ class DesktopCanvasUiTest {
     }
 
     @Test
-    fun docPanelOpensMaxFitAndPanelsResizeByDrag() = runDesktopComposeUiTest(width = 1440, height = 900) {
+    fun docPanelOpensMaxFitAndPanelsResizeByDrag() = runDesktopComposeUiTest(width = 1600, height = 1000) {
         val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
         val priorSkin = Skins.current
         val model = AppModel(fakeEngine().absolutePath)
@@ -379,7 +396,7 @@ class DesktopCanvasUiTest {
             settle()
             onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
             settle()
-            // 文档面板按「最大适配」默认 560×720（density 缩放到语义 px）
+            // 文档面板按「最大适配」默认 584×920（比画板高一截；density 缩放到语义 px）
             val d = density.density
             fun panelSize(): androidx.compose.ui.unit.IntSize =
                 onNodeWithTag("canvas-panel-doc:README.md", useUnmergedTree = true).fetchSemanticsNode().size
@@ -390,8 +407,8 @@ class DesktopCanvasUiTest {
                 return PanelMeasure(n.size, n.boundsInRoot.width)
             }
             val before = measure()
-            assertTrue(abs(before.size.width - (560 * d).toInt()) <= 2, "文档面板应默认 560dp 宽（最大适配）：${before.size} density=$d")
-            assertTrue(abs(before.size.height - (720 * d).toInt()) <= 2, "文档面板应默认 720dp 高：${before.size} density=$d")
+            assertTrue(abs(before.size.width - (CANVAS_DOC_CHILD_W * d).toInt()) <= 2, "文档面板应默认 ${CANVAS_DOC_CHILD_W}dp 宽（最大适配）：${before.size} density=$d")
+            assertTrue(abs(before.size.height - (CANVAS_DOC_CHILD_H * d).toInt()) <= 2, "文档面板应默认 ${CANVAS_DOC_CHILD_H}dp 高：${before.size} density=$d")
             // 1) 小幅拖拽（面板仍在视口内，boundsInRoot 不被裁）：屏幕宽度必须跟鼠标 1:1 变大。
             //    若拖拽时缩放没锁死（走按内容适配），跨度变大、适配比例同步变小，屏幕宽度几乎不动——
             //    这就是用户说的「原地颤动」。
@@ -410,19 +427,20 @@ class DesktopCanvasUiTest {
                 small.onScreenWidth - before.onScreenWidth >= 50f,
                 "面板屏幕宽度应随鼠标 1:1 变大（拖 60px 屏幕至少长 50px）：${before.onScreenWidth} -> ${small.onScreenWidth}",
             )
-            // 2) 继续大幅拖拽：本地跨度继续增长（长出视口的部分由画布裁切，可平移查看）
+            // 2) 继续大幅拖拽：本地跨度继续增长（长出视口的部分由画布裁切，可平移查看）。
+            //    高度只加 60：文档窗默认就比画板高（920），再加高定位后角点会落到舞台外，下一步点不到
             onNodeWithTag("canvas-panel-resize-corner", useUnmergedTree = true).performMouseInput {
                 moveTo(center)
                 press(MouseButton.Primary)
-                moveBy(Offset(200f, 120f), 20)
+                moveBy(Offset(200f, 60f), 20)
                 release()
             }
             settle()
             val after = measure()
             assertTrue(after.size.width - small.size.width >= (150 * d).toInt(), "继续拖拽应继续加宽：${small.size} -> ${after.size}")
-            assertTrue(after.size.height - small.size.height >= (90 * d).toInt(), "继续拖拽应继续加高：${small.size} -> ${after.size}")
+            assertTrue(after.size.height - small.size.height >= (40 * d).toInt(), "继续拖拽应继续加高：${small.size} -> ${after.size}")
             // 3) 面板长出窗口后角点会被裁到窗口外：先点「适配」（画板回到视口），再点 README 行——
-            //    点击 = 定位，面板被平移到视口正中，角点才点得到；然后反方向拖验证可收缩
+            //    点击 = 定位，面板被平移到视口里，角点才点得到；然后反方向拖验证可收缩
             onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
             settle()
             onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
@@ -446,7 +464,7 @@ class DesktopCanvasUiTest {
     }
 
     @Test
-    fun sheetResizesByDragLikePanelsKeepingAspectRatio() = runDesktopComposeUiTest(width = 1440, height = 900) {
+    fun sheetResizesByDragLikePanelsKeepingAspectRatio() = runDesktopComposeUiTest(width = 1600, height = 1000) {
         val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
         val priorSkin = Skins.current
         val model = AppModel(fakeEngine().absolutePath)
@@ -494,11 +512,12 @@ class DesktopCanvasUiTest {
             assertTrue(abs(dh / dw - aspect) < 0.04f, "画板宽高应锁定 920:620（实测 dh/dw=${dh / dw}，期望 $aspect）")
             assertTrue(abs(grown.bounds.left - before.bounds.left) <= 1.5f && abs(grown.bounds.top - before.bounds.top) <= 1.5f, "画板左上角应钉在起拖位置：${before.bounds} -> ${grown.bounds}")
             assertEquals(zoomBefore, zoomLabel(), "拖画板只改画板倍率，不改场景缩放")
-            // 2) 拖右缘：只有宽跟鼠标走，高仍按比例跟着长（等比、不拉伸）
+            // 2) 拖右缘：只有宽跟鼠标走，高仍按比例跟着长（等比、不拉伸）。拖 40px 就够：画板再大，
+            //    下一步「适配」会撞上可读下限 0.85、底缘手柄出窗口
             onNodeWithTag("canvas-sheet-resize-east", useUnmergedTree = true).performMouseInput {
                 moveTo(center)
                 press(MouseButton.Primary)
-                repeat(20) { moveBy(Offset(4f, 0f)) }
+                repeat(10) { moveBy(Offset(4f, 0f)) }
                 release()
             }
             settle()
@@ -514,7 +533,7 @@ class DesktopCanvasUiTest {
             onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
             settle()
             val fitted = sheet().bounds
-            assertTrue(fitted.top >= 0f && fitted.bottom <= 900f && fitted.left >= 0f && fitted.right <= 1440f, "适配后画板应完整落在窗口内：$fitted")
+            assertTrue(fitted.top >= 0f && fitted.bottom <= 1000f && fitted.left >= 0f && fitted.right <= 1600f, "适配后画板应完整落在窗口内：$fitted")
             onNodeWithTag("canvas-sheet-resize-south", useUnmergedTree = true).performMouseInput {
                 moveTo(center)
                 press(MouseButton.Primary)
@@ -528,7 +547,7 @@ class DesktopCanvasUiTest {
             onNodeWithText(L10n.t("cmp.d4.canvas.fit"), useUnmergedTree = true).performClick()
             settle()
             val refitted = sheet().bounds
-            assertTrue(refitted.top >= 0f && refitted.bottom <= 900f && refitted.left >= 0f && refitted.right <= 1440f, "缩小后再适配应完整落在窗口内：$refitted")
+            assertTrue(refitted.top >= 0f && refitted.bottom <= 1000f && refitted.left >= 0f && refitted.right <= 1600f, "缩小后再适配应完整落在窗口内：$refitted")
         } finally {
             AcpPermissionCenter.respond(null)
             Skins.apply(priorSkin)
@@ -537,8 +556,10 @@ class DesktopCanvasUiTest {
     }
 
     @Test
-    fun edgeTextKeepsTwelveDpFromCardBorders() = runDesktopComposeUiTest(width = 1440, height = 900) {
-        // 「所有贴边文字都和边缘至少 3 个单位（4dp 网格 → 12dp）」：在真实组件树上量文字节点到卡片边框的距离。
+    fun edgeTextKeepsTheFrameInsetFromCardBorders() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        // 用户 2026-12-31 第三次实拍（红框圈的是 PORTAL 卡的「打开全页 / 架构图」链接行与卡片底边）：「三个单位」
+        // 是 8dp 网格的 24dp，上一轮按 4dp 网格读成 12 仍然贴边。通用判据 textKeepsItsDistanceFromEdges 量的是全部文字；
+        // 这里把用户圈过、以及历史上贴过边的几处按名字再钉一遍——通用判据若因容器漏挂类别而漏量，这几处仍然红。
         val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
         val priorSkin = Skins.current
         val model = AppModel(fakeEngine().absolutePath)
@@ -559,20 +580,33 @@ class DesktopCanvasUiTest {
                 onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             // 场景缩放（含密度）：用中列卡片实测宽度反推
             val opsCard = bounds("ops-card")
-            val scale = opsCard.width / (352f * density.density)
-            val unit = 12f * scale
+            val scale = opsCard.width / (canvasLayout().getValue(CanvasObjectId.OPS).w * density.density)
+            val frame = CANVAS_FRAME_INSET * scale
+            val inner = CANVAS_INNER_INSET * scale
+            // PORTAL 卡：两条链接是没有描边的文字，到卡片底边 / 左边 ≥ 24（实拍时离底边只有 15）
+            val portal = bounds("portal-card")
+            listOf(L10n.t("cmp.d4.canvas.openFull"), L10n.t("cmp.d4.canvas.archLink")).forEach { t ->
+                val link = onNodeWithText(t, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertTrue(portal.bottom - link.bottom >= frame - 1f, "「$t」离 PORTAL 卡底边应 ≥ 24dp：${portal.bottom - link.bottom}（unit=$frame）")
+                assertTrue(portal.right - link.right >= frame - 1f, "「$t」离 PORTAL 卡右边应 ≥ 24dp：${portal.right - link.right}")
+            }
+            assertTrue(onNodeWithText(L10n.t("cmp.d4.canvas.openFull"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left - portal.left >= frame - 1f,
+                "PORTAL 链接离卡片左边应 ≥ 24dp")
+            // Git 小栏目是内框：标题到顶边 / 右边 ≥ 12（右侧链接在其右）
             val mini = bounds("git-mini")
             val miniTitle = bounds("git-mini-title")
-            assertTrue(miniTitle.top - mini.top >= unit - 1f, "Git 小栏目标题离顶边应 ≥ 12dp：${miniTitle.top - mini.top}（unit=$unit）")
-            assertTrue(mini.right - miniTitle.right >= unit - 1f, "Git 小栏目标题离右边应 ≥ 12dp（右侧链接在其右）：${mini.right - miniTitle.right}")
+            assertTrue(miniTitle.top - mini.top >= inner - 1f, "Git 小栏目标题离顶边应 ≥ 12dp：${miniTitle.top - mini.top}（unit=$inner）")
+            assertTrue(mini.right - miniTitle.right >= inner - 1f, "Git 小栏目标题离右边应 ≥ 12dp（右侧链接在其右）：${mini.right - miniTitle.right}")
+            // 操作记录底栏：文字到卡片底边 ≥ 外框 24（再加底栏自己的行内留白），到卡片左边 ≥ 24
             val foot = bounds("ops-foot-left")
-            assertTrue(opsCard.bottom - foot.bottom >= 16f * scale - 1f, "操作记录底栏文字离卡片底边应 ≥ 16dp：${opsCard.bottom - foot.bottom}")
-            assertTrue(foot.left - opsCard.left >= unit - 1f, "操作记录底栏文字离卡片左边应 ≥ 12dp（实际 14）：${foot.left - opsCard.left}")
+            assertTrue(opsCard.bottom - foot.bottom >= frame + 8f * scale - 1f, "操作记录底栏文字离卡片底边应 ≥ 24dp：${opsCard.bottom - foot.bottom}")
+            assertTrue(foot.left - opsCard.left >= frame - 1f, "操作记录底栏文字离卡片左边应 ≥ 24dp：${foot.left - opsCard.left}")
+            // NOTE 眉标到卡片顶边 / 左边 ≥ 24
             val note = bounds("note-card")
             val eyebrow = bounds("note-eyebrow")
-            assertTrue(eyebrow.top - note.top >= unit - 1f, "NOTE 眉标离卡片顶边应 ≥ 12dp：${eyebrow.top - note.top}")
-            assertTrue(eyebrow.left - note.left >= unit - 1f, "NOTE 眉标离卡片左边应 ≥ 12dp：${eyebrow.left - note.left}")
-            // 脉搏格：格内文字到格子左右边 ≥ 12dp
+            assertTrue(eyebrow.top - note.top >= frame - 1f, "NOTE 眉标离卡片顶边应 ≥ 24dp：${eyebrow.top - note.top}")
+            assertTrue(eyebrow.left - note.left >= frame - 1f, "NOTE 眉标离卡片左边应 ≥ 24dp：${eyebrow.left - note.left}")
+            // 脉搏格是内框：格内文字到格子四边 ≥ 12
             listOf("branches", "commits", "dirty", "coverage").forEach { tag ->
                 val cell = onNodeWithTag("pulse-cell-$tag", useUnmergedTree = true).fetchSemanticsNode()
                 val cb = cell.boundsInRoot
@@ -580,7 +614,8 @@ class DesktopCanvasUiTest {
                 assertTrue(texts.isNotEmpty(), "脉搏格 $tag 应有文字")
                 texts.forEach { t ->
                     val tb = t.boundsInRoot
-                    assertTrue(tb.left - cb.left >= unit - 1f && cb.right - tb.right >= unit - 1f, "脉搏格 $tag 文字离格子左右边应 ≥ 12dp：cell=$cb text=$tb")
+                    assertTrue(tb.left - cb.left >= inner - 1f && cb.right - tb.right >= inner - 1f, "脉搏格 $tag 文字离格子左右边应 ≥ 12dp：cell=$cb text=$tb")
+                    assertTrue(tb.top - cb.top >= inner - 1.5f && cb.bottom - tb.bottom >= inner - 1.5f, "脉搏格 $tag 文字离格子上下边应 ≥ 12dp：cell=$cb text=$tb")
                 }
             }
             capture(captureDir, "ui-edge-insets")
@@ -630,8 +665,8 @@ class DesktopCanvasUiTest {
             settle()
             // 场景比视口宽时「适配」贴左上角：主画板完整回到视口里（居中会把画板左半边切掉）
             val sheetAfterFit = onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            // boundsInRoot 会被根裁切（左缘出界时量到 left=0），所以量宽度：完整可见 = 920 × 85% ≈ 782px
-            assertTrue(sheetAfterFit.width >= 775f && sheetAfterFit.left >= 0f, "适配后主画板应完整在视口里：$sheetAfterFit")
+            // boundsInRoot 会被根裁切（左缘出界时量到 left=0），所以量宽度：完整可见 = 992 × 85% ≈ 843px
+            assertTrue(sheetAfterFit.width >= CANVAS_W * 0.85f * density.density - 8f && sheetAfterFit.left >= 0f, "适配后主画板应完整在视口里：$sheetAfterFit")
             onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick()
             settle()
             assertEquals(2, openPanels(), "点已打开的元素不再开新窗")
@@ -719,6 +754,261 @@ class DesktopCanvasUiTest {
             AcpPermissionCenter.respond(null)
             Skins.apply(priorSkin)
             model.stop()
+        }
+    }
+
+    private val edgeViolations = ArrayList<String>()
+
+    /**
+     * 留白纪律的通用判据：在真实组件树上**逐个文字**找最近的边框容器（[D4Edge] 标记），量它到边框的距离——
+     * 外框（卡片 / 面板 / 画板）≥ [CANVAS_FRAME_INSET]，内框（卡内带边框或底色的行 / 格子 / 信息盒）≥ [CANVAS_INNER_INSET]，
+     * 控件（胶囊 / 标签 / 按钮 / 输入框）不计。不逐卡挑节点钉：上一轮只钉了六处，漏掉的照样贴边（用户 2026-12-31 实拍）。
+     * 同时抓「文字被边框裁掉」：不在滚动视口里的文字，可见边界必须等于它的排版边界。
+     *
+     * 两个刻意的放宽，都写在这里而不是悄悄放：
+     * - 边框容器自己在滚动、或文字与它之间隔着滚动视口 → 滚动轴方向的距离不量（滚动内容本来就从边框下走过，
+     *   量出来的数字只取决于滚了多少）；横轴照量。
+     * - 容差 0.75dp：画板按场景倍率绘制，语义坐标取整到像素后 12 会量成 11.x。
+     */
+    private fun ComposeUiTest.auditTextEdges(scope: String, region: Rect, scale: Float) {
+        val anyText = SemanticsMatcher("hasText") { it.config.getOrNull(SemanticsProperties.Text)?.isNotEmpty() == true }
+        fun unclipped(n: SemanticsNode): Rect {
+            val c = n.layoutInfo.coordinates
+            return Rect(c.localToRoot(Offset.Zero), c.localToRoot(Offset(c.size.width.toFloat(), c.size.height.toFloat())))
+        }
+        /** 从文字往上走到 [stop]（不含）经过的滚动视口：返回（纵向, 横向）。 */
+        fun scrolledBetween(text: SemanticsNode, stop: SemanticsNode?): Pair<Boolean, Boolean> {
+            var v = false
+            var h = false
+            var a: SemanticsNode? = text.parent
+            while (a != null && a !== stop) {
+                if (a.config.contains(SemanticsProperties.VerticalScrollAxisRange)) v = true
+                if (a.config.contains(SemanticsProperties.HorizontalScrollAxisRange)) h = true
+                a = a.parent
+            }
+            return v to h
+        }
+        val nodes = onAllNodes(anyText, useUnmergedTree = true).fetchSemanticsNodes().filter { unclipped(it).overlaps(region) }
+        assertTrue(nodes.isNotEmpty(), "$scope：区域 $region 里一段文字都没有——判据量了个空")
+        for (n in nodes) {
+            val text = n.config.getOrNull(SemanticsProperties.Text)!!.joinToString(" ") { it.text }.take(22)
+            val box = unclipped(n)
+            val visible = n.boundsInRoot
+            if (visible.width < box.width - 1.5f || visible.height < box.height - 1.5f) {
+                // 被裁：滚动视口里的文字被裁是正常的；其余一律算「被边框切掉」
+                var a: SemanticsNode? = n.parent
+                var scrollable = false
+                while (a != null) {
+                    if (a.config.contains(SemanticsProperties.VerticalScrollAxisRange) || a.config.contains(SemanticsProperties.HorizontalScrollAxisRange)) scrollable = true
+                    if (a.config.contains(D4EdgeKey) && a.config.getOrNull(D4EdgeKey) == D4Edge.FRAME) break
+                    a = a.parent
+                }
+                if (!scrollable) edgeViolations.add("$scope：被裁掉的文字「$text」排版 $box 可见 $visible")
+                continue
+            }
+            var edge: SemanticsNode? = n.parent
+            var kind: D4Edge? = null
+            while (edge != null) {
+                kind = edge.config.getOrNull(D4EdgeKey)
+                if (kind != null) break
+                edge = edge.parent
+            }
+            if (edge == null || kind == null) {
+                edgeViolations.add("$scope：文字「$text」外面没有任何边框容器标记（D4Edge）——新画的容器忘了挂类别")
+                continue
+            }
+            if (kind == D4Edge.CONTROL) continue
+            val (scrolledV, scrolledH) = scrolledBetween(n, edge)
+            // 边框容器取 boundsInRoot（= 含内边距的外框）；layoutInfo.coordinates 给的是它的内容盒（内边距之内），不能用
+            val e = edge.boundsInRoot
+            val gaps = listOf(
+                "左" to (box.left - e.left) / scale, "右" to (e.right - box.right) / scale,
+                "上" to (box.top - e.top) / scale, "下" to (e.bottom - box.bottom) / scale,
+            )
+            val floor = if (kind == D4Edge.FRAME) CANVAS_FRAME_INSET else CANVAS_INNER_INSET
+            gaps.filter { (side, gap) ->
+                gap < floor - 0.75f && !(scrolledH && (side == "左" || side == "右")) && !(scrolledV && (side == "上" || side == "下"))
+            }.forEach { (side, gap) ->
+                edgeViolations.add("$scope：$kind「$text」离${side}边 ${"%.1f".format(gap)}dp < $floor")
+            }
+        }
+    }
+
+    /** 当前场景倍率（px / dp，含密度）：开一扇面板场景就变大、适配倍率随之变小，所以每开一扇都要重取。 */
+    private fun ComposeUiTest.sceneScale(): Float =
+        onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width / CANVAS_W
+
+    /** 区域内唯一的子面板节点（testTag 形如 canvas-panel-<键>）。 */
+    private fun ComposeUiTest.onlyOpenPanel(): SemanticsNode {
+        // 面板里的调尺寸角点 testTag 是 canvas-panel-resize-corner，不算一扇窗
+        val panels = onAllNodes(
+            SemanticsMatcher("isPanel") {
+                val tag = it.config.getOrNull(SemanticsProperties.TestTag)
+                tag != null && tag.startsWith("canvas-panel-") && !tag.startsWith("canvas-panel-resize")
+            },
+            useUnmergedTree = true,
+        )
+            .fetchSemanticsNodes()
+        assertEquals(1, panels.size, "此刻应当只开着一扇面板，实际 ${panels.size} 扇")
+        return panels[0]
+    }
+
+    private fun ComposeUiTest.closeOnlyPanel() {
+        onNodeWithContentDescription(L10n.t("common.close"), useUnmergedTree = true).performClick()
+        settle()
+    }
+
+    @Test
+    fun textKeepsItsDistanceFromEdges() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            val sheet = onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode()
+            auditTextEdges("主画板", sheet.boundsInRoot, sceneScale())
+            // 主画板放大态：同一棵树、同一个量法（放大态不随场景缩放，px/dp = 密度）
+            onNodeWithTag("canvas-board-maximize", useUnmergedTree = true).performClick()
+            settle()
+            val maxed = onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            auditTextEdges("主画板放大", maxed, maxed.width / CANVAS_W)
+            onNodeWithTag("canvas-board-maximize", useUnmergedTree = true).performClick()
+            settle()
+
+            // 子面板：一次只开一扇（画板始终留在视口里）→ 量常态 → 量放大态 → 还原 → 关。
+            // [body] 在面板打开后、放大之前执行（Git 窗的提交表单是它的二级）。
+            fun panelPass(label: String, open: () -> Unit, body: () -> Unit = {}) {
+                open()
+                settle()
+                val panel = onlyOpenPanel()
+                auditTextEdges(label, panel.boundsInRoot, sceneScale())
+                body()
+                onNodeWithTag("canvas-maximize", useUnmergedTree = true).performClick()
+                settle()
+                val maxPanel = onNodeWithTag("canvas-maximized", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                auditTextEdges("$label·放大", maxPanel, density.density)
+                onNodeWithTag("canvas-restore", useUnmergedTree = true).performClick()
+                settle()
+                closeOnlyPanel()
+            }
+            panelPass("文档窗·README", { onNodeWithTag("doc-row-README.md", useUnmergedTree = true).performClick() })
+            // 缺失文档：占位盒是另一种内框
+            panelPass("文档窗·缺失", { onNodeWithTag("doc-row-CLAUDE.md", useUnmergedTree = true).performClick() })
+            val gitPill = L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)
+            panelPass("Git 窗", { onNodeWithText(gitPill, useUnmergedTree = true).performClick() })
+            panelPass("Git 窗·提交表单", { onNodeWithText(gitPill, useUnmergedTree = true).performClick() }) {
+                onNodeWithText(L10n.t("cmp.d4.canvas.git.commitEntry"), useUnmergedTree = true).performClick()
+                settle()
+                auditTextEdges("Git 提交表单", onlyOpenPanel().boundsInRoot, sceneScale())
+            }
+            panelPass("Git Tree 窗", { onNodeWithText(L10n.t("cmp.d4.canvas.git.fullTree"), useUnmergedTree = true).performClick() })
+            panelPass("操作详情窗", {
+                onAllNodesWithText(L10n.t("cmp.d4.canvas.op.shallowTitle", "main"), useUnmergedTree = true)[0].performClick()
+            })
+            panelPass("项目说明窗", { onNodeWithText(L10n.t("cmp.d4.canvas.generateBrief"), useUnmergedTree = true).performClick() })
+            assertTrue(edgeViolations.isEmpty(), "文字贴边 / 被裁（${edgeViolations.size} 处）：\n" + edgeViolations.distinct().take(60).joinToString("\n"))
+        } finally {
+            AcpPermissionCenter.respond(null)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    /** 有 AI 执行记录时的构图：执行轨道是两张执行卡、文档堆 3 行；Agent 窗里还有内联权限盒。 */
+    @Test
+    fun textKeepsItsDistanceFromEdgesWithAgentRuns() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        val options = listOf(
+            AcpPermissionOption("allow_1", "允许一次", "allow_once"),
+            AcpPermissionOption("allow_all", "始终允许", "allow_always"),
+            AcpPermissionOption("reject_1", "拒绝", "reject_once"),
+        )
+        val pending = PendingPermission("claude-acp", "Claude Agent", "sess_9f2c", "写入 README.md 与 AGENTS.md", "write", options)
+        val worker = thread(start = true, isDaemon = true) { AcpPermissionCenter.awaitDecision(pending) }
+        waitFor { AcpPermissionCenter.pending.value != null }
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            val archOp = model.aiOperations.begin(AiOperationKind.CODEGRAPH, "gameflow", "架构图重绘", "OpenCode")
+            model.aiOperations.record(archOp, AiEvent(AiEventKind.PROGRESS, "收集模块清单；解析依赖；重绘架构图"))
+            Thread.sleep(20)
+            val readmeOp = model.aiOperations.begin(AiOperationKind.AGENT, "gameflow", "README 文档同步", "Claude Agent")
+            model.aiOperations.record(readmeOp, AiEvent(AiEventKind.PROGRESS, "读取上下文；起草 README；等待权限"))
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            auditTextEdges("主画板·有执行记录", onNodeWithTag("canvas-sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot, sceneScale())
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.exec.open")), "前提：执行轨道里应有两张执行卡")
+            // 第一张卡 = 等待权限的 README 线程（更新时间最新）：Agent 窗里有内联权限盒
+            onAllNodesWithText(L10n.t("cmp.d4.canvas.exec.open"), useUnmergedTree = true)[0].performClick()
+            settle()
+            val panel = onlyOpenPanel()
+            auditTextEdges("Agent 窗·等待权限", panel.boundsInRoot, sceneScale())
+            assertTrue(hasAnyText(L10n.t("cmp.d4.thread.allowOnce")), "前提：Agent 窗里应有内联权限盒")
+            onNodeWithTag("canvas-maximize", useUnmergedTree = true).performClick()
+            settle()
+            val maxPanel = onNodeWithTag("canvas-maximized", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            auditTextEdges("Agent 窗·等待权限·放大", maxPanel, density.density)
+            assertTrue(edgeViolations.isEmpty(), "文字贴边 / 被裁（${edgeViolations.size} 处）：\n" + edgeViolations.distinct().take(60).joinToString("\n"))
+        } finally {
+            AcpPermissionCenter.respond(null)
+            worker.join(500)
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    /**
+     * 通用判据自己的对照：同一套量法喂给三张卡——外框只有 4dp 的、带描边却没挂类别的，必须报出来；
+     * 按纪律画的（外框 24 + 内框 12）必须一段都不报。「判据全绿」本身不构成证据，这条证明它红得了。
+     */
+    @Test
+    fun edgeAuditReportsHuggingAndUntaggedContainers() = runDesktopComposeUiTest(width = 600, height = 400) {
+        val priorSkin = Skins.current
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        Column(Modifier.padding(40.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                            D4Object(Modifier.size(260.dp, 60.dp), padding = PaddingValues(4.dp)) { Text("贴边", style = Type.label) }
+                            Box(
+                                Modifier.size(260.dp, 60.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Inset)
+                                    .border(1.dp, Palette.Stroke, RoundedCornerShape(8.dp)).padding(4.dp),
+                            ) { Text("没挂类别", style = Type.label) }
+                            D4Object(Modifier.size(260.dp, 96.dp)) {
+                                D4Inset(Modifier.fillMaxWidth()) { Text("达标", style = Type.label) }
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            val d = density.density
+            auditTextEdges("对照", Rect(0f, 0f, 600f * d, 400f * d), d)
+            assertTrue(edgeViolations.any { it.contains("FRAME「贴边」离左边") && it.contains("< 24.0") }, "4dp 外框必须报贴边：$edgeViolations")
+            assertTrue(edgeViolations.any { it.contains("「没挂类别」外面没有任何边框容器标记") }, "没挂类别的描边容器必须报：$edgeViolations")
+            assertTrue(edgeViolations.none { it.contains("达标") }, "按纪律画的卡不该有违规：$edgeViolations")
+        } finally {
+            Skins.apply(priorSkin)
         }
     }
 

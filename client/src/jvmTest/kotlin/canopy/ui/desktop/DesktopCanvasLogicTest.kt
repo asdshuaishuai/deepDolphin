@@ -89,23 +89,23 @@ class DesktopCanvasLogicTest {
     fun canvasLayoutPinsThreeColumnsAndNoAiCollapse() {
         val withAi = canvasLayout(hasAgents = true)
         assertEquals(CanvasObjectId.entries.toSet(), withAi.keys)
-        assertEquals(CanvasRect(24f, 76f, 232f, 198f), withAi.getValue(CanvasObjectId.UPDATE))
-        assertEquals(CanvasRect(24f, 286f, 232f, 116f), withAi.getValue(CanvasObjectId.GRAPH_PORTAL))
-        // NOTE 94：四行文字共 70 + 上下各 12（贴边文字 ≥ 3 个 4dp 单位）
-        assertEquals(CanvasRect(24f, 414f, 232f, 94f), withAi.getValue(CanvasObjectId.BRIEF))
-        assertEquals(CanvasRect(24f, 520f, 232f, 56f), withAi.getValue(CanvasObjectId.STAMP))
-        assertEquals(CanvasRect(268f, 76f, 352f, 500f), withAi.getValue(CanvasObjectId.OPS))
-        assertEquals(CanvasRect(640f, 76f, 256f, 206f), withAi.getValue(CanvasObjectId.AGENT_LANE))
-        assertEquals(CanvasRect(640f, 294f, 256f, 135f), withAi.getValue(CanvasObjectId.DOCS))
-        assertEquals(CanvasRect(640f, 441f, 256f, 135f), withAi.getValue(CanvasObjectId.PULSE))
-        // 左列四卡严格铺满 500 高（设计稿 206+12+116+12+86+12+56；NOTE 加高 8 由 RAIL 让出 → 198+12+116+12+94+12+56）
-        assertEquals(576f, withAi.getValue(CanvasObjectId.STAMP).let { it.y + it.h })
-        // 无 AI：执行轨道收成 84 高，文档 / 脉搏均分多出的高度
+        assertEquals(CanvasRect(24f, 84f, 256f, 236f), withAi.getValue(CanvasObjectId.UPDATE))
+        assertEquals(CanvasRect(24f, 332f, 256f, 188f), withAi.getValue(CanvasObjectId.GRAPH_PORTAL))
+        // NOTE 152：眉标 18 + 标题 17 + 说明 17 + 链接行 18 = 70，加外框留白 24×2 = 118 起，余下给「生成说明」上方呼吸
+        assertEquals(CanvasRect(24f, 532f, 256f, 152f), withAi.getValue(CanvasObjectId.BRIEF))
+        assertEquals(CanvasRect(24f, 696f, 256f, 100f), withAi.getValue(CanvasObjectId.STAMP))
+        assertEquals(CanvasRect(292f, 84f, 376f, 712f), withAi.getValue(CanvasObjectId.OPS))
+        assertEquals(CanvasRect(688f, 84f, 280f, 240f), withAi.getValue(CanvasObjectId.AGENT_LANE))
+        assertEquals(CanvasRect(688f, 336f, 280f, 240f), withAi.getValue(CanvasObjectId.DOCS))
+        assertEquals(CanvasRect(688f, 588f, 280f, 208f), withAi.getValue(CanvasObjectId.PULSE))
+        // 左列四卡严格铺满 712 高：236+12+188+12+152+12+100
+        assertEquals(796f, withAi.getValue(CanvasObjectId.STAMP).let { it.y + it.h })
+        // 无 AI：执行轨道收成 144 高（只放「暂无」信息盒），文档堆拿去放 5 行
         val empty = canvasLayout(hasAgents = false)
-        assertEquals(84f, empty.getValue(CanvasObjectId.AGENT_LANE).h)
-        assertEquals(CanvasRect(640f, 172f, 256f, 196f), empty.getValue(CanvasObjectId.DOCS))
-        assertEquals(CanvasRect(640f, 380f, 256f, 196f), empty.getValue(CanvasObjectId.PULSE))
-        // 所有矩形都在 920×620 内且互不重叠
+        assertEquals(144f, empty.getValue(CanvasObjectId.AGENT_LANE).h)
+        assertEquals(CanvasRect(688f, 240f, 280f, 336f), empty.getValue(CanvasObjectId.DOCS))
+        assertEquals(CanvasRect(688f, 588f, 280f, 208f), empty.getValue(CanvasObjectId.PULSE))
+        // 所有矩形都在 992×820 内且互不重叠
         listOf(withAi, empty).forEach { layout ->
             val entries = layout.entries.toList()
             entries.forEach { (id, r) ->
@@ -124,13 +124,13 @@ class DesktopCanvasLogicTest {
     fun slotRectsStayInsideTheirPanelsAndMatchClickZones() {
         val layout = canvasLayout(true)
         val ops = layout.getValue(CanvasObjectId.OPS)
-        // 6 条操作行刚好在 Git 小栏目上方；第 6 条不压到 mini
-        val rows = (0 until 6).map { opRowRect(layout, it) }
+        // 7 条操作行刚好在 Git 小栏目上方；第 7 条不压到 mini
+        val rows = (0 until OPS_VISIBLE_ROWS).map { opRowRect(layout, it) }
         rows.forEach { r ->
             assertTrue(r.x >= ops.x && r.x + r.w <= ops.x + ops.w, "操作行越过中列面板横向边界")
             assertTrue(r.y >= ops.y && r.y + r.h <= ops.y + ops.h)
         }
-        assertTrue(rows.last().y + rows.last().h < gitMiniRect(layout).y, "第 6 条操作行不得压进 Git 小栏目")
+        assertTrue(rows.last().y + rows.last().h < gitMiniRect(layout).y, "第 $OPS_VISIBLE_ROWS 条操作行不得压进 Git 小栏目")
         val mini = gitMiniRect(layout)
         assertTrue(mini.x >= ops.x && mini.x + mini.w <= ops.x + ops.w)
         assertTrue(gitLatestRowRect(layout, 1).let { it.y + it.h <= mini.y + mini.h - 8f }, "两行最新提交应在小栏目内")
@@ -140,11 +140,15 @@ class DesktopCanvasLogicTest {
             assertTrue(c.x >= lane.x && c.x + c.w <= lane.x + lane.w)
             assertTrue(c.y >= lane.y && c.y + c.h <= lane.y + lane.h, "执行卡 $idx 越过轨道底边")
         }
-        val docs = layout.getValue(CanvasObjectId.DOCS)
-        (0..2).forEach { idx ->
-            val r = docRowRect(layout, idx)
-            assertTrue(r.x >= docs.x && r.x + r.w <= docs.x + docs.w)
-            assertTrue(r.y >= docs.y && r.y + r.h <= docs.y + docs.h)
+        // 文档堆：有 AI 记录放得下 3 行、没有时 5 行——行区的最后一行整行在卡里
+        listOf(true to 3, false to 5).forEach { (agents, n) ->
+            val l = canvasLayout(agents)
+            val docs = l.getValue(CanvasObjectId.DOCS)
+            (0 until n).forEach { idx ->
+                val r = docRowRect(l, idx)
+                assertTrue(r.x >= docs.x && r.x + r.w <= docs.x + docs.w)
+                assertTrue(r.y >= docs.y && r.y + r.h <= docs.y + docs.h, "文档行 $idx（有 AI=$agents）越过文档堆底边")
+            }
         }
         val brief = layout.getValue(CanvasObjectId.BRIEF)
         val link = briefLinkRect(layout)
@@ -156,36 +160,42 @@ class DesktopCanvasLogicTest {
     @Test
     fun sceneGeometryAndAnchorZoomRespectChildOpenContentSize() {
         val closed = canvasScene(false)
-        assertEquals(920f, closed.width)
-        assertEquals(620f, closed.height)
+        assertEquals(992f, closed.width)
+        assertEquals(820f, closed.height)
         assertNull(closed.child)
         val open = canvasScene(true)
-        assertEquals(1262f, open.width)
-        assertEquals(660f, open.height)
-        assertEquals(CanvasRect(946f, 32f, 316f, 620f), open.child)
+        assertEquals(CANVAS_W + CANVAS_WIRE_GAP + CANVAS_CHILD_W, open.width)
+        assertEquals(CANVAS_OPEN_H, open.height)
+        assertEquals(CanvasRect(CANVAS_W + CANVAS_WIRE_GAP, 32f, CANVAS_CHILD_W, CANVAS_H), open.child)
         assertEquals(1, open.children.size)
         // 多面板：并排排列，场景宽度随面板数增长且互不重叠
         val two = canvasScene(2)
-        assertEquals(listOf(CanvasRect(946f, 32f, 316f, 620f), CanvasRect(1278f, 32f, 316f, 620f)), two.children)
-        assertEquals(1594f, two.width)
-        assertEquals(660f, two.height)
+        val firstX = CANVAS_W + CANVAS_WIRE_GAP
+        assertEquals(listOf(CanvasRect(firstX, 32f, CANVAS_CHILD_W, CANVAS_H), CanvasRect(firstX + CANVAS_CHILD_W + CANVAS_PANEL_GAP, 32f, CANVAS_CHILD_W, CANVAS_H)), two.children)
+        assertEquals(CANVAS_W + CANVAS_WIRE_GAP + CANVAS_CHILD_W * 2f + CANVAS_PANEL_GAP, two.width)
+        assertEquals(CANVAS_OPEN_H, two.height)
         val three = canvasScene(3)
         assertEquals(3, three.children.size)
-        assertEquals(1594f + 332f, three.width)
-        assertEquals(1926f, three.children.last().let { it.x + it.w })
+        assertEquals(two.width + CANVAS_CHILD_W + CANVAS_PANEL_GAP, three.width)
+        assertEquals(three.width, three.children.last().let { it.x + it.w })
+        // 两扇窗在 1440×900 里按可读下限也放不下：适配停在 0.85，多出来的靠平移（不把字缩糊）
         val gTwo = sceneGeometry(1440f, 900f, 1f, 0f, 0f, 2)
         assertEquals(two.width * gTwo.scale, gTwo.contentW, 0.01f)
-        assertTrue(gTwo.offsetX >= 0f && gTwo.offsetY >= 0f, "两个面板并排也应完整落在 1440×900 视口内")
+        assertEquals(SCENE_READABLE_MIN_SCALE, gTwo.scale, 0.001f)
+        assertTrue(gTwo.contentW > 1440f, "放不下的场景宽度必须真的超出视口，否则下一条断言没有意义")
         assertEquals(gTwo.scale, sceneScale(1440f, 900f, 1f, 2), 0.001f)
-        val gOpen = sceneGeometry(1200f, 700f, 1f, 0f, 0f, true)
-        assertTrue(gOpen.scale > 0f && gOpen.contentW == 1262f * gOpen.scale)
+        // 1600×1000 里两扇窗放得下，完整居中
+        val gTwoBig = sceneGeometry(1600f, 1000f, 1f, 0f, 0f, 2)
+        assertTrue(gTwoBig.offsetX >= 0f && gTwoBig.offsetY >= 0f, "两个面板并排应完整落在 1600×1000 视口内：${gTwoBig.contentW}×${gTwoBig.contentH}")
+        val gOpen = sceneGeometry(1600f, 1000f, 1f, 0f, 0f, true)
+        assertTrue(gOpen.scale > 0f && gOpen.contentW == open.width * gOpen.scale)
         assertTrue(gOpen.offsetX >= 0f && gOpen.offsetY >= 0f, "适配后的展开场景应完整落在视口内")
         val anchor = Offset(520f, 310f)
-        val old = sceneGeometry(1200f, 700f, 1f, 0f, 0f, true)
+        val old = sceneGeometry(1600f, 1000f, 1f, 0f, 0f, true)
         val contentX = (anchor.x - old.offsetX) / old.scale
         val contentY = (anchor.y - old.offsetY) / old.scale
-        val (z, p) = sceneZoomAtPoint(1200f, 700f, 1f, 0f, 0f, 1.25f, anchor, true)
-        val next = sceneGeometry(1200f, 700f, z, p.x, p.y, true)
+        val (z, p) = sceneZoomAtPoint(1600f, 1000f, 1f, 0f, 0f, 1.25f, anchor, true)
+        val next = sceneGeometry(1600f, 1000f, z, p.x, p.y, true)
         assertEquals(contentX, (anchor.x - next.offsetX) / next.scale, 1.5f)
         assertEquals(contentY, (anchor.y - next.offsetY) / next.scale, 1.5f)
     }
@@ -212,13 +222,15 @@ class DesktopCanvasLogicTest {
         val leftWire = canvasWire(brief, CanvasSourceZone.LEFT)
         assertEquals(CanvasWireMode.ORTHO, leftWire.mode)
         assertEquals(6, leftWire.points.size)
-        assertEquals(262f, leftWire.points[1].x, "左列走线在 x=262 走廊折向上方")
-        assertEquals(262f, leftWire.points[2].x)
+        // 走廊 = 列间空隙中线：左列右缘 280 与中列左缘 292 之间 → 286
+        assertEquals(286f, leftWire.points[1].x, "左列走线在 x=286 走廊折向上方")
+        assertEquals(286f, leftWire.points[2].x)
         assertEquals(20f, leftWire.points[2].y, "走线沿画板上方留白（32-12）")
-        assertEquals(934f, leftWire.points[4].x, "子组件左缘 12px 处下到端口")
+        assertEquals(canvasScene(true).child!!.x - 12f, leftWire.points[4].x, "子组件左缘 12px 处下到端口")
         assertEquals(direct.end, leftWire.end)
         val centerWire = canvasWire(op, CanvasSourceZone.CENTER)
-        assertEquals(630f, centerWire.points[1].x, "中列走线在 x=630 走廊折上")
+        // 中列右缘 668 与右列左缘 688 之间 → 678
+        assertEquals(678f, centerWire.points[1].x, "中列走线在 x=678 走廊折上")
         // 第二个面板的端口落到第二个子组件左缘，不复用第一面板
         val secondWire = canvasWire(doc, CanvasSourceZone.RIGHT, panelIndex = 1)
         assertEquals(canvasScene(2).children[1].x, secondWire.end.x, 0.001f)
@@ -445,22 +457,24 @@ class DesktopCanvasLogicTest {
 
     @Test
     fun canvasSceneRespectsPerPanelSpansAndClamps() {
-        // 不传跨度时与旧契约完全一致
-        assertEquals(1262f, canvasScene(1).width)
-        assertEquals(1594f, canvasScene(2).width)
+        // 不传跨度时 = 画板 + 连线间隙 26 + 标准面板
+        val firstX = CANVAS_W + CANVAS_WIRE_GAP
+        assertEquals(firstX + CANVAS_CHILD_W, canvasScene(1).width)
+        assertEquals(CANVAS_W + CANVAS_WIRE_GAP + CANVAS_CHILD_W * 2f + CANVAS_PANEL_GAP, canvasScene(2).width)
         // 自定义跨度：子面板矩形/场景宽高都随跨度走
         val custom = canvasScene(2, listOf(CanvasPanelSpan(560f, 720f), CanvasPanelSpan(400f, 500f)))
         assertEquals(
-            listOf(CanvasRect(946f, 32f, 560f, 720f), CanvasRect(946f + 560f + 16f, 32f, 400f, 500f)),
+            listOf(CanvasRect(firstX, 32f, 560f, 720f), CanvasRect(firstX + 560f + CANVAS_PANEL_GAP, 32f, 400f, 500f)),
             custom.children,
         )
-        assertEquals(946f + 560f + 16f + 400f, custom.width)
-        assertEquals(32f + 720f + 8f, custom.height)
-        // 钳制：过小面板夹到下限；场景高度仍以画板高为准（矮面板不缩场景）
+        assertEquals(firstX + 560f + CANVAS_PANEL_GAP + 400f, custom.width)
+        // 面板 720 比画板 820 矮：场景高度仍以画板高为准（矮面板不缩场景）
+        assertEquals(CANVAS_OPEN_H, custom.height)
+        // 钳制：过小面板夹到下限
         val clamped = canvasScene(1, listOf(CanvasPanelSpan(200f, 300f)))
-        assertEquals(CanvasRect(946f, 32f, CANVAS_CHILD_MIN_W, CANVAS_CHILD_MIN_H), clamped.child)
+        assertEquals(CanvasRect(firstX, 32f, CANVAS_CHILD_MIN_W, CANVAS_CHILD_MIN_H), clamped.child)
         assertEquals(CANVAS_OPEN_H, clamped.height)
-        assertEquals(946f + CANVAS_CHILD_MIN_W, clamped.width)
+        assertEquals(firstX + CANVAS_CHILD_MIN_W, clamped.width)
         assertEquals(CANVAS_CHILD_MIN_W to CANVAS_CHILD_MAX_H, canvasPanelSizeClamp(1f, 99999f))
         assertEquals(CANVAS_CHILD_MAX_W to CANVAS_CHILD_MIN_H, canvasPanelSizeClamp(99999f, 1f))
         // 文档面板默认「最大适配」尺寸，其余面板默认标准尺寸
@@ -502,47 +516,68 @@ class DesktopCanvasLogicTest {
         assertTrue(bottomGap >= 16f, "操作记录底栏文字离卡片底边至少 16dp（实测 $bottomGap）")
         assertTrue(mini.y + mini.h <= footer.y, "Git 小栏目不得压到底栏：mini=${mini.y + mini.h} footer=${footer.y}")
         assertTrue(footer.y - (mini.y + mini.h) >= 4f, "小栏目与底栏之间保留间距")
-        val rows = (0 until 6).map { opRowRect(layout, it) }
-        assertTrue(rows.last().y + rows.last().h < mini.y, "6 行操作仍完整落在小栏目上方")
+        val rows = (0 until OPS_VISIBLE_ROWS).map { opRowRect(layout, it) }
+        assertTrue(rows.last().y + rows.last().h < mini.y, "$OPS_VISIBLE_ROWS 行操作仍完整落在小栏目上方")
         // 两行 footer 文本都落在同一条基线带里（高度 16，垂直居中）
         assertEquals(OPS_FOOT_H, footer.h)
     }
 
     @Test
-    fun gitMiniKeepsTwelveDpHeaderInsetWhileSixRowsStayVisible() {
+    fun gitMiniKeepsTwelveDpHeaderInsetWhileSevenRowsStayVisible() {
         val layout = canvasLayout(hasAgents = true)
         val ops = layout.getValue(CanvasObjectId.OPS)
         val mini = gitMiniRect(layout)
-        // 栏目标题离小栏目顶边 12（上内边距 12 + 标题行 0）：原 74 高时只有 4dp，是全画板最贴边的文字。
-        assertEquals(12f + GIT_MINI_HEAD_H + 2f, gitLatestRowRect(layout, 0).y - mini.y, 0.001f, "首行提交应从 12 + 标题行 16 + 间距 2 开始")
-        assertEquals(GIT_MINI_H, 82f, "Git 小栏目应为 82 高（上 12 + 标题 16 + 2 + 两行 44 + 下 8）")
-        // 小栏目长高的 8dp 从行区下间距（8→4）与标题行（40→36）换回：6 行操作仍完整可见、不压小栏目
-        val rowsBottom = ops.y + OPS_ROWS_START + 6 * (opRowRect(layout, 0).h + 4f) - 4f
-        assertTrue(rowsBottom + OPS_ROWS_BOTTOM_GAP <= mini.y + 0.001f, "6 行操作行应完整落在小栏目上方：rowsBottom=$rowsBottom mini=${mini.y}")
-        assertEquals(12f, gitLatestRowRect(layout, 0).x - mini.x, 0.001f, "提交行与小栏目左右各留 12")
-        assertEquals(12f, mini.x + mini.w - (gitLatestRowRect(layout, 0).let { it.x + it.w }), 0.001f)
-        // 操作记录标题行上内边距 12：胶囊离卡片顶边 ≥ 12
-        assertTrue(gitPillRect(layout).y - ops.y >= 12f, "Git 胶囊离卡片顶边至少 12：${gitPillRect(layout).y - ops.y}")
+        // 栏目标题行 18 = 文字实际 17：首行提交从 内框 12 + 标题行 18 + 间距 2 开始，标题到小栏目顶边 ≥ 12
+        assertEquals(CANVAS_INNER_INSET + GIT_MINI_HEAD_H + 2f, gitLatestRowRect(layout, 0).y - mini.y, 0.001f, "首行提交应从 12 + 标题行 18 + 间距 2 开始")
+        assertEquals(GIT_MINI_H, 92f, "Git 小栏目应为 92 高（描边 1 + 上 12 + 标题 18 + 2 + 两行 44 + 下 14 + 描边 1）")
+        // 7 行操作（每行 60 = 两行文字 34 + 内框留白 12×2 取整）完整可见、不压小栏目
+        val rowsBottom = ops.y + OPS_ROWS_START + OPS_VISIBLE_ROWS * (opRowRect(layout, 0).h + 4f) - 4f
+        assertTrue(rowsBottom + OPS_ROWS_BOTTOM_GAP <= mini.y + 0.001f, "$OPS_VISIBLE_ROWS 行操作行应完整落在小栏目上方：rowsBottom=$rowsBottom mini=${mini.y}")
+        assertEquals(CANVAS_INNER_INSET, gitLatestRowRect(layout, 0).x - mini.x, 0.001f, "提交行与小栏目左右各留 12")
+        assertEquals(CANVAS_INNER_INSET, mini.x + mini.w - (gitLatestRowRect(layout, 0).let { it.x + it.w }), 0.001f)
+        // 操作记录标题行上内边距 = 外框留白 24：胶囊离卡片顶边 ≥ 24
+        assertTrue(gitPillRect(layout).y - ops.y >= CANVAS_FRAME_INSET, "Git 胶囊离卡片顶边至少 24：${gitPillRect(layout).y - ops.y}")
+    }
+
+    @Test
+    fun rowHeightsLeaveTheInnerInsetAroundRealTextHeight() {
+        // 行高 = 文字实排高度 + 内框留白 12×2，再取 4 的倍数。12sp 的字在这套字体里实排 17dp（行高写 15 压不过
+        // 字体自然行高，探针实测）——按标称行高 15 算出来的 54 / 40 落到真实只剩 10 / 11.5dp，这就是用户实拍里的贴边。
+        val singleLine = 17f
+        val twoLines = 34f
+        listOf("操作行" to OPS_ROW_H, "文档行" to DOC_ROW_H).forEach { (name, h) ->
+            val text = if (name == "操作行") twoLines else singleLine
+            assertTrue((h - text) / 2f >= CANVAS_INNER_INSET, "$name 高 $h：$text 高的文字上下各只剩 ${(h - text) / 2f}dp")
+            assertEquals(0f, h % 4f, "$name 高应是 4 的倍数：$h")
+        }
+        // 画板高正好装下 7 行操作：行区 = 7 × 60 + 6 × 4 = 444，第 8 行一行都露不出来。
+        // 纯函数不扣卡片上下各 1dp 的描边，所以量出来的行区比视图里的多 2：真实行区 = 下面这个数 − 2。
+        val ops = canvasLayout().getValue(CanvasObjectId.OPS)
+        val rowsArea = gitMiniRect(canvasLayout()).let { it.y - (ops.y + OPS_ROWS_START) } - OPS_ROWS_BOTTOM_GAP
+        val seven = OPS_VISIBLE_ROWS * OPS_ROW_H + (OPS_VISIBLE_ROWS - 1) * 4f
+        assertTrue(rowsArea - 2f >= seven, "行区放不下 $OPS_VISIBLE_ROWS 行：${rowsArea - 2f} < $seven")
+        // 第 8 行的顶边最多落在行区底边上（一行像素都不露）
+        assertTrue(rowsArea - 2f <= seven + 4f + 0.001f, "行区多到能露出第 ${OPS_VISIBLE_ROWS + 1} 行：${rowsArea - 2f} > ${seven + 4f}")
     }
 
     @Test
     fun sheetScaleGrowsSceneMovesChildrenAndWiresProportionally() {
         // 关闭面板：世界 = 画板按倍率等比放大
         val closed = canvasScene(0, sheetScale = 1.5f)
-        assertEquals(CanvasRect(0f, 0f, 1380f, 930f), closed.sheet)
-        assertEquals(1380f, closed.width)
-        assertEquals(930f, closed.height)
+        assertEquals(CanvasRect(0f, 0f, CANVAS_W * 1.5f, CANVAS_H * 1.5f), closed.sheet)
+        assertEquals(CANVAS_W * 1.5f, closed.width)
+        assertEquals(CANVAS_H * 1.5f, closed.height)
         assertEquals(1.5f, closed.sheetScale, 0.001f)
-        // 钳制：再小不到 0.6（552×372），再大不过 2（1840×1240）
-        assertEquals(552f, canvasScene(0, sheetScale = 0.1f).sheet.w)
-        assertEquals(372f, canvasScene(0, sheetScale = 0.1f).sheet.h)
-        assertEquals(1840f, canvasScene(0, sheetScale = 9f).sheet.w)
-        assertEquals(1240f, canvasScene(0, sheetScale = 9f).sheet.h)
+        // 钳制：再小不到 0.6（595×492），再大不过 2（1984×1640）
+        assertEquals(CANVAS_W * 0.6f, canvasScene(0, sheetScale = 0.1f).sheet.w)
+        assertEquals(CANVAS_H * 0.6f, canvasScene(0, sheetScale = 0.1f).sheet.h)
+        assertEquals(CANVAS_W * 2f, canvasScene(0, sheetScale = 9f).sheet.w)
+        assertEquals(CANVAS_H * 2f, canvasScene(0, sheetScale = 9f).sheet.h)
         // 展开面板：子组件从放大后的画板右缘 + 26 起排，场景高度取画板与面板的大者
         val open = canvasScene(1, sheetScale = 1.5f)
-        assertEquals(CanvasRect(0f, 32f, 1380f, 930f), open.sheet)
-        assertEquals(CanvasRect(946f + 460f, 32f, 316f, 620f), open.child)
-        assertEquals(32f + 930f + 8f, open.height, 0.001f)
+        assertEquals(CanvasRect(0f, 32f, CANVAS_W * 1.5f, CANVAS_H * 1.5f), open.sheet)
+        assertEquals(CanvasRect(CANVAS_W * 1.5f + CANVAS_WIRE_GAP, 32f, CANVAS_CHILD_W, CANVAS_H), open.child)
+        assertEquals(32f + CANVAS_H * 1.5f + 8f, open.height, 0.001f)
         // 活动连线：来源端口按倍率换算，仍落在同一张卡片上
         val layout = canvasLayout(true)
         val doc = docRowRect(layout, 0)
@@ -551,26 +586,26 @@ class DesktopCanvasLogicTest {
         assertEquals(32f + (doc.y + doc.h / 2f) * 1.5f, wire.start.y, 0.001f)
         assertEquals(open.child!!.x, wire.end.x, 0.001f)
         val left = canvasWire(briefLinkRect(layout), CanvasSourceZone.LEFT, sheetScale = 1.5f)
-        assertEquals(262f * 1.5f, left.points[1].x, 0.001f, "左列走廊随画板等比外移")
-        // 场景几何跟着走：放大后画板屏幕宽度 = 920 × 倍率 × 场景缩放
+        assertEquals(286f * 1.5f, left.points[1].x, 0.001f, "左列走廊随画板等比外移")
+        // 场景几何跟着走：放大后画板屏幕宽度 = 992 × 倍率 × 场景缩放
         val g = sceneGeometry(1600f, 900f, 1f, 0f, 0f, 0, sheetScale = 1.5f)
-        assertEquals(1380f * g.scale, g.contentW, 0.01f)
+        assertEquals(CANVAS_W * 1.5f * g.scale, g.contentW, 0.01f)
     }
 
     @Test
     fun sheetScaleFromDragLocksAspectRatioOnTheDominantAxis() {
-        // 拖右缘：只有宽在变 → 按宽定倍率（高被 920:620 锁死）
-        assertEquals(1.1f, canvasSheetScaleFromDrag(1012f, 620f, 1f), 0.001f)
+        // 拖右缘：只有宽在变 → 按宽定倍率（高被 CANVAS_W:CANVAS_H 锁死）
+        assertEquals(1.1f, canvasSheetScaleFromDrag(CANVAS_W * 1.1f, CANVAS_H, 1f), 0.001f)
         // 拖底缘：只有高在变 → 按高定倍率
-        assertEquals(1.1f, canvasSheetScaleFromDrag(920f, 682f, 1f), 0.001f)
+        assertEquals(1.1f, canvasSheetScaleFromDrag(CANVAS_W, CANVAS_H * 1.1f, 1f), 0.001f)
         // 拖角点：两向同比例 → 取宽；宽不动只有高动 → 取高
-        assertEquals(1.1f, canvasSheetScaleFromDrag(1012f, 682f, 1f), 0.001f)
-        assertEquals(1.2f, canvasSheetScaleFromDrag(920f, 744f, 1f), 0.001f)
+        assertEquals(1.1f, canvasSheetScaleFromDrag(CANVAS_W * 1.1f, CANVAS_H * 1.1f, 1f), 0.001f)
+        assertEquals(1.2f, canvasSheetScaleFromDrag(CANVAS_W, CANVAS_H * 1.2f, 1f), 0.001f)
         // 钳制到 [0.6, 2]
         assertEquals(2f, canvasSheetScaleFromDrag(4000f, 3000f, 1f), 0.001f)
         assertEquals(0.6f, canvasSheetScaleFromDrag(-500f, -400f, 1f), 0.001f)
         // 没有位移 → 倍率不变
-        assertEquals(1.3f, canvasSheetScaleFromDrag(920f * 1.3f, 620f * 1.3f, 1.3f), 0.001f)
+        assertEquals(1.3f, canvasSheetScaleFromDrag(CANVAS_W * 1.3f, CANVAS_H * 1.3f, 1.3f), 0.001f)
     }
 
     @Test
@@ -621,12 +656,12 @@ class DesktopCanvasLogicTest {
 
     @Test
     fun geometryForRectFillsViewportWithMarginAndCenters() {
-        val rect = CanvasRect(0f, 32f, 920f, 620f)
+        val rect = CanvasRect(0f, 32f, CANVAS_W, CANVAS_H)
         val g = sceneGeometryForRect(1392f, 816f, rect, marginPx = 16f, maxScale = 1.5f)
-        // 高度先到边：(816 - 32) / 620 = 1.2645 < 1.5 封顶
-        assertEquals((816f - 32f) / 620f, g.scale, 0.001f)
-        assertEquals((1392f - 920f * g.scale) / 2f, g.offsetX, 0.01f, "放大后左右居中")
-        assertEquals((816f - 620f * g.scale) / 2f - 32f * g.scale, g.offsetY, 0.01f, "上下居中（矩形自身在场景里有 y 偏移）")
+        // 高度先到边：(816 - 32) / 820 = 0.956 < 1.5 封顶
+        assertEquals((816f - 32f) / CANVAS_H, g.scale, 0.001f)
+        assertEquals((1392f - CANVAS_W * g.scale) / 2f, g.offsetX, 0.01f, "放大后左右居中")
+        assertEquals((816f - CANVAS_H * g.scale) / 2f - 32f * g.scale, g.offsetY, 0.01f, "上下居中（矩形自身在场景里有 y 偏移）")
         // 封顶：大视口里最多 1.5 倍
         assertEquals(1.5f, sceneGeometryForRect(4000f, 3000f, rect, 16f, 1.5f).scale, 0.001f)
     }
@@ -652,7 +687,8 @@ class DesktopCanvasLogicTest {
         val fitSmall = sceneGeometry(vpW, vpH, 1f, 0f, 0f, 1, listOf(CanvasPanelSpan(560f, 720f)))
         val fitBig = sceneGeometry(vpW, vpH, 1f, 0f, 0f, 1, listOf(CanvasPanelSpan(760f, 720f)))
         val fitGrowPx = 760f * fitBig.scale - 560f * fitSmall.scale
-        assertTrue(fitGrowPx < 120f, "适配缩放下拖 200dp 面板屏幕增量被适配吃掉（实测 $fitGrowPx px）——这就是原地颤动")
+        // 1600×900 里：560 面板的场景适配到 0.91，760 面板的场景撞上可读下限停在 0.85——拖 200dp 屏幕只长 138px
+        assertTrue(fitGrowPx < 160f, "适配缩放下拖 200dp 面板屏幕增量被适配吃掉（实测 $fitGrowPx px）——这就是原地颤动")
         // 锁定绝对缩放后：屏幕增量 = 跨度增量 × scale，1:1 跟手
         val lock = fitSmall.scale
         val lockedSmall = sceneGeometryAtScale(vpW, vpH, lock, 0f, 0f, 1, listOf(CanvasPanelSpan(560f, 720f)))

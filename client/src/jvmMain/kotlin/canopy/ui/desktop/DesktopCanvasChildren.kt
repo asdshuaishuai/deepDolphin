@@ -187,8 +187,9 @@ private fun ChildHeader(
     tags: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
+        // 面板外框留白 24：头部文字到面板描边 ≥ 24（留白纪律的外框档）
         Row(
-            Modifier.fillMaxWidth().padding(Space.md),
+            Modifier.fillMaxWidth().padding(CANVAS_FRAME_INSET.dp),
             verticalAlignment = Alignment.Top,
         ) {
             Box(
@@ -284,8 +285,9 @@ private fun ChildFooter(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Stroke))
+        // 外框留白 24（同 ChildHeader）
         Row(
-            Modifier.fillMaxWidth().padding(Space.md),
+            Modifier.fillMaxWidth().padding(CANVAS_FRAME_INSET.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
@@ -316,8 +318,9 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun DetailBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    // 卡内带描边的信息盒 = 内框：盒内文字到盒边 ≥ 12（d4Edge 放在 clip / border / padding 之前，语义边界才是外框）
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg))
+        modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg))
             .background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
             .padding(Space.md),
@@ -380,11 +383,11 @@ private fun DocSyncChild(
         )
         when {
             entry == null ->
-                Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(CANVAS_FRAME_INSET.dp)) {
                     D4EmptyNote(L10n.t("cmp.d4.canvas.doc.notFound", file), Modifier.fillMaxWidth())
                 }
             else -> Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.md),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(CANVAS_FRAME_INSET.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 // 同步总览留在顶部一行：这份是 N 份里的哪一份、整体同步了几份
@@ -422,13 +425,14 @@ private fun docStateColor(state: DocSyncState): Color = when (state) {
 private fun DocSyncSection(entry: DocSyncEntry, active: Boolean) {
     val shape = RoundedCornerShape(Radius.controlLg)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Palette.Inset)
+        // 内框：章节是带描边的盒子，里面的文字到盒边 ≥ 12（d4Edge / testTag 放在 padding 之前 = 外框）
+        Modifier.d4Edge(D4Edge.INNER).testTag("doc-section-${entry.file}").fillMaxWidth().clip(shape).background(Palette.Inset)
             .border(
                 Material.borderWidth,
                 if (active) Palette.Accent.copy(alpha = 0.40f).compositeOver(Palette.Stroke) else Palette.Stroke,
                 shape,
             )
-            .padding(Space.md).testTag("doc-section-${entry.file}"),
+            .padding(Space.md),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -454,7 +458,7 @@ private fun DocSyncSection(entry: DocSyncEntry, active: Boolean) {
         }
         when (entry.state) {
             DocSyncState.MISSING -> Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile))
+                Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.tile))
                     .background(Palette.Panel.copy(alpha = 0.55f))
                     .border(Material.borderWidth, Palette.StrokeHover, RoundedCornerShape(Radius.tile))
                     .padding(Space.md),
@@ -465,7 +469,7 @@ private fun DocSyncSection(entry: DocSyncEntry, active: Boolean) {
                     color = Palette.TextSecondary,
                 )
             }
-            DocSyncState.UNREADABLE -> D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
+            DocSyncState.UNREADABLE -> D4Inset(Modifier.fillMaxWidth()) {
                 IconBox(FluentIcon.Warning, size = 13.dp, tint = Palette.AmberText)
                 Spacer(Modifier.width(Space.xs))
                 Text(L10n.t("cmp.detail.docsUnreadable", entry.file), style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp), color = Palette.AmberText)
@@ -477,7 +481,8 @@ private fun DocSyncSection(entry: DocSyncEntry, active: Boolean) {
                     D4EmptyNote(L10n.t("cmp.detail.docsNoContent"), Modifier.fillMaxWidth())
                 } else {
                     Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile))
+                        // 正文凹面也是内框：正文首行到凹面边 ≥ 12
+                        Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.tile))
                             .background(Palette.BgBase.copy(alpha = 0.65f))
                             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
                             .padding(Space.md),
@@ -526,7 +531,7 @@ private fun AgentChild(
             onToggleMaximize = onToggleMaximize,
             onClose = onClose,
             )
-            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(CANVAS_FRAME_INSET.dp)) {
                 D4EmptyNote(L10n.t("cmp.d4.thread.none"), Modifier.fillMaxWidth())
             }
             ChildFooter(L10n.t("cmp.d4.canvas.agent.foot"), onClose = onClose)
@@ -558,7 +563,7 @@ private fun AgentChild(
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                .padding(Space.md),
+                .padding(CANVAS_FRAME_INSET.dp),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text(
@@ -568,7 +573,7 @@ private fun AgentChild(
             )
             // 运行摘要：步骤条 + 完成步数/总步数 + 说明
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
+                Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
                     .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
                     .padding(Space.md),
                 verticalAlignment = Alignment.CenterVertically,
@@ -708,7 +713,7 @@ private fun stepDescription(st: AgentStepState): String = when (st) {
 private fun PermissionBoxV5(pending: PendingPermission, onDecide: (choice: String, optionId: String?) -> Unit) {
     val shape = RoundedCornerShape(Radius.controlLg)
     Column(
-        Modifier.fillMaxWidth().clip(shape)
+        Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(shape)
             .background(Palette.Amber.copy(alpha = 0.08f).compositeOver(Palette.Inset))
             .border(Material.borderWidth, Palette.Amber.copy(alpha = 0.46f), shape)
             .padding(Space.md),
@@ -723,7 +728,8 @@ private fun PermissionBoxV5(pending: PendingPermission, onDecide: (choice: Strin
                 color = Palette.AmberText, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
+        // 请求正文也是带描边的内框：上下留白 12（原 8 不够内框档）
+        D4Inset(Modifier.fillMaxWidth()) {
             Text(
                 pending.toolTitle.ifBlank { L10n.t("cmp.d4.thread.permission") },
                 style = Type.label.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 15.sp),
@@ -774,7 +780,7 @@ private fun ResolvedDecisionBox(choice: String) {
     }
     val desc = if (allow) L10n.t("cmp.d4.canvas.agent.resolvedAllow") else L10n.t("cmp.d4.canvas.agent.resolvedDeny")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.tile))
+        Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.tile))
             .background(Palette.Inset)
             .border(Material.borderWidth, Palette.StrokeHover, RoundedCornerShape(Radius.tile))
             .padding(Space.md),
@@ -833,16 +839,18 @@ private fun GitChild(
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                .padding(Space.md),
+                .padding(CANVAS_FRAME_INSET.dp),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             if (!showForm) {
                 // 工作区摘要：分支名/状态/计数都挤在一行，分支组必须 let 出右侧计数（英文标签比中文宽约 40%，
                 // 旧写法固定 widthIn(max=96) 会把计数挤出卡片或截断）；分支名在组内可收缩省略，计数永远完整靠右。
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
+                    // 内框：摘要是带描边的行，行内文字到行边 ≥ 12（d4Edge / testTag 都放在 padding 之前 = 外框）
+                    Modifier.d4Edge(D4Edge.INNER).testTag("git-summary-row").fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg))
+                        .background(Palette.Inset)
                         .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-                        .padding(Space.md).testTag("git-summary-row"),
+                        .padding(Space.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
@@ -968,7 +976,7 @@ private fun GitChild(
                         val active = commitType == t
                         val chipInteraction = remember(t) { MutableInteractionSource() }
                         Box(
-                            Modifier.height(24.dp).clip(RoundedCornerShape(Radius.tile))
+                            Modifier.d4Edge(D4Edge.CONTROL).height(24.dp).clip(RoundedCornerShape(Radius.tile))
                                 .background(if (active) Palette.Accent.copy(alpha = 0.14f) else Palette.Inset)
                                 .border(
                                     Material.borderWidth,
@@ -1020,7 +1028,7 @@ private fun GitChild(
                     color = Palette.TextSecondary,
                 )
                 if (status.clean == true) {
-                    D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
+                    D4Inset(Modifier.fillMaxWidth()) {
                         IconBox(FluentIcon.Info, size = 13.dp, tint = Palette.AmberText)
                         Spacer(Modifier.width(Space.xs))
                         Text(L10n.t("cmp.d4.canvas.git.commitClean"), style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp), color = Palette.AmberText)
@@ -1064,7 +1072,7 @@ private fun GitChild(
 @Composable
 private fun GitFeedbackBox(fb: CanvasGitFeedback) {
     val ok = fb.ok
-    D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
+    D4Inset(Modifier.fillMaxWidth()) {
         IconBox(if (ok) FluentIcon.CheckmarkCircle else FluentIcon.Warning, size = 13.dp, tint = if (ok) Palette.GreenText else Palette.AmberText)
         Spacer(Modifier.width(Space.xs))
         Text(
@@ -1102,8 +1110,8 @@ private fun GitActionRow(
         else -> Palette.Stroke
     }
     Row(
-        // 40 高 + 左右 12：单行文字到行框四边 ≥ 12dp（3 个 4dp 单位）；原 36 高时上下只有 10.5。
-        Modifier.fillMaxWidth().height(40.dp).clip(shape).background(bg)
+        // 行高 44 + 左右 12：12sp 的字实际排出来 17 高，到行框四边 ≥ 12（内框留白）——原 40 高时上下只有 11.5。
+        Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().height(44.dp).clip(shape).background(bg)
             .border(Material.borderWidth, border, shape)
             .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
@@ -1186,10 +1194,10 @@ private fun GitTreeChild(
                 failed != null -> {
                     Column(
                         Modifier.fillMaxWidth().verticalScroll(scroll)
-                            .padding(Space.md),
+                            .padding(CANVAS_FRAME_INSET.dp),
                         verticalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
-                        D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
+                        D4Inset(Modifier.fillMaxWidth()) {
                             IconBox(FluentIcon.Warning, size = 13.dp, tint = Palette.AmberText)
                             Spacer(Modifier.width(Space.xs))
                             Text(
@@ -1202,14 +1210,14 @@ private fun GitTreeChild(
                     }
                 }
                 gitLogState is LoadState.Loading && tree == null -> {
-                    Box(Modifier.fillMaxSize().padding(Space.md)) {
+                    Box(Modifier.fillMaxSize().padding(CANVAS_FRAME_INSET.dp)) {
                         D4EmptyNote(L10n.t("cmp.d4.canvas.tree.loading"), Modifier.fillMaxWidth())
                     }
                 }
                 tree == null || rows.isEmpty() -> {
                     Column(
                         Modifier.fillMaxWidth().verticalScroll(scroll)
-                            .padding(Space.md),
+                            .padding(CANVAS_FRAME_INSET.dp),
                         verticalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
                         D4EmptyNote(L10n.t("cmp.d4.canvas.tree.empty"), Modifier.fillMaxWidth())
@@ -1220,9 +1228,9 @@ private fun GitTreeChild(
                     // 摘要 + 图例固定；下方提交列表滚动
                     Column(
                         Modifier.fillMaxWidth()
-                            .padding(start = Space.md, end = Space.md, top = Space.md),
+                            .padding(start = CANVAS_FRAME_INSET.dp, end = CANVAS_FRAME_INSET.dp, top = CANVAS_FRAME_INSET.dp),
                     ) {
-                        // 分支/标签/排序一行：分支组占左并可省略，右侧排序文案始终完整（英文下三者合计会超过 316 面板）。
+                        // 分支/标签/排序一行：分支组占左并可省略，右侧排序文案始终完整（英文下三者合计会超过面板内宽）。
                         Row(
                             Modifier.fillMaxWidth().height(22.dp).testTag("tree-summary-row"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1267,7 +1275,17 @@ private fun GitTreeChild(
                         }
                         Spacer(Modifier.height(Space.xs))
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+                    // 提交列表是一张带描边的内嵌卡（内框）：行内文字到卡边 ≥ 12，卡到面板外框 24。
+                    // 卡自己滚动：d4Edge 放在 clip / border / padding 之前，语义边界 = 卡的外框；滚动时行从卡边下走过，
+                    // 判据对「边框容器自己在滚动」的情形不量滚动轴方向的距离（见 textKeepsItsDistanceFromEdges）。
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).padding(horizontal = CANVAS_FRAME_INSET.dp)
+                            .d4Edge(D4Edge.INNER)
+                            .clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
+                            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
+                            .verticalScroll(scroll)
+                            .padding(vertical = Space.sm),
+                    ) {
                         Column(Modifier.fillMaxWidth()) {
                             val rowH = 44.dp
                             Box(Modifier.fillMaxWidth()) {
@@ -1288,11 +1306,12 @@ private fun GitTreeChild(
                                     modifier = Modifier.width(54.dp).height(rowH * rows.size),
                                 )
                             }
+                            // 列表说明在卡内最底下：左缘与提交文字的起点对齐（提交行的 start 56 = 图谱列 54 让 2），到卡边 ≥ 12
                             Text(
                                 L10n.t("cmp.d4.canvas.tree.note"),
                                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                 color = Palette.TextSecondary,
-                                modifier = Modifier.padding(Space.md),
+                                modifier = Modifier.padding(start = 56.dp, end = Space.md, top = Space.sm, bottom = Space.sm),
                             )
                         }
                     }
@@ -1454,12 +1473,13 @@ private fun BranchSnapshotSection(snapshot: List<GitTreeRow>) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         SectionLabel(L10n.t("cmp.d4.canvas.tree.branchHeads"))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
+            // 内框：整组是一张带描边的卡，首末行的文字到卡边 ≥ 12 → 行高 60（两行文字 34 + 12×2 + 取整）
+            Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Inset)
                 .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg)),
         ) {
             snapshot.forEach { row ->
                 Row(
-                    Modifier.fillMaxWidth().height(40.dp).padding(horizontal = Space.md),
+                    Modifier.fillMaxWidth().height(60.dp).padding(horizontal = Space.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {
@@ -1506,7 +1526,7 @@ private fun OpDetailChild(
             onToggleMaximize = onToggleMaximize,
             onClose = onClose,
             )
-            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.md)) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(CANVAS_FRAME_INSET.dp)) {
                 D4EmptyNote(L10n.t("cmp.d4.canvas.op.empty"), Modifier.fillMaxWidth())
             }
             ChildFooter(L10n.t("cmp.d4.canvas.op.detailFoot"), onClose = onClose)
@@ -1527,7 +1547,7 @@ private fun OpDetailChild(
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                .padding(Space.md),
+                .padding(CANVAS_FRAME_INSET.dp),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text(
@@ -1607,7 +1627,7 @@ private fun BriefChild(
         )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                .padding(Space.md),
+                .padding(CANVAS_FRAME_INSET.dp),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text(
@@ -1616,7 +1636,7 @@ private fun BriefChild(
                 color = Palette.TextSecondary,
             )
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg))
+                Modifier.d4Edge(D4Edge.INNER).fillMaxWidth().clip(RoundedCornerShape(Radius.controlLg))
                     .background(Palette.Inset)
                     .border(Material.borderWidth, Palette.StrokeHover, RoundedCornerShape(Radius.controlLg))
                     .padding(Space.md),
@@ -1641,7 +1661,7 @@ private fun BriefChild(
                     val on = idx in selectedFocus
                     val chipInteraction = remember(idx) { MutableInteractionSource() }
                     Box(
-                        Modifier.height(24.dp).clip(RoundedCornerShape(Radius.tile))
+                        Modifier.d4Edge(D4Edge.CONTROL).height(24.dp).clip(RoundedCornerShape(Radius.tile))
                             .background(if (on) Palette.Accent.copy(alpha = 0.14f) else Palette.Inset)
                             .border(
                                 Material.borderWidth,

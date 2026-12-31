@@ -47,6 +47,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -94,6 +96,20 @@ enum class D4SkinFlavor {
     FLUENT, GLASS, LIQUID, NEUMORPH, CLAY, NEOBRUTAL, BRUTAL,
     Y2K, FRUTIGER, AQUA, AERO, SKEUO, VERNACULAR, MINIMAL,
 }
+
+/**
+ * 边框容器的类别——**只给判据用**：`DesktopCanvasUiTest.textKeepsItsDistanceFromEdges` 在真实组件树上逐个文字找最近的
+ * 边框容器，量它到边框的距离。外框 = 卡片 / 面板 / 画板（≥ [CANVAS_FRAME_INSET]）；内框 = 卡内带边框或底色的
+ * 行 / 格子 / 信息盒（≥ [CANVAS_INNER_INSET]）；控件 = 胶囊 / 标签 / 按钮 / 输入框——自带描边或底色、字在形里居中，
+ * 它的形就是它的留白，不计。**没有描边底色的文字链接不算控件**：它是躺在卡片上的文字，照外框量（用户 2026-12-31
+ * 红框圈的正是这种链接贴着卡片底边）。
+ * 新画一种带边框的容器时在这里挂一个类别——不挂就等于对这条纪律说「我没想清楚」，判据会把它漏掉。
+ */
+enum class D4Edge { FRAME, INNER, CONTROL }
+
+val D4EdgeKey = SemanticsPropertyKey<D4Edge>("D4Edge")
+
+fun Modifier.d4Edge(edge: D4Edge): Modifier = semantics { this[D4EdgeKey] = edge }
 
 fun d4SkinFlavor(id: String = Skins.current.id): D4SkinFlavor = when (id) {
     "fluent" -> D4SkinFlavor.FLUENT
@@ -184,7 +200,7 @@ fun D4Avatar(name: String, modifier: Modifier = Modifier, size: Dp = 28.dp, dimm
     }
     val shape = RoundedCornerShape(Radius.controlLg)
     Box(
-        modifier.size(size).clip(shape)
+        modifier.size(size).d4Edge(D4Edge.CONTROL).clip(shape)
             .background(if (dimmed) Palette.Red.copy(alpha = 0.14f) else base.copy(alpha = 0.14f))
             .border(Material.borderWidth, if (dimmed) Palette.Red.copy(alpha = 0.35f) else base.copy(alpha = 0.28f), shape),
         contentAlignment = Alignment.Center,
@@ -218,6 +234,9 @@ fun D4Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Palett
 fun D4Card(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    // 默认留白仍是 16：D4Card 是全应用的通用面板卡（总览 / 里程碑 / 偏好 / 命令面板），画布留白纪律这一批只收了画布
+    // （画布物件走 D4Object = 外框 24）。把这些页面也收到 24 要连固定高度一起重排，另开一批；这里先挂上类别，
+    // 届时 textKeepsItsDistanceFromEdges 的量法直接可用。
     padding: PaddingValues = PaddingValues(Space.lg),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     highlighted: Boolean = false,
@@ -271,6 +290,7 @@ fun D4Card(
     }
     Column(
         modifier
+            .d4Edge(D4Edge.FRAME)
             .focusRing(enabled = interactive, radius = Radius.panel)
             .graphicsLayer {
                 val liftValue = lift.value
@@ -320,7 +340,7 @@ fun D4Card(
 fun D4Object(
     modifier: Modifier = Modifier,
     accentStroke: Boolean = false,
-    padding: PaddingValues = PaddingValues(Space.md),
+    padding: PaddingValues = PaddingValues(CANVAS_FRAME_INSET.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(Radius.panel)
@@ -331,7 +351,9 @@ fun D4Object(
         else -> Palette.Stroke
     }
     Column(
+        // d4Edge 放在 padding 之前：语义边界 = 卡片外框（含内边距），判据量的是「文字到卡片边框」
         modifier
+            .d4Edge(D4Edge.FRAME)
             .skinShadow(Radius.panel)
             .clip(shape)
             .background(Palette.Card)
@@ -379,6 +401,7 @@ fun D4Tag(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolea
     }
     Row(
         modifier
+            .d4Edge(D4Edge.CONTROL)
             .clip(Badge.pillShape)
             .background(bg)
             .then(if (border != Color.Transparent) Modifier.border(Material.borderWidth, border, Badge.pillShape) else Modifier)
@@ -432,6 +455,7 @@ fun D4PillButton(
     )
     Row(
         modifier
+            .d4Edge(D4Edge.CONTROL)
             .height(height)
             .focusRing(enabled = enabled, radius = Radius.controlLg)
             .toneFill(bg, Radius.controlLg)
@@ -520,6 +544,7 @@ fun D4ToolButton(
     )
     Row(
         modifier
+            .d4Edge(D4Edge.CONTROL)
             .height(size)
             .focusRing(enabled = enabled, radius = Radius.controlLg)
             .then(if (description.isNotBlank()) Modifier.semantics { contentDescription = description } else Modifier)
@@ -796,12 +821,13 @@ fun D4DotGrid(modifier: Modifier = Modifier) {
 @Composable
 fun D4Inset(
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(horizontal = Space.md, vertical = Space.sm),
+    padding: PaddingValues = PaddingValues(CANVAS_INNER_INSET.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(Radius.controlLg)
     Row(
         modifier
+            .d4Edge(D4Edge.INNER)
             .clip(shape)
             .background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
@@ -844,6 +870,7 @@ fun D4MiniButton(
     )
     Row(
         modifier
+            .d4Edge(D4Edge.CONTROL)
             .height(height)
             .focusRing(enabled = enabled, radius = Radius.controlLg)
             .toneFill(bg, Radius.controlLg)
@@ -906,6 +933,7 @@ fun D4TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
+            .d4Edge(D4Edge.CONTROL)
             .clip(shape)
             .background(if (enabled) Palette.Inset else Palette.Panel)
             .border(Material.borderWidth, borderColor, shape)
@@ -945,7 +973,7 @@ fun D4TextField(
 @Composable
 fun D4Keycap(text: String, modifier: Modifier = Modifier) {
     Box(
-        modifier.clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
+        modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
             .padding(horizontal = Space.xs, vertical = 1.dp),
     ) {

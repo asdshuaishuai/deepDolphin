@@ -1,7 +1,7 @@
-// DesktopV4Canvas.kt —— v0.5 仓库任务画布：920×620 三列白板（左 232 / 中 352 / 右 256）。
+// DesktopV4Canvas.kt —— v0.5 仓库任务画布：992×820 三列白板（左 256 / 中 376 / 右 280，外框留白 24）。
 //
 // 【布局契约】所有物件矩形来自 DesktopLogic.canvasLayout(hasAgents)（纯函数，判据守门）；
-// 子组件在画板右侧 316×620 就地展开（不弹窗），连线点与窗口几何来自 DesktopCanvasLogic。
+// 子组件在画板右侧 340×820 就地展开（不弹窗），连线点与窗口几何来自 DesktopCanvasLogic。
 // 【动作只走真实引擎/Agent 通道】更新、Git 操作、项目说明、权限按钮全部经 AppModel / AcpPermissionCenter。
 // 【数据纪律】不伪造提交哈希、步骤比例或文档正文：缺字段显示「?」/空态；Git Tree 只消费引擎 git log --json。
 // 【主题】颜色 / 字号 / 圆角 / 材质一律从 Palette / Type / Radius / Material 取，随 14 套皮肤切换。
@@ -544,11 +544,12 @@ fun DesktopCanvasPage(
         }
         Spacer(Modifier.height(Space.sm))
 
-        // ── 画布舞台（圆角外框 + 点阵 + 场景：根画板 920×620 + 右侧 316 子组件）──
+        // ── 画布舞台（圆角外框 + 点阵 + 场景：根画板 992×820 + 右侧 340 子组件）──
         val flavor = d4SkinFlavor()
         val worldShape = RoundedCornerShape(Radius.overlay)
         Box(
-            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Radius.panel))
+            // 舞台 = 画布的边框容器（外框档）：落在它上面、不在任何卡片里的文字（底部提示）到舞台边 ≥ 24
+            Modifier.weight(1f).fillMaxWidth().testTag("canvas-stage").d4Edge(D4Edge.FRAME).clip(RoundedCornerShape(Radius.panel))
                 .background(if (flavor.isGlassy()) Palette.BgBase.copy(alpha = 0.45f) else Palette.BgBase)
                 .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.panel))
                 .clipToBounds()
@@ -629,9 +630,9 @@ fun DesktopCanvasPage(
                 val maximizedKey = maximizedKeyState.value
                 val boardMaximized = maximizedKey == CANVAS_BOARD_KEY
                 if (maximizedKey == null || boardMaximized) {
-                // ── 根画板：内容固定按 920×620 排版，外框按用户拖拽的等比倍率（sheetScale）撑大 ──
+                // ── 根画板：内容固定按 992×820 排版，外框按用户拖拽的等比倍率（sheetScale）撑大 ──
                 Box(
-                    Modifier.testTag("canvas-sheet")
+                    Modifier.testTag("canvas-sheet").d4Edge(D4Edge.FRAME)
                         // 尺寸 / 位置只在布局期读 sheetScale：拖拽调画板不重组卡片树，只重走这一处 layout。
                         .offset { IntOffset(0, sheetTop.roundToPx()) }
                         .layout { measurable, constraints ->
@@ -646,7 +647,7 @@ fun DesktopCanvasPage(
                         .border(Material.borderWidth, Palette.Stroke, worldShape),
                 ) {
                     Box(
-                        // requiredSize：无视外框传下来的（可能更小的）约束，内容永远是 920×620 的设计坐标；
+                        // requiredSize：无视外框传下来的（可能更小的）约束，内容永远是 992×820 的设计坐标；
                         // 绘制层等比放大——文字按最终倍率重新栅格化（不糊），卡片不重排。
                         Modifier.requiredSize(CANVAS_W.dp, CANVAS_H.dp)
                             .graphicsLayer {
@@ -890,7 +891,7 @@ fun DesktopCanvasPage(
                 L10n.t("cmp.d4.canvas.stageHint"),
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp),
                 color = Palette.TextSecondary,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Space.md),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CANVAS_FRAME_INSET.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1019,7 +1020,7 @@ private fun CanvasToolLabel(text: String, icon: FluentIcon, onClick: () -> Unit)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
-        Modifier.height(26.dp).clip(RoundedCornerShape(Radius.tile))
+        Modifier.d4Edge(D4Edge.CONTROL).height(26.dp).clip(RoundedCornerShape(Radius.tile))
             .background(if (hovered) Palette.RowSurface else Color.Transparent)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -1050,8 +1051,9 @@ private fun CanvasSheetHeader(
     boardMaximized: Boolean = false,
     onToggleMaximize: () -> Unit = {},
 ) {
+    // 顶 12 + 64 高的行（36 高的文字块居中 → 离画板上沿 26）；卡片从 84 起（行底 76 + 8）
     Row(
-        Modifier.fillMaxWidth().height(64.dp).padding(horizontal = Space.xxl),
+        Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp).padding(horizontal = CANVAS_FRAME_INSET.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         D4Avatar(repoName, size = 32.dp)
@@ -1221,7 +1223,7 @@ private fun UpdateRailCard(
     onStop: () -> Unit,
     onOpenPrefs: () -> Unit,
 ) {
-    D4Object(Modifier.fillMaxSize(), accentStroke = busy, padding = PaddingValues(Space.md)) {
+    D4Object(Modifier.fillMaxSize(), accentStroke = busy) {
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             D4Eyebrow("RAIL · " + L10n.t("cmp.d4.canvas.next"))
             Spacer(Modifier.weight(1f))
@@ -1311,7 +1313,9 @@ private fun RailActionRow(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(Radius.controlLg))
+        // 行高 60 = 上 13 + 两行文字 34 + 下 13：12sp 的字在这套字体里实际排出来是 17dp 高（行高写 15/16 都压不过
+        // 字体的自然行高，探针实测），按标称行高算 56 落到真实只剩 11dp。两行 34 + 内框留白 12×2 = 58，取 4 的倍数。
+        Modifier.fillMaxWidth().height(60.dp).d4Edge(D4Edge.INNER).clip(RoundedCornerShape(Radius.controlLg))
             .background(if (hovered && enabled) Palette.RowSurface.copy(alpha = 0.9f) else Palette.RowSurface)
             .border(Material.borderWidth, if (hovered && enabled) Palette.StrokeHover else Palette.Stroke, RoundedCornerShape(Radius.controlLg))
             .hoverable(interaction, enabled = enabled)
@@ -1335,7 +1339,7 @@ private fun RailActionRow(
 
 @Composable
 private fun GraphPortalCard(project: Project?, onOpenGraph: (GraphKind) -> Unit) {
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
+    D4Object(Modifier.fillMaxSize().testTag("portal-card")) {
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             D4Eyebrow("PORTAL · " + L10n.t("cmp.d4.canvas.portalSub"))
         }
@@ -1362,7 +1366,7 @@ private fun GraphPortalCard(project: Project?, onOpenGraph: (GraphKind) -> Unit)
                     }
                 }
             }
-            Spacer(Modifier.width(Space.sm))
+            Spacer(Modifier.width(CANVAS_INNER_INSET.dp))
             Column(Modifier.weight(1f)) {
                 Text(L10n.t("cmp.d4.canvas.graphTitle"), style = Type.card.copy(fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 Spacer(Modifier.height(2.dp))
@@ -1374,9 +1378,10 @@ private fun GraphPortalCard(project: Project?, onOpenGraph: (GraphKind) -> Unit)
                 )
             }
         }
-        // 两条链接与卡片内容左缘对齐、间距统一 12dp；上下各留 4dp，不再贴着说明文字和卡片底边。
+        // 两条链接与卡片内容左缘对齐、间距统一 12dp；上下各留 4dp。链接是没有描边的文字，按外框量：
+        // 文字 17 + 行内上下各 1 → 行高 20 才让字到卡片底边正好是外框留白 24 以上（16 高时字会溢出行框 1.5dp）。
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp).height(16.dp),
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp).height(20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1436,14 +1441,15 @@ private fun BriefNoteCard(onBrief: () -> Unit) {
     val linkInteraction = remember { MutableInteractionSource() }
     val linkHovered by linkInteraction.collectIsHoveredAsState()
     Box(
-        Modifier.fillMaxSize().testTag("note-card").graphicsLayer { rotationZ = rotation.value }
+        Modifier.fillMaxSize().testTag("note-card").d4Edge(D4Edge.FRAME).graphicsLayer { rotationZ = rotation.value }
             .skinShadow(Radius.panel).clip(shape)
             .background(Palette.Amber.copy(alpha = 0.07f).compositeOver(Palette.Card))
             .border(Material.borderWidth, Palette.Amber.copy(alpha = 0.22f), shape)
-            .padding(Space.md),
+            .padding(CANVAS_FRAME_INSET.dp),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 眉标行 18 = 文字实际 17：16 高时字上下各溢出 0.5，到卡片顶边只剩 23.5
+            Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 D4Eyebrow("NOTE · " + L10n.t("cmp.d4.canvas.embedAction"), Modifier.testTag("note-eyebrow"))
             }
             Text(L10n.t("cmp.d4.canvas.brief"), style = Type.label.copy(fontWeight = FontWeight.Bold, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1)
@@ -1495,9 +1501,9 @@ private fun StampCardV4(receipt: canopy.engine.UpdateReceipt?, busy: Boolean, la
     }
     val shape = RoundedCornerShape(Radius.controlLg)
     Row(
-        Modifier.fillMaxSize().clip(shape).background(Palette.Card)
+        Modifier.fillMaxSize().d4Edge(D4Edge.FRAME).clip(shape).background(Palette.Card)
             .border(Material.borderWidth, if (stamp.tone == StampTone.IDLE) Palette.Stroke else tone.copy(alpha = 0.45f), shape)
-            .padding(horizontal = Space.md),
+            .padding(horizontal = CANVAS_FRAME_INSET.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1544,7 +1550,7 @@ internal fun CanvasTag(text: String, color: Color, solid: Boolean = false, modif
     }
     val border = if (solid || neutral) Color.Transparent else color.copy(alpha = 0.42f)
     Row(
-        modifier.clip(RoundedCornerShape(999.dp)).background(bg)
+        modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(999.dp)).background(bg)
             .then(if (border != Color.Transparent) Modifier.border(Material.borderWidth, border, RoundedCornerShape(999.dp)) else Modifier)
             .padding(horizontal = Space.xs, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1603,14 +1609,11 @@ private fun OperationLogPanel(
     onLatestRow: (hash: String, index: Int) -> Unit,
     onGitTreeLink: () -> Unit,
 ) {
-    D4Object(
-        Modifier.fillMaxSize().testTag("ops-card"),
-        // 底部 16：底栏文字的视觉底边离卡片边框更远（与顶部 12 + 标题行留白平衡）；
-        // Git 小栏目的位置由 gitMiniRect 钉住，这里多出的 4dp 从底栏上方间距（8→4）里等量换回来。
-        padding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
-    ) {
-        // 标题行（固定 36 高，和纯函数里的 OPS_ROWS_START 对齐；40→36 让出 4dp 给 Git 小栏目的上内边距）
-        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+    // 四边 24（D4Object 默认）：与纯函数里的 OPS_PAD_* 同值，gitMiniRect / opRowRect / opsFooterRect 钉在它上面
+    D4Object(Modifier.fillMaxSize().testTag("ops-card")) {
+        // 标题行（固定 40 高，和纯函数里的 OPS_HEAD_H / OPS_ROWS_START 对齐）：标题 13sp 实排 19 + 间距 2 + 副标 17 = 38，
+        // 36 高时这一列上下各被切 1dp；40 让它放得下且字到卡片顶边 ≥ 外框留白 24。
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(26.dp).clip(RoundedCornerShape(Radius.tile)).background(Palette.Accent.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
@@ -1663,7 +1666,7 @@ private fun OperationLogPanel(
                 val interaction = remember(f) { MutableInteractionSource() }
                 val hovered by interaction.collectIsHoveredAsState()
                 Row(
-                    Modifier.height(22.dp).clip(RoundedCornerShape(Radius.tile))
+                    Modifier.height(22.dp).d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.tile))
                         .background(
                             when {
                                 selected -> Palette.RowSurface
@@ -1698,7 +1701,7 @@ private fun OperationLogPanel(
             }
         }
         Spacer(Modifier.height(8.dp))
-        // 操作行（剩余高度，可滚动；固定 46 高 / 4 间距，与 opRowRect 对齐）
+        // 操作行（剩余高度，可滚动；固定 OPS_ROW_H 高 / 4 间距，与 opRowRect 对齐）
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1715,7 +1718,7 @@ private fun OperationLogPanel(
                 }
             }
         }
-        // Git 最新提交小栏目（固定 82 高，和 gitMiniRect 对齐）；行区到小栏目 4dp（OPS_ROWS_BOTTOM_GAP 同值）
+        // Git 最新提交小栏目（固定 92 高，和 gitMiniRect / GIT_MINI_H 同值）；行区到小栏目 4dp（OPS_ROWS_BOTTOM_GAP 同值）
         Spacer(Modifier.height(OPS_ROWS_BOTTOM_GAP.dp))
         GitMiniSection(
             project = project,
@@ -1752,7 +1755,7 @@ private fun GitStatusPill(project: Project?, busy: Boolean, onClick: () -> Unit)
     } ?: (null to null)
     val label = if (mod != null && untracked != null) L10n.t("cmp.d4.canvas.gitPill", mod, untracked) else "git · ${mod ?: "?"} / ${untracked ?: "?"}"
     Row(
-        Modifier.width(176.dp).height(24.dp).clip(RoundedCornerShape(999.dp))
+        Modifier.d4Edge(D4Edge.CONTROL).width(176.dp).height(24.dp).clip(RoundedCornerShape(999.dp))
             .background(Palette.Amber.copy(alpha = 0.10f))
             .border(Material.borderWidth, Palette.Amber.copy(alpha = 0.38f), RoundedCornerShape(999.dp))
             .hoverable(interaction, enabled = enabled)
@@ -1805,7 +1808,7 @@ private fun CanvasOpRowView(row: CanvasOpRow, selected: Boolean, onClick: () -> 
     }
     val shape = RoundedCornerShape(Radius.controlLg)
     Box(
-        Modifier.fillMaxWidth().height(46.dp).clip(shape).background(bg)
+        Modifier.fillMaxWidth().height(OPS_ROW_H.dp).d4Edge(D4Edge.INNER).clip(shape).background(bg)
             .border(Material.borderWidth, border, shape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -1878,11 +1881,12 @@ private fun GitMiniSection(
     val linkHovered by interaction.collectIsHoveredAsState()
     Column(
         // testTag 放在 padding 之前：语义边界 = 小栏目外框（含内边距），判据才能量「标题到顶边」的距离。
-        Modifier.fillMaxWidth().height(GIT_MINI_H.dp).testTag("git-mini").clip(shape).background(Palette.Inset)
+        Modifier.fillMaxWidth().height(GIT_MINI_H.dp).d4Edge(D4Edge.INNER).testTag("git-mini").clip(shape).background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
-            .padding(start = Space.md, end = Space.md, top = Space.md, bottom = Space.sm),
+            .padding(start = CANVAS_INNER_INSET.dp, end = CANVAS_INNER_INSET.dp, top = CANVAS_INNER_INSET.dp, bottom = 14.dp),
     ) {
-        Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 标题行 18 = 文字实际 17（16 高时字溢出 0.5，到小栏目顶边只剩 11.5）
+        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBox(FluentIcon.BranchFork, size = 10.dp, tint = Palette.TextSecondary)
             Spacer(Modifier.width(4.dp))
             Text(
@@ -1969,7 +1973,7 @@ private fun AgentLaneCard(
     onStop: () -> Unit,
     onOpenRun: (run: CanvasAgentRun, index: Int) -> Unit,
 ) {
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
+    D4Object(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(18.dp).testTag("exec-header-row"), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Ai.copy(alpha = 0.16f)),
@@ -2007,10 +2011,10 @@ private fun AgentLaneCard(
         if (runs.isEmpty()) {
             Spacer(Modifier.height(Space.xs))
             Row(
-                Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(Radius.controlLg))
+                Modifier.fillMaxWidth().weight(1f).d4Edge(D4Edge.INNER).clip(RoundedCornerShape(Radius.controlLg))
                     .background(Palette.BgBase)
                     .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-                    .padding(horizontal = Space.md, vertical = Space.xs),
+                    .padding(CANVAS_INNER_INSET.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
@@ -2053,15 +2057,17 @@ private fun AgentRunCard(run: CanvasAgentRun, selected: Boolean, onClick: () -> 
         run.status == canopy.ai.AiOperationStatus.RUNNING -> Palette.Ai.copy(alpha = 0.34f)
         else -> Palette.Stroke
     }
+    // 卡高 78 = 内框留白 12×2 + 标题行 18 + 说明 17(+1) + 底行 18；74 高时底行（15）装不下 17 的字，
+    // 「打开」到卡片底边只剩 11。
     Column(
-        Modifier.fillMaxWidth().height(74.dp).clip(shape)
+        Modifier.fillMaxWidth().height(AGENT_CARD_H.dp).d4Edge(D4Edge.INNER).clip(shape)
             .background(if (hovered) Palette.RowSurface else Palette.Inset)
             .border(Material.borderWidth, border, shape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(Space.md),
     ) {
-        Row(Modifier.fillMaxWidth().height(17.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 run.title,
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold),
@@ -2077,7 +2083,7 @@ private fun AgentRunCard(run: CanvasAgentRun, selected: Boolean, onClick: () -> 
             modifier = Modifier.padding(top = 1.dp),
         )
         Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth().height(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             AgentStepBars(states, Modifier.weight(1f), height = 3.dp)
             Text(
                 L10n.t("cmp.d4.canvas.exec.open"),
@@ -2097,7 +2103,7 @@ private fun DocsStackCard(
     onOpenDoc: (entry: DocSyncEntry, index: Int) -> Unit,
 ) {
     val synced = docSyncSyncedCount(entries)
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
+    D4Object(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             D4Eyebrow("STACK · " + L10n.t("cmp.d4.canvas.docsShort"))
             Spacer(Modifier.weight(1f))
@@ -2109,8 +2115,7 @@ private fun DocsStackCard(
                 )
             }
         }
-        // 2 而不是 4：有 AI 时文档堆只有 135 高，上内边距 10→12 多出的 2dp 从这里换回，三行文档仍完整放下。
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(Space.sm))
         when {
             entries.isEmpty() -> {
                 D4EmptyNote(L10n.t("cmp.d4.canvas.docsNone"), Modifier.fillMaxWidth())
@@ -2125,7 +2130,7 @@ private fun DocsStackCard(
                     val hovered by interaction.collectIsHoveredAsState()
                     val selected = entry.file in activeDocs
                     Row(
-                        Modifier.fillMaxWidth().height(21.dp).clip(RoundedCornerShape(Radius.tile))
+                        Modifier.fillMaxWidth().height(DOC_ROW_H.dp).d4Edge(D4Edge.INNER).clip(RoundedCornerShape(Radius.tile))
                             .background(if (hovered) Palette.RowSurface else Palette.Inset)
                             .then(
                                 if (selected) Modifier.border(Material.borderWidth, Palette.Accent.copy(alpha = 0.5f), RoundedCornerShape(Radius.tile))
@@ -2159,7 +2164,8 @@ private fun DocsStackCard(
             }
         }
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 底行 18 = 文字实际 17（16 高时字下溢 0.5，到卡片底边只剩 23.5）
+        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (entries.isNotEmpty()) L10n.t("cmp.d4.canvas.doc.syncOpenHint") else "",
                 style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
@@ -2181,7 +2187,7 @@ private fun DocsStackCard(
 private fun PulseCard(project: Project?) {
     val facts = remember(project) { pulseFacts(project) }
     val coverage = remember(project) { docCoveragePercent(project) }
-    D4Object(Modifier.fillMaxSize(), padding = PaddingValues(Space.md)) {
+    D4Object(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
             D4Eyebrow("PULSE · " + L10n.t("cmp.d4.canvas.pulseShort"))
         }
@@ -2205,9 +2211,9 @@ private fun PulseCell(value: String, label: String, modifier: Modifier, tag: Str
     Column(
         // weight 只分配主轴高度，不补宽度：不 fillMaxWidth 时格子宽度跟着文字长短走，
         // 四个脉搏格会一宽一窄对不齐、贴边也不一致（用户实拍指出）；这里让格子铺满各自的半列。
-        modifier.fillMaxWidth().testTag("pulse-cell-$tag").clip(shape).background(Palette.Inset)
+        modifier.fillMaxWidth().testTag("pulse-cell-$tag").d4Edge(D4Edge.INNER).clip(shape).background(Palette.Inset)
             .border(Material.borderWidth, Palette.Stroke, shape)
-            .padding(horizontal = Space.md, vertical = Space.xs),
+            .padding(CANVAS_INNER_INSET.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(value, style = Type.label.copy(fontSize = 15.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold), color = Palette.TextPrimary, maxLines = 1)
@@ -2219,7 +2225,7 @@ private fun PulseCell(value: String, label: String, modifier: Modifier, tag: Str
 
 /**
  * 右侧关联子面板层（画板内展开、非弹窗）。面板宽度/高度可由用户拖拽右缘/底缘/角点调整：
- * 文档同步面板默认按「最大适配」开大（560×720），其余面板默认 316×620；跨度存
+ * 文档同步面板默认按「最大适配」开大（584×920），其余面板默认 340×820；跨度存
  * [panelSpansState]，只在本层 / 场景布局 / 绘制期读——拖拽改尺寸只重组这一层，
  * 主画板卡片与平移缩放不受影响。任何面板处于放大态时整层不渲染（放大浮层盖在舞台上）。
  */
@@ -2371,6 +2377,8 @@ private fun CanvasChildPanelItem(
             Modifier.offset(childRect.x.dp, childRect.y.dp).size(childRect.w.dp, childRect.h.dp)
         })
             .testTag("canvas-panel-$key0")
+            // 面板外框 = 留白纪律的外框：内容到这圈描边 ≥ CANVAS_FRAME_INSET
+            .d4Edge(D4Edge.FRAME)
             .graphicsLayer {
                 alpha = enter.value
                 translationX = (1f - enter.value) * 8.dp.toPx()

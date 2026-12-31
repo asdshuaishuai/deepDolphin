@@ -32,22 +32,33 @@ import kotlin.math.min
 
 // ══════════════════ 场景几何 ══════════════════
 
-const val CANVAS_CHILD_W = 316f
+/**
+ * 留白纪律（用户 2026-12-31：上一轮按 12dp 做完仍嫌贴边）：「三个单位」是本仓间距刻度的 8dp 网格，三个单位 = **24dp**。
+ * - 外框 [CANVAS_FRAME_INSET] = 卡片 / 面板 / 画板的边框到其中文字的布局距离；
+ * - 内框 [CANVAS_INNER_INSET] = 卡内带边框或底色的行 / 格子 / 信息盒到其中文字；
+ * - 胶囊 / 标签 / 按钮自带 1–4dp 内边距是它的形，不在这条纪律里。
+ * 判据 `DesktopCanvasUiTest.textKeepsItsDistanceFromEdges` 在真实组件树上逐个文字量（容器靠 D4Edge 标记），
+ * 不再逐卡挑节点钉——上一轮只钉了六处，漏掉的照样贴边。
+ */
+const val CANVAS_FRAME_INSET = 24f
+const val CANVAS_INNER_INSET = 12f
+
+const val CANVAS_CHILD_W = 340f
 const val CANVAS_WIRE_GAP = 26f
 const val CANVAS_PANEL_GAP = 16f
 const val CANVAS_OPEN_TOP = 32f
 const val CANVAS_OPEN_W = CANVAS_W + CANVAS_WIRE_GAP + CANVAS_CHILD_W
 const val CANVAS_OPEN_H = CANVAS_OPEN_TOP + CANVAS_H + 8f
-/** 子组件左端口距顶部的锚点高度（设计稿 child-head 内标题行）。 */
-const val CANVAS_CHILD_ANCHOR_Y = 43f
-/** 用户拖拽调尺寸的钳制范围：再小内容没法读，再大场景失去比例感。 */
-const val CANVAS_CHILD_MIN_W = 280f
+/** 子组件左端口距顶部的锚点高度 = 面板头部标题行的中线：外框留白 24 + 来源行 17 + 间距 2 + 标题行（14sp）20 的一半。 */
+const val CANVAS_CHILD_ANCHOR_Y = 53f
+/** 用户拖拽调尺寸的钳制范围：再小内容没法读（面板外框留白 24×2 之后内宽 256），再大场景失去比例感。 */
+const val CANVAS_CHILD_MIN_W = 304f
 const val CANVAS_CHILD_MIN_H = 380f
 const val CANVAS_CHILD_MAX_W = 1200f
 const val CANVAS_CHILD_MAX_H = 1600f
 /** 文档同步面板的默认尺寸：文档类内容按「最大适配」开——表格要整幅看得见，默认就比标准面板宽一截。 */
-const val CANVAS_DOC_CHILD_W = 560f
-const val CANVAS_DOC_CHILD_H = 720f
+const val CANVAS_DOC_CHILD_W = 584f
+const val CANVAS_DOC_CHILD_H = CANVAS_H + 100f
 const val SCENE_MIN_SCALE = 0.25f
 const val SCENE_MAX_SCALE = 1.6f
 /**
@@ -63,9 +74,9 @@ const val CANVAS_BOARD_KEY = "board"
 const val CANVAS_STAGE_MARGIN_DP = 16f
 /**
  * 根画板也可以由用户拖拽调尺寸（右缘 / 底缘 / 角点，与子面板同一套手柄）。画板内部是固定
- * 920×620 的三列构图，这里只做**等比**缩放、不拉伸：宽高锁定 920:620，拖任意一边都按同一比例走
- * （拉伸会让文字变形，按任意尺寸重排则等于重新设计整块看板）。下限 0.6 ≈ 552×372，再小 12sp 的
- * 文字读不了；上限 2 ≈ 1840×1240，再大场景失去比例感。
+ * 992×820 的三列构图，这里只做**等比**缩放、不拉伸：宽高锁定 CANVAS_W:CANVAS_H，拖任意一边都按同一比例走
+ * （拉伸会让文字变形，按任意尺寸重排则等于重新设计整块看板）。下限 0.6 ≈ 595×492，再小 12sp 的
+ * 文字读不了；上限 2 ≈ 1984×1640，再大场景失去比例感。
  */
 const val CANVAS_SHEET_MIN_SCALE = 0.6f
 const val CANVAS_SHEET_MAX_SCALE = 2f
@@ -74,7 +85,7 @@ fun canvasSheetScaleClamp(scale: Float): Float = scale.coerceIn(CANVAS_SHEET_MIN
 /**
  * 拖拽手柄报回的是「起点跨度 + 累计增量」的宽高（场景 dp），画板却只能等比走：
  * 哪个方向相对位移大就按哪个方向定倍率——拖右缘只有宽在变、拖底缘只有高在变、拖角点取更明显的那边，
- * 另一边由 920:620 锁死。current 是拖拽起点的倍率（钳制后）。
+ * 另一边由 CANVAS_W:CANVAS_H 锁死。current 是拖拽起点的倍率（钳制后）。
  */
 fun canvasSheetScaleFromDrag(width: Float, height: Float, current: Float): Float {
     val s0 = canvasSheetScaleClamp(current)
@@ -85,7 +96,7 @@ fun canvasSheetScaleFromDrag(width: Float, height: Float, current: Float): Float
 
 /**
  * 面板跨度（场景坐标）：width/height 都由用户拖拽或类型默认值决定；
- * 默认值 = 标准面板 316×620，文档面板 = 560×720（最大适配）。
+ * 默认值 = 标准面板 340×820（与画板同高），文档面板 = 584×920（最大适配：比画板高一截）。
  */
 data class CanvasPanelSpan(val width: Float = CANVAS_CHILD_W, val height: Float = CANVAS_H)
 
@@ -96,13 +107,13 @@ fun canvasPanelDefaultSize(isDoc: Boolean): CanvasPanelSpan =
     if (isDoc) CanvasPanelSpan(CANVAS_DOC_CHILD_W, CANVAS_DOC_CHILD_H) else CanvasPanelSpan()
 
 /**
- * 画布场景：关闭面板时世界 = 根画板（默认 920×620，用户拖拽后按 [CanvasScene.sheetScale] 等比放大）；
+ * 画布场景：关闭面板时世界 = 根画板（默认 992×820，用户拖拽后按 [CanvasScene.sheetScale] 等比放大）；
  * 展开任意数量面板时根画板停在左、右侧按序并排 N 个子组件（面板间距 16，宽度/高度可由用户拖拽
  * 调整，场景随内容增长）。
  */
 data class CanvasScene(val sheet: CanvasRect, val children: List<CanvasRect>, val width: Float, val height: Float) {
     val child: CanvasRect? get() = children.firstOrNull()
-    /** 根画板的等比缩放（画板局部 920×620 坐标 → 场景坐标的倍率）。 */
+    /** 根画板的等比缩放（画板局部 992×820 坐标 → 场景坐标的倍率）。 */
     val sheetScale: Float get() = sheet.w / CANVAS_W
 }
 
@@ -214,7 +225,7 @@ fun sceneScale(
     return (base * zoomFactor).coerceIn(SCENE_MIN_SCALE, SCENE_MAX_SCALE)
 }
 
-/** 场景几何：按内容尺寸（920×620 或展开 N 面板宽度/高度）适配并限幅；缩放/平移语义与旧 canvasGeometry 相同。 */
+/** 场景几何：按内容尺寸（992×820 或展开 N 面板宽度/高度）适配并限幅；缩放/平移语义与旧 canvasGeometry 相同。 */
 fun sceneGeometry(
     viewportW: Float,
     viewportH: Float,
@@ -368,24 +379,36 @@ fun sceneZoomAtPoint(
 // ══════════════════ 画布内固定控件的几何（连线源 / 操作行槽位）══════════════════
 // 这些数值与 DesktopV4Canvas 的布局一一对应；改视图内边距时必须同步改这里并由判据守住。
 
-private const val OPS_PAD_X = 14f
-private const val OPS_PAD_TOP = 12f
-private const val OPS_PAD_BOTTOM = 16f
-private const val OPS_HEAD_H = 36f
+private const val OPS_PAD_X = CANVAS_FRAME_INSET
+private const val OPS_PAD_TOP = CANVAS_FRAME_INSET
+private const val OPS_PAD_BOTTOM = CANVAS_FRAME_INSET
+private const val OPS_HEAD_H = 40f
 private const val OPS_FILTER_TOP = 4f
 private const val OPS_FILTER_H = 22f
 private const val OPS_HEAD_MB = 8f
-private const val OPS_ROW_H = 46f
+/**
+ * 操作行 60 = 上 13 + 两行文字 34 + 下 13。12sp 的字在这套字体里实际排出来 17dp 高（行高写 15 压不过字体自然行高），
+ * 两行 34 + 内框留白 12×2 = 58，取 4 的倍数 60——按标称行高算出来的 54 落到真实只剩 10dp。
+ */
+const val OPS_ROW_H = 60f
 private const val OPS_ROW_GAP = 4f
 const val OPS_ROWS_START = OPS_PAD_TOP + OPS_HEAD_H + OPS_FILTER_TOP + OPS_FILTER_H + OPS_HEAD_MB
-/** Git 小栏目 82 = 上 12 + 标题行 16 + 间距 2 + 两行提交 44 + 下 8：栏目标题不再贴着顶边（原 74 时只有 4dp）。 */
-const val GIT_MINI_H = 82f
-const val GIT_MINI_HEAD_H = 16f
+/** Git 小栏目 92 = 描边 1 + 上 12 + 标题行 18 + 间距 2 + 两行提交 44 + 下 14 + 描边 1（内框留白 12 起）。 */
+const val GIT_MINI_H = 92f
+/** 小栏目标题行 18 = 文字实际 17。 */
+const val GIT_MINI_HEAD_H = 18f
 const val GIT_LATEST_ROW_H = 22f
-const val OPS_FOOT_H = 16f
+/** 底栏 40：文字（15 高）上下各 12.5——到 Git 小栏目底边、到卡片底边（再加外框 24）都够。 */
+const val OPS_FOOT_H = 40f
 const val OPS_FOOT_GAP = 4f
-/** 操作行区与 Git 小栏目之间的间距（8→4）：小栏目长高的 8dp 从这里等量换回，6 行操作仍完整可见。 */
+/** 操作行区与 Git 小栏目之间的间距。 */
 const val OPS_ROWS_BOTTOM_GAP = 4f
+/** 画板高度给到正好放下 7 行操作：行区 = 7 × 60 + 6 × 4 = 444。 */
+const val OPS_VISIBLE_ROWS = 7
+/** 文档堆里的文档行高 44 = 上 13.5 + 文字 17 + 下 13.5（内框留白 12 起，取 4 的倍数）。 */
+const val DOC_ROW_H = 44f
+/** 执行记录卡高 78 = 内框留白 12×2 + 标题行 18 + 说明 17(+1) + 底行 18（视图 AgentRunCard 同值）。 */
+const val AGENT_CARD_H = 78f
 
 fun opRowRect(layout: Map<CanvasObjectId, CanvasRect>, rowIndex: Int): CanvasRect {
     val ops = layout.getValue(CanvasObjectId.OPS)
@@ -397,7 +420,7 @@ fun opRowRect(layout: Map<CanvasObjectId, CanvasRect>, rowIndex: Int): CanvasRec
     )
 }
 
-/** 操作记录底栏（左：条数，右：提示）。底边距 16dp：文字视觉底边离卡片边框更远，和顶部留白平衡。 */
+/** 操作记录底栏（左：条数，右：提示）：外框留白 24 + 底栏自身 40 高（文字居中）。 */
 fun opsFooterRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
     val ops = layout.getValue(CanvasObjectId.OPS)
     return CanvasRect(ops.x + OPS_PAD_X, ops.y + ops.h - OPS_PAD_BOTTOM - OPS_FOOT_H, ops.w - OPS_PAD_X * 2, OPS_FOOT_H)
@@ -421,25 +444,25 @@ fun gitMiniRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
 
 fun gitLatestRowRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
     val mini = gitMiniRect(layout)
-    val top = mini.y + 12f + GIT_MINI_HEAD_H + 2f
-    return CanvasRect(mini.x + 12f, top + index * GIT_LATEST_ROW_H, mini.w - 24f, GIT_LATEST_ROW_H)
+    val top = mini.y + CANVAS_INNER_INSET + GIT_MINI_HEAD_H + 2f
+    return CanvasRect(mini.x + CANVAS_INNER_INSET, top + index * GIT_LATEST_ROW_H, mini.w - CANVAS_INNER_INSET * 2f, GIT_LATEST_ROW_H)
 }
 
 fun agentCardRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
     val lane = layout.getValue(CanvasObjectId.AGENT_LANE)
-    val top = lane.y + 12f + 18f + 8f
-    return CanvasRect(lane.x + 12f, top + index * (74f + 8f), lane.w - 24f, 74f)
+    val top = lane.y + CANVAS_FRAME_INSET + 18f + 8f
+    return CanvasRect(lane.x + CANVAS_FRAME_INSET, top + index * (AGENT_CARD_H + 8f), lane.w - CANVAS_FRAME_INSET * 2f, AGENT_CARD_H)
 }
 
 fun docRowRect(layout: Map<CanvasObjectId, CanvasRect>, index: Int): CanvasRect {
     val docs = layout.getValue(CanvasObjectId.DOCS)
-    val top = docs.y + 12f + 18f + 2f
-    return CanvasRect(docs.x + 12f, top + index * (21f + 4f), docs.w - 24f, 21f)
+    val top = docs.y + CANVAS_FRAME_INSET + 18f + 8f
+    return CanvasRect(docs.x + CANVAS_FRAME_INSET, top + index * (DOC_ROW_H + 4f), docs.w - CANVAS_FRAME_INSET * 2f, DOC_ROW_H)
 }
 
 fun briefLinkRect(layout: Map<CanvasObjectId, CanvasRect>): CanvasRect {
     val brief = layout.getValue(CanvasObjectId.BRIEF)
-    return CanvasRect(brief.x + 12f, brief.y + brief.h - 12f - 18f, brief.w - 24f, 18f)
+    return CanvasRect(brief.x + CANVAS_FRAME_INSET, brief.y + brief.h - CANVAS_FRAME_INSET - 18f, brief.w - CANVAS_FRAME_INSET * 2f, 18f)
 }
 
 // ══════════════════ 关联连线路由 ══════════════════
@@ -452,18 +475,23 @@ data class CanvasWire(val mode: CanvasWireMode, val zone: CanvasSourceZone, val 
     val end: Offset get() = points.last()
 }
 
-/** 来源在画板内的列：左列右缘 ≤ 262；右列右缘 ≥ 840；其余是中间主面板。 */
-fun canvasSourceZone(rectInSheet: CanvasRect): CanvasSourceZone = when {
-    rectInSheet.x + rectInSheet.w >= 840f -> CanvasSourceZone.RIGHT
-    rectInSheet.x + rectInSheet.w <= 262f -> CanvasSourceZone.LEFT
-    else -> CanvasSourceZone.CENTER
+/** 来源在画板内的列：整列落在中列左侧（右缘 ≤ 左|中走廊 286）是左列；左缘 ≥ 右列左缘 688 是右列；其余是中间主面板。 */
+fun canvasSourceZone(rectInSheet: CanvasRect): CanvasSourceZone {
+    val layout = canvasLayout()
+    val ops = layout.getValue(CanvasObjectId.OPS)
+    val left = layout.getValue(CanvasObjectId.GRAPH_PORTAL)
+    return when {
+        rectInSheet.x >= layout.getValue(CanvasObjectId.PULSE).x -> CanvasSourceZone.RIGHT
+        rectInSheet.x + rectInSheet.w <= (left.x + left.w + ops.x) / 2f -> CanvasSourceZone.LEFT
+        else -> CanvasSourceZone.CENTER
+    }
 }
 
 /**
  * 活动连线（场景坐标）：右列来源直接弧线连到子组件左端口；左/中列来源先横到列间走廊，
  * 沿画板上方留白（routeY = sheetTop - 12）走过，再沿子组件左侧边缘下到端口。
  * 规则与设计稿 prototype 的 drawConnectors 一致；只算点，绘制由视图完成。
- * 来源矩形与走廊位置都是画板局部 920×620 坐标，按 [sheetScale] 换算到场景坐标——
+ * 来源矩形与走廊位置都是画板局部 992×820 坐标，按 [sheetScale] 换算到场景坐标——
  * 用户把主画板拖大后，端口仍落在同一张卡片上。
  */
 fun canvasWire(
@@ -483,7 +511,12 @@ fun canvasWire(
     if (zone == CanvasSourceZone.RIGHT) {
         return CanvasWire(CanvasWireMode.DIRECT, zone, listOf(Offset(sx, sy), Offset(tx, ty)))
     }
-    val gutterX = scene.sheet.x + (if (zone == CanvasSourceZone.LEFT) 262f else 630f) * s
+    // 走廊 = 列间空隙的中线：左 | 中 286，中 | 右 678（从 canvasLayout 推，不写死）
+    val layout = canvasLayout()
+    val left = layout.getValue(CanvasObjectId.GRAPH_PORTAL)
+    val ops = layout.getValue(CanvasObjectId.OPS)
+    val gutter = if (zone == CanvasSourceZone.LEFT) (left.x + left.w + ops.x) / 2f else (ops.x + ops.w + layout.getValue(CanvasObjectId.PULSE).x) / 2f
+    val gutterX = scene.sheet.x + gutter * s
     val routeY = max(8f, scene.sheet.y - 12f)
     val xEdge = child.x - 12f
     return CanvasWire(
