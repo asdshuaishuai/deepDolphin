@@ -2748,3 +2748,16 @@ ok=false 的回执（更新的原因在 `pull.output`）。
 - Agent 日志盒：收拢态只包内容、LIVE / 展开态 `weight(1f)` 铺满；步骤块 `heightIn(max = 55%)` 自滚，权限盒在里面仍可点。
 - Git 面板的失败回执 + 重试区在「快捷操作」上方；内联表单里的失败也在表单里给重试（同一枚）。
 - 提交单里失败的提交不用另给重试按钮：信息与勾选都还在单上，再点一次「提交」就是重试。
+
+## 活体仓库重建脚本（2027-01-01，用户：「修复一下」）
+
+重启清空 `/tmp` 之后 vtest / vtest2 读不出来（综合预览两行「读不出来」，3 个项目只剩 1 个可读）。它们是 2026-10-20 起住在
+`/tmp` 的真机判据夹具：注册表（引擎的数据）记的路径就是 `/tmp/vtest`、`/tmp/vtest2`；真机档判据（`EngineMirrorDriftTest` live tier、
+`SkinContrastAudit` 默认项目）靠它们。台账里早记过一次「/tmp 清理把活体库删了」，这次又来。
+
+- 新增 `scripts/live-repos.sh`（幂等，缺哪个建哪个；`--force` 删掉重建）：vtest 按 `fixtures/confidence/confidence.json` 里记的
+  符号形状复原 `suspect.py`（todo / very_long_function / placeholder / swallow 四处疑点），vtest2 是里程碑往返用的最小工程；
+  都是 `main` 分支一个初始提交、没有远端。**不动注册表**——注册表是引擎的，客户端不直接写；重建后 `cambium status --json`
+  两项 `error=null`、干净。
+- 没把仓库挪到更稳的地方：注册表路径是用户当时定的，挪要经引擎改注册表（移除再添加），不是本次「修复」的范围；
+  真要一劳永逸就 `cambium` 移除后从 `~/code` 下重新添加，再改脚本里的路径。

@@ -396,6 +396,7 @@ src/jvmTest/kotlin/
   ui/BoardContractTest.kt       看板列分配与披露判据（6 条）
   ui/DesignRefinementTest.kt    设计令牌判据（含「三级文字在每种底色上 ≥ 4.5:1」）
   engine/EngineMirrorDriftTest.kt  引擎 JSON 镜像双向漂移（fixtures/真机正向/真机反向）
+  真机档用的活体仓库 vtest / vtest2 住在 /tmp，重启会没：`scripts/live-repos.sh` 幂等重建（不动注册表）。
   engine/EngineExecTest.kt       引擎子进程执行（stdout 纯净/超时/分流）
   engine/WriteOutcomeTest.kt     写操作回执（失败不得报成成功）
   ui/MarkdownTest.kt            原生 Markdown 解析与行内样式
