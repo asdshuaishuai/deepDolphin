@@ -489,7 +489,11 @@ class AppModel(private val engineBin: String) {
      */
     fun gitOp(op: String, project: String, message: String? = null, paths: List<String> = emptyList()) {
         scope.launch {
-            if (_busyAction.value) return@launch
+            // busy 时不许静默吞掉（与 withAction 同一条纪律：用户点了没反应 = 不知道为什么）
+            if (_busyAction.value) {
+                _lastResult.value = L10n.t("cmp.action.busySkipped", "git $op $project")
+                return@launch
+            }
             _busyAction.value = true
             _gitFeedback.value = null
             try {
@@ -501,7 +505,8 @@ class AppModel(private val engineBin: String) {
                 }
                 val r = engine.gitOp(op, project, message, paths)
                 _gitFeedback.value = GitFeedback(op, project, r.ok, r.output, message, paths, System.currentTimeMillis())
-                _lastResult.value = "git $op $project " + if (r.ok) "✓" else L10n.t("cmp.action.gitOkFalse")
+                // 失败时反馈条带引擎的原话（结构化回执的 output）；引擎没给才退回那句通用话
+                _lastResult.value = "git $op $project " + if (r.ok) "✓" else "✗ " + r.output.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(120)?.let { "（$it）" } ?: L10n.t("cmp.action.gitOkFalse")
                 refreshAll()
             } catch (e: Exception) {
                 _gitFeedback.value = GitFeedback(op, project, false, e.message ?: L10n.t("cmp.err.engineCall"), message, paths, System.currentTimeMillis())

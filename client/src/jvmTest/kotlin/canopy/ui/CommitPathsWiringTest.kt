@@ -21,10 +21,12 @@ class CommitPathsWiringTest {
         L10n.applyLanguage(AppLanguage.ZH_CN)
     }
 
-    private fun waitFor(timeoutMs: Long = 8000, cond: () -> Boolean) {
+    private var lastDiag: () -> String = { "" }
+    private fun waitFor(timeoutMs: Long = 8000, diag: () -> String = lastDiag, cond: () -> Boolean) {
+        lastDiag = diag
         val end = System.currentTimeMillis() + timeoutMs
         while (!cond() && System.currentTimeMillis() < end) Thread.sleep(40)
-        assertTrue(cond(), "条件在 ${timeoutMs}ms 内未满足")
+        assertTrue(cond(), "条件在 ${timeoutMs}ms 内未满足；现场：${diag()}")
     }
 
     private fun calls(record: File): List<List<String>> =
@@ -41,6 +43,9 @@ class CommitPathsWiringTest {
             { printf '%s\n' "$@"; echo; } >> '${record.absolutePath}'
             if [ "$1" = "git" ] && [ "$2" = "commit" ]; then
                 printf '%s\n' '{"op":"commit","ok":true,"project":"atlas","output":"ok"}'
+            elif [ "$1" = "git" ] && [ "$2" = "pull" ]; then
+                printf '%s\n' '{"op":"pull","ok":false,"output":"git pull --ff-only 失败：Could not resolve host: github.com","project":"atlas"}'
+                exit 1
             elif [ "$1" = "status" ]; then
                 cat '${File(fixtures, "status.json").absolutePath}'
             else
@@ -53,7 +58,9 @@ class CommitPathsWiringTest {
         val model = AppModel(engine.absolutePath)
         try {
             model.gitOp("commit", "atlas", "feat: x", listOf("a.py", "b.txt"))
-            waitFor { model.gitFeedback.value != null }
+            waitFor(diag = { "busy=${model.busyAction.value} fb=${model.gitFeedback.value} argv=${record.readText()}" }) { model.gitFeedback.value != null }
+            // 回执在 finally 之前写：等 busy 落下再发下一条，否则下一条被 busy 挡掉（原先这里偶发 8 秒超时就是这个）
+            waitFor { !model.busyAction.value }
             val fb = model.gitFeedback.value!!
             assertTrue(fb.ok, "回执：${fb.text}")
             val argv = calls(record).single { it.firstOrNull() == "git" }
@@ -66,6 +73,19 @@ class CommitPathsWiringTest {
             assertFalse(bad.ok)
             assertTrue("x,y.md" in bad.text && "取消勾选" in bad.text, "原因 + 下一步：${bad.text}")
             assertEquals(1, calls(record).count { "commit" in it }, "带逗号的那次不该到引擎")
+            waitFor { !model.busyAction.value }
+
+            // 引擎的结构化失败回执（退出码 1 + ok=false）：原因原话进回执与反馈条，不再丢成「引擎退出码 1」。
+            // 先等上一步的 busy 落下：回执是在 finally 之前写的，紧接着发起下一个会被 busy 挡掉
+            waitFor { !model.busyAction.value }
+            model.gitOp("pull", "atlas")
+            waitFor(diag = { "busy=${model.busyAction.value} fb=${model.gitFeedback.value} last=${model.lastResult.value} argv=${record.readText()}" }) {
+                model.gitFeedback.value?.let { it.op == "pull" } == true
+            }
+            val pull = model.gitFeedback.value!!
+            assertFalse(pull.ok)
+            assertEquals("git pull --ff-only 失败：Could not resolve host: github.com", pull.text)
+            assertTrue("Could not resolve host" in (model.lastResult.value ?: ""), "反馈条要带引擎原话：${model.lastResult.value}")
         } finally {
             model.stop()
         }

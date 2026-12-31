@@ -1146,6 +1146,9 @@ class DesktopCanvasUiTest {
             settle()
             assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.retry.gitOp", "pull")), "Git 面板里失败的 pull 应给「重试 pull」")
             capture(captureDir, "ui-retry-pull")
+            // 回执在 finally 之前写、按钮按 busy 禁用：等 busy 落下再点，否则点在禁用态上什么都不发生
+            waitFor { !model.busyAction.value }
+            settle()
             val pullBefore = calls("git pull gameflow")
             onNodeWithText(L10n.t("cmp.d4.canvas.retry.gitOp", "pull"), useUnmergedTree = true).performClick()
             waitFor { calls("git pull gameflow") > pullBefore }

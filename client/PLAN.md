@@ -2707,4 +2707,6 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   `deepUpdateWithFallback` 的规则同步分支同理：回执 ok=false 按失败走，AI 执行记录的结束消息写原话。
 - 判据 `EngineFailureEnvelopeTest`（5 条，`/bin/sh` 假引擎）：git 失败回执 `output` 原样带回（含网络原话）；更新失败是带
   `pull.output` 的回执；通用错误信封仍抛且带引擎 message；退出码非 0 且解不出回执仍抛。负控：去掉 tolerate → 2 红。
-- 新键 `cmp.update.failedNoReason`（四语言）。门禁：禁用缓存全量 **581 项，580 passed / 1 skipped / 0 failed**。
+- 画板顶上的反馈条同样带原话（`git pull gameflow ✗（git pull --ff-only 失败：…）`），引擎没给才退回「引擎回执 ok=false」；
+  `CommitPathsWiringTest` 钉住（假引擎回退出码 1 + ok=false 的回执 → 回执与反馈条都是原话）。
+- 新键 `cmp.update.failedNoReason`（四语言）。门禁：禁用缓存全量 **GATE_NUM 项**。
