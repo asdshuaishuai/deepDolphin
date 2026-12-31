@@ -47,6 +47,7 @@ import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -120,9 +121,10 @@ class ShellSpacingTest {
     /** 起整个外壳（顶栏 + 侧栏 + 内容条 + 页面），等状态与里程碑到位后交给 [block]；[extra] 挂在根上的其它弹层宿主。 */
     private fun withShell(
         initialSection: String?,
+        height: Int = 1000,
         extra: @androidx.compose.runtime.Composable (AppModel) -> Unit = {},
         block: suspend ComposeUiTest.(AppModel, EdgeAudit) -> Unit,
-    ) = runDesktopComposeUiTest(width = 1600, height = 1000) {
+    ) = runDesktopComposeUiTest(width = 1600, height = height) {
         val priorSkin = Skins.current
         Skins.apply(Skins.byId.getValue("fluent"))
         val model = AppModel(fixtureEngine().absolutePath)
@@ -185,8 +187,36 @@ class ShellSpacingTest {
         assertTrue(sidebarTexts.any { n -> n.config.getOrNull(SemanticsProperties.Text)!!.any { it.text == L10n.t("cmp.d4.status.needsYou") } },
             "侧栏里需要处理的仓库行应带「需要你」标签（fixture 的 atlas 有未提交改动）")
         assertFalse(sidebarTexts.any { n -> n.config.getOrNull(SemanticsProperties.Text)!!.any { it.text == "1" } }, "侧栏仓库行不该再有写死的「1」")
+        // 右栏与左列对齐（用户 2027-01-01：「这个布局可以对齐一下」）。量的是外框（FRAME）容器。
+        // 1000 高的窗口里夹具的三张卡（596dp）放不下，右栏走可滚分支：顶边仍与仓库卡齐，底边不在此断言（见 …WhenItFits）
+        val (leftColumn, rail) = overviewColumns()
+        assertEquals(leftColumn.minOf { it.top }, rail.minOf { it.top }, 1.5f, "右栏顶边应与仓库卡顶边齐：左 $leftColumn 右 $rail")
         capture("overview")
         audit.assertClean("综合预览")
+    }
+
+    /** 左列（仓库卡 + 两张图）与右栏（三张卡）的外框矩形。 */
+    private fun ComposeUiTest.overviewColumns(): Pair<List<Rect>, List<Rect>> {
+        val d = density.density
+        val frames = onAllNodes(SemanticsMatcher("FRAME") { it.config.getOrNull(D4EdgeKey) == D4Edge.FRAME }, useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.boundsInRoot }.filter { !it.isEmpty }
+        val railLeft = (1600f - DesktopDims.OverviewRail - 26f) * d
+        val rail = frames.filter { it.left >= railLeft }
+        val leftColumn = frames.filter { it.right <= railLeft && it.top > 340f * d }
+        assertTrue(rail.size >= 3, "右栏应有三张卡（实际 ${rail.size}）")
+        assertTrue(leftColumn.size >= 3, "左列应有仓库卡与两张图（实际 ${leftColumn.size}）")
+        return leftColumn to rail
+    }
+
+    /** 窗口够高、右栏放得下时：顶边与仓库卡齐，底边（最后一张卡撑到底）与语言分布 / 活跃图齐。 */
+    @Test
+    fun overviewRailAlignsWithTheLeftColumnWhenItFits() = withShell("dashboard", height = 1200) { _, audit ->
+        val (leftColumn, rail) = overviewColumns()
+        assertEquals(leftColumn.minOf { it.top }, rail.minOf { it.top }, 1.5f, "右栏顶边应与仓库卡顶边齐：左 $leftColumn 右 $rail")
+        assertEquals(leftColumn.maxOf { it.bottom }, rail.maxOf { it.bottom }, 1.5f, "右栏底边应与语言分布 / 活跃图底边齐：左 $leftColumn 右 $rail")
+        capture("overview-tall")
+        audit.audit(this, "综合预览·高窗")
+        audit.assertClean("综合预览·高窗")
     }
 
     @Test

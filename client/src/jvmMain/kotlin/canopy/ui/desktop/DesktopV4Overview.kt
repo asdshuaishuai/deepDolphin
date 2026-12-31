@@ -29,6 +29,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -163,11 +170,17 @@ internal fun DesktopOverviewPage(
                 }
                 Spacer(Modifier.height(Space.md))
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.xxl, vertical = Space.xxl)) {
+                    // 「仓库预览」那一行的高度：右栏要让过它才和仓库卡的顶边齐（用户 2027-01-01：「这个布局可以对齐一下」）
+                    var headerPx by remember { mutableIntStateOf(0) }
+                    val density = LocalDensity.current
+                    // 在普通组合作用域里读这个状态：BoxWithConstraints 的内容是在测量期子组合的，直接在里面读不会触发它重新量。
+                    // 右栏让过的是「表头 + 表头下面那个 4dp 间隔」，才和仓库卡的顶边齐
+                    val headerDp = with(density) { headerPx.toDp() } + Space.xs
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (projects.isEmpty() && status != null) {
                             OverviewEmpty(model)
                         } else {
-                            RepoHeader(shown.size, shown.count { it.isReadable })
+                            Box(Modifier.onSizeChanged { headerPx = it.height }) { RepoHeader(shown.size, shown.count { it.isReadable }) }
                             Spacer(Modifier.height(Space.xs))
                             LazyColumn(
                                 Modifier.weight(1f).fillMaxWidth(),
@@ -188,20 +201,16 @@ internal fun DesktopOverviewPage(
                                         if (row.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
-                                if (projects.isNotEmpty()) {
-                                    item(key = "analytics") {
-                                        Spacer(Modifier.height(Space.sm))
-                                        OverviewAnalytics(languages, week)
-                                    }
-                                }
+                            }
+                            // 语言分布 / 近 7 天活跃钉在左列底部，不再跟着仓库列表滚：右栏最后一张卡撑到底，两边底边才对得上
+                            if (projects.isNotEmpty()) {
+                                Spacer(Modifier.height(Space.sm))
+                                OverviewAnalytics(languages, week)
                             }
                         }
                     }
                     Spacer(Modifier.width(Space.md))
-                    Column(
-                        Modifier.width(DesktopDims.OverviewRail.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(Space.sm),
-                    ) {
+                    AlignedRail(headerDp = headerDp, modifier = Modifier.width(DesktopDims.OverviewRail.dp).fillMaxHeight()) {
                         OverviewRail(model, projects = projects, needs = needs, threads = threads, upcoming = upcoming, pending = pendingPermission, onOpenRepo = onOpenRepo, onOpenMilestones = onOpenMilestones)
                     }
                 }
@@ -497,6 +506,52 @@ internal fun RepoPreviewCard(
 
 // ── 右栏三卡：需要处理 / Agent 线程 / 里程碑 ──
 
+
+/**
+ * 右栏与左列对齐（用户 2027-01-01：「这个布局可以对齐一下」）：顶边一律让过「仓库预览」那一行与它下面的间隔，与仓库卡齐；
+ * 放得下时最后一张卡撑到底，与语言分布 / 活跃图的底边齐；放不下就整栏可滚——对齐让位给不裁切。
+ * 不用探针子组合去量自然高度（不摆放的节点仍留在语义树里，读屏和判据会把右栏数成两遍），
+ * 改成在 [RailLayout] 里给最后一张卡一个「视口余下高度」的下限：放得下就被撑到底，内容更高时照长、外层照滚。
+ */
+@Composable
+private fun AlignedRail(headerDp: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        // 右栏视口 = 这块地方的高度扣掉让过表头的那一段（约束值，在测量期子组合里读没有问题——它不是状态）
+        val viewport = with(density) { (maxHeight - headerDp).roundToPx() }.coerceAtLeast(0)
+        Column(Modifier.fillMaxHeight().padding(top = headerDp).verticalScroll(rememberScrollState())) {
+            RailLayout(viewportPx = viewport) { content() }
+        }
+    }
+}
+
+/** 右栏的量法：前面的卡按内容高；最后一张卡的高度下限 = 视口扣掉前面的卡之后余下的高度，上不封顶。 */
+@Composable
+private fun RailLayout(viewportPx: Int, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = Space.sm.roundToPx()
+        val n = measurables.size
+        if (n == 0) return@Layout layout(0, 0) {}
+        val placeables = arrayOfNulls<Placeable>(n)
+        var used = 0
+        for (i in 0 until n - 1) {
+            val p = measurables[i].measure(Constraints(maxWidth = constraints.maxWidth))
+            placeables[i] = p
+            used += p.height + gap
+        }
+        val last = measurables[n - 1].measure(
+            Constraints(minWidth = 0, maxWidth = constraints.maxWidth, minHeight = (viewportPx - used).coerceAtLeast(0), maxHeight = Constraints.Infinity),
+        )
+        placeables[n - 1] = last
+        layout(constraints.maxWidth, used + last.height) {
+            var y = 0
+            placeables.forEach { p ->
+                p!!.place(0, y)
+                y += p.height + gap
+            }
+        }
+    }
+}
 
 @Composable
 private fun OverviewRail(
