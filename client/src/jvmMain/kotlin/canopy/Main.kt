@@ -387,7 +387,16 @@ internal object StartupMark {
     }
 }
 
-/** 侧栏外壳（C3 四页路由；项目行点击进详情；布局对位 mac NavigationSplitView 侧栏）。 */
+/**
+ * 侧栏外壳（C3 四页路由；项目行点击进详情；布局对位 mac NavigationSplitView 侧栏）。
+ *
+ * **2026-12-31 核实：产品里不可达。** `App()` 的根只剩三态（探测中 / `DesktopV4App` / 引擎缺席），本函数全仓没有调用方
+ * （主源码与测试都搜过）；它下面的 `PageStage` → DashboardPage / BoardPage / MilestonesPage / ProjectDetailView / SettingsPage、
+ * `RepoItem`、`WorkBar`、`AppMenuBar` 也只经它可达。留在仓里的原因：这些文件里住着外壳与判据还在用的原语与纯函数
+ * （GlassCard / Pill / SectionCard / ActionText / livenessOf / commitMessage / WorkBarScope…），拆开是单独一批。
+ * 留白纪律（EdgeAudit）与皮肤体检都**没有**量这棵树——不要把它接回根上；要删的话连同只有它用的判据一起清，
+ * 并在 PLAN 里写明判据数为什么减少。
+ */
 @Composable
 fun SidebarShell(model: AppModel, onQuit: () -> Unit = {}) {
     val route by model.route.collectAsState()

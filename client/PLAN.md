@@ -2502,7 +2502,7 @@ sidecar），不提供裸 deb 作为发行路径。
   没定位到是哪张列表；记在这里，再现就查。
 - **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**559 项，558 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）
 - **边界**：图谱页（WebView 内的文字）量不到；顶栏下拉菜单弹出态、Agent 批量结果单、引擎缺席态没进场景；
-  `ui/` 下只剩旧根（`Main.kt` 的兼容路径）还在用的 DashboardView / MilestonesView / BoardView / ProjectDetailView 没逐页收
+  `ui/` 下的旧根页面（DashboardView / MilestonesView / BoardView / ProjectDetailView）没逐页收——**后来核实它们在产品里不可达**，见下文
   （CMP 外壳不走它们；GlassCard 作为共用原语已改）。
 
 ## 中性 chip 在透光皮肤上的对比度 + 体检只量模态自己（2026-12-31，遗留项清理）
@@ -2570,3 +2570,23 @@ sidecar），不提供裸 deb 作为发行路径。
 - 顺手修了两份文档：`74d74a0` 的补丁脚本把 README 与本文件各拼了两遍（README 794 行、PLAN 5010 行，门禁数字那一句的
   中间接进了整篇）。按被拼进去的那份完整副本还原（README 397 行、PLAN 2528 行），与 `bc36728` 的差异只剩当时想做的
   那几处。教训：文档补丁脚本的替换串只许是**那几行**，不许 `replace(旧句, 新句 + 整篇)`；写回后行数翻倍就先停。
+
+## 非 Fluent 皮肤真窗口实拍 + 旧根页面不可达的核实（2026-12-31，遗留项清理）
+
+上一节边界里记的两件事：「真窗口实拍只有 Fluent」与「旧根页面没逐页收」。
+
+**旧根页面：不可达，所以没有可审的东西。** 搜遍主源码与测试：`App()` 的根只剩三态（探测中 / `DesktopV4App` / 引擎缺席），
+`SidebarShell` 没有任何调用方；它下面的 `PageStage` → DashboardPage / BoardPage / MilestonesPage / ProjectDetailView / SettingsPage、
+`RepoItem`、`WorkBar`、`AppMenuBar` 也只经它可达。之前写的「`Main.kt` 的兼容路径还在用」是错的（当时没搜调用方），本节更正。
+- **为什么没顺手删**：这些文件里住着外壳与判据还在用的原语和纯函数（GlassCard / Pill / SectionCard / ActionText / livenessOf /
+  commitMessage / WorkBarScope…），拆开是单独一批；删掉只有旧根用的判据会让「判据只增不减」的数字往下走，要在台账里单独交代。
+  现在只在 `SidebarShell` 的文档注释里写明「不可达、体检没量它、别接回根上」。
+- **对留白纪律的意义**：EdgeAudit 没量的那棵树用户永远看不到，边界从「没审的页面」收成「死代码」。
+
+**皮肤真窗口实拍（归档 `docs/ui-cmp/2026-12-31-skins/`）**：拍法不发明鼠——改 `settings.conf` 的 `app.skin` 重启，按窗口 ID 取图，
+拍完还原配置并与备份逐字节核对（锁屏期间也能做；锁屏一律不发键鼠）。六套（glass / liquid / aero / frutiger / minimal / neobrutal）
+× 综合预览 + 项目画布共 12 张，逐张看过：没有贴边、没有被裁、没有浅字压亮板——留白纪律与皮肤无关（同一棵树），透光皮肤的
+侧栏是暗色半透明层、中性 chip 是凹槽底。frutiger 项目页操作记录列右侧那条浅蓝竖带是该皮肤的滚动条轨道（令牌带色），不是缺陷。
+- 边界：偏好 / 命令面板 / 各弹层要点开，这轮没拍；它们的逐皮肤对比度由 `SkinContrastAudit` 离屏量。另外八套皮肤没单独拍。
+- **提交表单的真窗口实拍还没补**：锁屏前只拍到了主画板（`0 修改 / 3 未跟踪`）；解锁后补 Git 面板内联表单的新说明行与
+  「只提交部分文件…」入口。离屏判据已过（`DesktopCanvasUiTest.textKeepsItsDistanceFromEdges` 量过这棵树）。
