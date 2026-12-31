@@ -287,6 +287,13 @@ class DesktopCanvasUiTest {
             // 画板「执行者 · Canopy Agent [默认]」的徽标完整落在胶囊里（原来整体溢出、被 RAIL 卡圆角边裁掉一半）；
             // 要在画板还在视口里时量——后面开了几扇窗画板就平移出去了
             edgeAudit.assertBadgeInsideControls(this, L10n.t("cmp.d4.agent.defaultTag"), "画板执行者")
+            // 名字不该被省略成「Canopy Ag…」：这一行去掉装饰图标后名字 + 标签放得下（真窗口实拍抓到省略）
+            onNodeWithText("Canopy Agent", useUnmergedTree = true).fetchSemanticsNode().let { n ->
+                val action = n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+                val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                action?.invoke(results)
+                assertTrue(results.firstOrNull()?.multiParagraph?.didExceedMaxLines == false, "执行者的 Agent 名字在标准面板里应完整显示")
+            }
             // 主画板：操作记录里应有 文档同步 README.md 行 + Git 胶囊（2 修改 / 1 未跟踪）
             assertTrue(hasAnyText("README.md"))
             val gitPill = L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)

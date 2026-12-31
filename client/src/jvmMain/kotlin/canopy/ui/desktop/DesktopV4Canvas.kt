@@ -1284,13 +1284,12 @@ private fun UpdateRailCard(
             )
             // 胶囊按剩余宽度约束、靠右；放不下时省略的是文字，「默认」徽标不再被卡片圆角边裁掉
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                // 这一行只有 208dp：不放装饰用的机器人图标（顶栏那只已经有），名字 + 「默认」标签才放得下；
+                // 再长的名字走省略号，徽标始终完整
                 D4PillButton(
                     currentAgentLabel(),
                     onOpenPrefs,
                     height = 24.dp,
-                    icon = FluentIcon.Bot,
-                    iconTint = Palette.AccentText,
-                    iconTile = true,
                     badge = if (busy) null else L10n.t("cmp.d4.agent.defaultTag"),
                     badgeColor = Palette.Accent,
                 )
