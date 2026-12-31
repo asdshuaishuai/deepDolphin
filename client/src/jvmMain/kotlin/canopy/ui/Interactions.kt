@@ -18,6 +18,8 @@
 
 package canopy.ui
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector4D
 import androidx.compose.animation.core.TwoWayConverter
@@ -308,13 +310,16 @@ fun SheetPresence(
 fun SheetSurface(
     modifier: Modifier = Modifier,
     motion: State<Float>,
-    contentPadding: PaddingValues = PaddingValues(Space.lg),
+    // 弹层是留白纪律的外框：内容到弹层描边 ≥ 24（原 16）
+    contentPadding: PaddingValues = PaddingValues(Space.xxl),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape: Shape = RoundedCornerShape(Radius.card)
     Column(
         modifier
+            // d4Edge 放在 clip / border / padding 之前：语义边界 = 弹层外框
+            .d4Edge(D4Edge.FRAME)
             .graphicsLayer { alpha = motion.value }
             .clip(shape)
             .shadow(12.dp, shape)

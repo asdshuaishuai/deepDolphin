@@ -7,6 +7,8 @@
 
 package canopy.ui.desktop
 
+import canopy.ui.D4Edge
+import canopy.ui.d4Edge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +100,8 @@ internal fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onO
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 900.dp
-        Column(Modifier.fillMaxSize().padding(horizontal = Space.xl, vertical = Space.md)) {
+        // 页面容器的留白 = 外框档 24（留白纪律；ShellSpacingTest 逐个文字量）
+        Column(Modifier.fillMaxSize().padding(Space.xxl)) {
             // 页头：eyebrow / 标题 / 副说明 + 主操作
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -128,7 +131,7 @@ internal fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onO
             }
             if (!DashMilestoneScope.isComplete(all, ms?.readCount) && all.isNotEmpty()) {
                 Spacer(Modifier.height(Space.sm))
-                D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
+                D4Inset(Modifier.fillMaxWidth()) {
                     IconBox(FluentIcon.Info, size = 14.dp, tint = Palette.AmberText)
                     Spacer(Modifier.width(Space.xs))
                     Text(L10n.t("cmp.ms.detailPartial", all.size, ms?.readCount ?: "?"), style = Type.label, color = Palette.AmberText)
@@ -221,7 +224,8 @@ internal fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onO
                     }
                 },
                 onDismiss = { showForm = false },
-                modifier = Modifier.fillMaxWidth().padding(Space.lg),
+                // 表单自己撑弹层的留白：外框档 24（SheetSurface 的 contentPadding 是 0）
+                modifier = Modifier.fillMaxWidth().padding(Space.xxl),
             )
         }
     }
@@ -234,8 +238,9 @@ private fun MilestoneBuckets(bucket: MsBucket, counts: Map<MsBucket, Int>, onPic
         MsBucket.OPEN to L10n.t("ms.filter.open"),
         MsBucket.DONE to L10n.t("ms.filter.done"),
     )
+    // 分段筛选是控件（带描边的切换条），页签盒各自也是
     Row(
-        Modifier.clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
+        Modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +250,7 @@ private fun MilestoneBuckets(bucket: MsBucket, counts: Map<MsBucket, Int>, onPic
             val interaction = remember(b) { MutableInteractionSource() }
             val hovered by interaction.collectIsHoveredAsState()
             Row(
-                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.tile))
+                Modifier.d4Edge(D4Edge.CONTROL).height(26.dp).clip(RoundedCornerShape(Radius.tile))
                     .background(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
                     .hoverable(interaction)
                     .clickable(interactionSource = interaction, indication = null) { onPick(b) }
@@ -327,7 +332,7 @@ private fun MilestoneBody(
             }
             if (filtered.isEmpty()) {
                 item(key = "empty") {
-                    D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.lg)) {
+                    D4Inset(Modifier.fillMaxWidth()) {
                         Text(L10n.t("cmp.d4.ms.selectHint"), style = Type.label, color = Palette.TextSecondary)
                     }
                 }
@@ -350,12 +355,12 @@ private fun MilestoneCard(
 ) {
     val shape = RoundedCornerShape(Radius.panel)
     val meta = remember(m, L10n.language) { milestoneMetaLine(m) }
+    // 里程碑卡是外框（留白 24）。高 136 = 描边 2 + 24×2 + 头行 37 + 4 + 元信息 17 + 4 + 进度条 3 + 4 + 底行 17 + 余量 4
     D4Card(
         modifier = modifier.height(DesktopDims.MilestoneCardHeight.dp).then(
             if (selected) Modifier.border(Material.borderWidth, Color.Transparent, shape) else Modifier
         ),
         onClick = onClick,
-        padding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
         highlighted = selected,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -428,7 +433,7 @@ private fun MilestoneDetail(
     onDrop: (Milestone) -> Unit,
     onRemove: (Milestone) -> Unit,
 ) {
-    D4Card(modifier, padding = PaddingValues(Space.lg)) {
+    D4Card(modifier) {
         if (m == null) {
             Text(L10n.t("cmp.d4.ms.selectHint"), style = Type.label, color = Palette.TextSecondary)
             return@D4Card
@@ -440,7 +445,7 @@ private fun MilestoneDetail(
             style = Type.label, color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(Space.md))
-        D4Inset(Modifier.fillMaxWidth(), PaddingValues(Space.md)) {
+        D4Inset(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(L10n.t("cmp.d4.ms.detailRepo"), style = Type.label, color = Palette.TextTertiary, modifier = Modifier.width(64.dp))
@@ -478,7 +483,7 @@ private fun MilestoneDetail(
         )
         if (m.isUnknown || m.unverifiedReason.isNotBlank()) {
             Spacer(Modifier.height(Space.sm))
-            D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.sm, vertical = Space.sm)) {
+            D4Inset(Modifier.fillMaxWidth()) {
                 IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
                 Spacer(Modifier.width(Space.xs))
                 Text(m.unverifiedReason.ifBlank { L10n.t("cmp.ms.unverifiable") }, style = Type.label, color = Palette.AmberText)

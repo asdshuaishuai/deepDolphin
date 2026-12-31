@@ -64,6 +64,8 @@ import canopy.ui.Palette
 import canopy.ui.Radius
 import canopy.ui.Space
 import canopy.ui.Type
+import canopy.ui.D4Edge
+import canopy.ui.d4Edge
 import canopy.ui.dashKpis
 import canopy.ui.livenessOf
 import kotlin.math.max
@@ -130,9 +132,10 @@ internal fun DesktopOverviewPage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < DesktopDims.OverviewCompactBelow.dp
         if (compact) {
+            // 页面容器的留白 = 外框档 24（用户「所有贴边文字」纪律；ShellSpacingTest 逐个文字量）
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.md),
+                contentPadding = PaddingValues(Space.xxl),
                 verticalArrangement = Arrangement.spacedBy(Space.md),
             ) {
                 item(key = "header") { OverviewHeader(compact = true, summary = summary, span = span, spanLabel = spanLabel, visible = visible, refreshing = refreshing, onSpan = { span = it }, onReindex = { model.refreshAll() }, onScan = { model.openScanSheet(false) }) }
@@ -151,15 +154,15 @@ internal fun DesktopOverviewPage(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.padding(start = Space.lg, end = Space.lg, top = Space.md)) {
+                Box(Modifier.padding(start = Space.xxl, end = Space.xxl, top = Space.xxl)) {
                     OverviewHeader(compact = false, summary = summary, span = span, spanLabel = spanLabel, visible = visible, refreshing = refreshing, onSpan = { span = it }, onReindex = { model.refreshAll() }, onScan = { model.openScanSheet(false) })
                 }
                 Spacer(Modifier.height(Space.lg))
-                Box(Modifier.padding(horizontal = Space.lg)) {
+                Box(Modifier.padding(horizontal = Space.xxl)) {
                     OverviewKpis(kpis, statusState, compact = false, dash = dash, projects = projects, pending = pendingPermission)
                 }
                 Spacer(Modifier.height(Space.md))
-                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs)) {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.xxl, vertical = Space.xxl)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (projects.isEmpty() && status != null) {
                             OverviewEmpty(model)
@@ -253,8 +256,9 @@ private fun OverviewHeader(
 
 @Composable
 private fun SpanTabs(span: DashSpan, onSpan: (DashSpan) -> Unit) {
+    // 分段筛选是控件（带描边的切换条）：里面的页签盒各自也是控件
     Row(
-        Modifier.clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
+        Modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -265,7 +269,7 @@ private fun SpanTabs(span: DashSpan, onSpan: (DashSpan) -> Unit) {
             val hovered by interaction.collectIsHoveredAsState()
             val bg by animateToneColor(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
             Box(
-                Modifier.height(26.dp).clip(RoundedCornerShape(Radius.tile)).background(bg)
+                Modifier.d4Edge(D4Edge.CONTROL).height(26.dp).clip(RoundedCornerShape(Radius.tile)).background(bg)
                     .hoverable(interaction)
                     .clickable(interactionSource = interaction, indication = null) { onSpan(s) }
                     .padding(horizontal = Space.sm),
@@ -311,7 +315,8 @@ private fun OverviewKpis(
 @Composable
 private fun KpiCard(kpi: DashKpi, dash: canopy.engine.DashboardData?, projects: List<Project>, pending: PendingPermission?, modifier: Modifier) {
     val caption = remember(kpi, dash, projects, L10n.language, pending) { kpiCaption(kpi, dash, projects, pending) }
-    D4Card(modifier.height(DesktopDims.KpiCardHeight.dp), padding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
+    // KPI 卡是外框：留白 24。高 124 = 24×2 + 标题 17 + 间距 2 + 数字（26sp）38 + 说明 17 + 余量 2
+    D4Card(modifier.height(DesktopDims.KpiCardHeight.dp)) {
         Text(kpi.title, style = Type.label.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         if (kpi.kind == UiDashKpiKind.MILESTONES) {
@@ -431,10 +436,11 @@ internal fun RepoPreviewCard(
         val tasks = remember(project, threads, pending, openMilestones, L10n.language, compactChips) {
             repoTasks(project, threads, pending, openMilestones, max = 4, compact = compactChips)
         }
+        // 仓库卡是外框（留白 24）。高 192 = 描边 2 + 24×2 + 头行 40 + 8 + 任务片 24 + 4 + 色块 38 + 8 + 底行 18。
+        // 头行按内容撑高（名字 15sp 22 + 元信息 17 = 39 → 40）：固定 32 高时这一列上下各溢出 3.5，名字到卡顶只剩 20.5。
         D4Card(
             Modifier.fillMaxSize(),
             onClick = onClick,
-            padding = PaddingValues(Space.md),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 D4Avatar(project.name.ifBlank { project.path }, size = 32.dp, dimmed = !project.isReadable)
@@ -453,9 +459,11 @@ internal fun RepoPreviewCard(
             Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 tasks.forEach { t ->
+                    // 任务状态片是带描边的小胶囊 = 控件
                     Row(
-                        Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
+                        Modifier.weight(1f).height(24.dp).d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
                             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
+                            // 左右 2 不动：状态片是控件，留白纪律不管它；加宽会把「浅更新 · 已最新」挤成省略号（真窗口实拍抓到）
                             .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -466,7 +474,7 @@ internal fun RepoPreviewCard(
                 }
                 if (tasks.isEmpty()) Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.height(Space.xs))
+            Spacer(Modifier.height(Space.sm))
             Row(
                 Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(Radius.controlLg))
                     .background(Palette.Inset).border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
@@ -482,8 +490,8 @@ internal fun RepoPreviewCard(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(Space.sm))
+            Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 val footer = remember(project, L10n.language) { repoFooterLine(project) }
                 Text(
                     footer,
@@ -560,7 +568,8 @@ private fun OverviewRail(
         }
     }.take(3)
 
-    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+    // 右栏三卡都是外框（默认留白 24）；卡内的行是内框（留白 12）
+    D4Card(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(L10n.t("cmp.d4.preview.needs"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
             CountBubble(needItems.size, Palette.Amber)
@@ -593,7 +602,7 @@ private fun OverviewRail(
             add(Triple(t.title, listOfNotNull(t.backend?.takeIf { it.isNotBlank() }, t.latestMessage.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "-" }, tone))
         }
     }.take(3)
-    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+    D4Card(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(L10n.t("cmp.d4.preview.threads"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
             CountBubble(threadRows.size, Palette.Ai)
@@ -604,10 +613,7 @@ private fun OverviewRail(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 threadRows.forEach { (title, sub, tone) ->
-                    D4Inset(
-                        Modifier.fillMaxWidth().clickable { model.openAiLog() },
-                        PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                    ) {
+                    D4Inset(Modifier.fillMaxWidth().clickable { model.openAiLog() }) {
                         Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(taskColor(tone)))
                         Spacer(Modifier.width(Space.sm))
                         Column(Modifier.weight(1f)) {
@@ -632,7 +638,7 @@ private fun OverviewRail(
     }
 
     // 里程碑
-    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+    D4Card(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(L10n.t("ms.page.title"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
             val linkInteraction = remember { MutableInteractionSource() }
@@ -654,10 +660,7 @@ private fun OverviewRail(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 upcoming.take(2).forEach { m ->
-                    D4Inset(
-                        Modifier.fillMaxWidth().clickable { onOpenMilestones() },
-                        PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                    ) {
+                    D4Inset(Modifier.fillMaxWidth().clickable { onOpenMilestones() }) {
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(m.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -709,7 +712,7 @@ private fun pendingRepo(projects: List<Project>, pending: PendingPermission?): S
 @Composable
 private fun CountBubble(count: Int, color: Color) {
     Box(
-        Modifier.size(18.dp).clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.16f))
+        Modifier.size(20.dp).d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.16f))
             .border(Material.borderWidth, color.copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
         contentAlignment = Alignment.Center,
     ) {
@@ -730,14 +733,16 @@ private fun inkOrText(color: Color): Color = when (color) {
 private fun NeedCardRow(title: String, subtitle: String, tint: Color, ink: Color, icon: FluentIcon, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    // 带描边的两行行 = 内框：文字到行框四边 ≥ 12
     Row(
         Modifier.fillMaxWidth()
+            .d4Edge(D4Edge.INNER)
             .clip(RoundedCornerShape(Radius.controlLg))
             .background(if (hovered) Palette.RowSurface else Palette.Inset)
             .border(Material.borderWidth, if (hovered) Palette.StrokeHover else Palette.Stroke, RoundedCornerShape(Radius.controlLg))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = Space.sm, vertical = Space.sm),
+            .padding(Space.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -759,7 +764,7 @@ private fun NeedCardRow(title: String, subtitle: String, tint: Color, ink: Color
 @Composable
 private fun OverviewAnalytics(languages: List<LangCount>, week: List<Long>) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        D4Card(Modifier.weight(1f).height(154.dp), padding = PaddingValues(Space.md)) {
+        D4Card(Modifier.weight(1f).height(154.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(L10n.t("cmp.d4.preview.languages"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
                 Text(L10n.t("cmp.d4.analytics.trackedFiles"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary)
@@ -788,7 +793,7 @@ private fun OverviewAnalytics(languages: List<LangCount>, week: List<Long>) {
                 }
             }
         }
-        D4Card(Modifier.weight(1.15f).height(154.dp), padding = PaddingValues(Space.md)) {
+        D4Card(Modifier.weight(1.15f).height(154.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(L10n.t("cmp.d4.analytics.week"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
                 Text(L10n.t("cmp.d4.analytics.commits"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary)

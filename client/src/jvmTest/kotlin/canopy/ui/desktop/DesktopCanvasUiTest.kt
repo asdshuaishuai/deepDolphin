@@ -757,82 +757,10 @@ class DesktopCanvasUiTest {
         }
     }
 
-    private val edgeViolations = ArrayList<String>()
-
-    /**
-     * 留白纪律的通用判据：在真实组件树上**逐个文字**找最近的边框容器（[D4Edge] 标记），量它到边框的距离——
-     * 外框（卡片 / 面板 / 画板）≥ [CANVAS_FRAME_INSET]，内框（卡内带边框或底色的行 / 格子 / 信息盒）≥ [CANVAS_INNER_INSET]，
-     * 控件（胶囊 / 标签 / 按钮 / 输入框）不计。不逐卡挑节点钉：上一轮只钉了六处，漏掉的照样贴边（用户 2026-12-31 实拍）。
-     * 同时抓「文字被边框裁掉」：不在滚动视口里的文字，可见边界必须等于它的排版边界。
-     *
-     * 两个刻意的放宽，都写在这里而不是悄悄放：
-     * - 边框容器自己在滚动、或文字与它之间隔着滚动视口 → 滚动轴方向的距离不量（滚动内容本来就从边框下走过，
-     *   量出来的数字只取决于滚了多少）；横轴照量。
-     * - 容差 0.75dp：画板按场景倍率绘制，语义坐标取整到像素后 12 会量成 11.x。
-     */
-    private fun ComposeUiTest.auditTextEdges(scope: String, region: Rect, scale: Float) {
-        val anyText = SemanticsMatcher("hasText") { it.config.getOrNull(SemanticsProperties.Text)?.isNotEmpty() == true }
-        fun unclipped(n: SemanticsNode): Rect {
-            val c = n.layoutInfo.coordinates
-            return Rect(c.localToRoot(Offset.Zero), c.localToRoot(Offset(c.size.width.toFloat(), c.size.height.toFloat())))
-        }
-        /** 从文字往上走到 [stop]（不含）经过的滚动视口：返回（纵向, 横向）。 */
-        fun scrolledBetween(text: SemanticsNode, stop: SemanticsNode?): Pair<Boolean, Boolean> {
-            var v = false
-            var h = false
-            var a: SemanticsNode? = text.parent
-            while (a != null && a !== stop) {
-                if (a.config.contains(SemanticsProperties.VerticalScrollAxisRange)) v = true
-                if (a.config.contains(SemanticsProperties.HorizontalScrollAxisRange)) h = true
-                a = a.parent
-            }
-            return v to h
-        }
-        val nodes = onAllNodes(anyText, useUnmergedTree = true).fetchSemanticsNodes().filter { unclipped(it).overlaps(region) }
-        assertTrue(nodes.isNotEmpty(), "$scope：区域 $region 里一段文字都没有——判据量了个空")
-        for (n in nodes) {
-            val text = n.config.getOrNull(SemanticsProperties.Text)!!.joinToString(" ") { it.text }.take(22)
-            val box = unclipped(n)
-            val visible = n.boundsInRoot
-            if (visible.width < box.width - 1.5f || visible.height < box.height - 1.5f) {
-                // 被裁：滚动视口里的文字被裁是正常的；其余一律算「被边框切掉」
-                var a: SemanticsNode? = n.parent
-                var scrollable = false
-                while (a != null) {
-                    if (a.config.contains(SemanticsProperties.VerticalScrollAxisRange) || a.config.contains(SemanticsProperties.HorizontalScrollAxisRange)) scrollable = true
-                    if (a.config.contains(D4EdgeKey) && a.config.getOrNull(D4EdgeKey) == D4Edge.FRAME) break
-                    a = a.parent
-                }
-                if (!scrollable) edgeViolations.add("$scope：被裁掉的文字「$text」排版 $box 可见 $visible")
-                continue
-            }
-            var edge: SemanticsNode? = n.parent
-            var kind: D4Edge? = null
-            while (edge != null) {
-                kind = edge.config.getOrNull(D4EdgeKey)
-                if (kind != null) break
-                edge = edge.parent
-            }
-            if (edge == null || kind == null) {
-                edgeViolations.add("$scope：文字「$text」外面没有任何边框容器标记（D4Edge）——新画的容器忘了挂类别")
-                continue
-            }
-            if (kind == D4Edge.CONTROL) continue
-            val (scrolledV, scrolledH) = scrolledBetween(n, edge)
-            // 边框容器取 boundsInRoot（= 含内边距的外框）；layoutInfo.coordinates 给的是它的内容盒（内边距之内），不能用
-            val e = edge.boundsInRoot
-            val gaps = listOf(
-                "左" to (box.left - e.left) / scale, "右" to (e.right - box.right) / scale,
-                "上" to (box.top - e.top) / scale, "下" to (e.bottom - box.bottom) / scale,
-            )
-            val floor = if (kind == D4Edge.FRAME) CANVAS_FRAME_INSET else CANVAS_INNER_INSET
-            gaps.filter { (side, gap) ->
-                gap < floor - 0.75f && !(scrolledH && (side == "左" || side == "右")) && !(scrolledV && (side == "上" || side == "下"))
-            }.forEach { (side, gap) ->
-                edgeViolations.add("$scope：$kind「$text」离${side}边 ${"%.1f".format(gap)}dp < $floor")
-            }
-        }
-    }
+    // 量法抽成了共享的 EdgeAudit（外壳各页的 ShellSpacingTest 用同一把尺）；这里留薄包装，用例体不动
+    private val edgeAudit = EdgeAudit()
+    private val edgeViolations get() = edgeAudit.violations
+    private fun ComposeUiTest.auditTextEdges(scope: String, region: Rect, scale: Float) = edgeAudit.audit(this, scope, region, scale)
 
     /** 当前场景倍率（px / dp，含密度）：开一扇面板场景就变大、适配倍率随之变小，所以每开一扇都要重取。 */
     private fun ComposeUiTest.sceneScale(): Float =

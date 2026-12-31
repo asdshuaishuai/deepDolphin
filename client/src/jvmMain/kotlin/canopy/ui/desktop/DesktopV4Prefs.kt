@@ -7,6 +7,8 @@
 
 package canopy.ui.desktop
 
+import canopy.ui.D4Edge
+import canopy.ui.d4Edge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -145,11 +147,14 @@ fun DesktopPrefsOverlay(
         )
         val shape = RoundedCornerShape(Radius.overlay)
         val glassy = d4SkinFlavor().isGlassy()
+        // 偏好模态 = 留白纪律的外框（d4Edge 放在 clip / border 之前）：里面的文字到模态描边 ≥ 24；
+        // 左分类栏是「条」（≥ 12），页签项是控件；右侧内容列自己是外框（左沿 = 分类栏分隔线）
         Row(
             Modifier
                 .align(Alignment.Center)
                 .width(modalW)
                 .height(modalH)
+                .d4Edge(D4Edge.FRAME)
                 .graphicsLayer {
                     alpha = appear.value
                     val s = 0.96f + 0.04f * appear.value
@@ -164,7 +169,7 @@ fun DesktopPrefsOverlay(
         ) {
             // ── 左分类栏（180dp）──
             Column(
-                Modifier.width(DesktopDims.PrefsRail.dp).fillMaxHeight().background(if (glassy) Palette.Popover else Palette.Panel)
+                Modifier.width(DesktopDims.PrefsRail.dp).fillMaxHeight().d4Edge(D4Edge.INNER).background(if (glassy) Palette.Popover else Palette.Panel)
                     .padding(horizontal = Space.md, vertical = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
@@ -184,7 +189,7 @@ fun DesktopPrefsOverlay(
                 Text("Sylva · Cambium", style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.TextTertiary)
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Stroke))
-            Column(Modifier.weight(1f).fillMaxHeight().background(if (glassy) Palette.BgBase else Color.Transparent)) {
+            Column(Modifier.weight(1f).fillMaxHeight().d4Edge(D4Edge.FRAME).background(if (glassy) Palette.BgBase else Color.Transparent)) {
                 Row(
                     Modifier.fillMaxWidth().height(36.dp).padding(horizontal = Space.sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -215,6 +220,7 @@ private fun PrefsTabItem(tab: PrefsTab, selected: Boolean, onClick: () -> Unit) 
     }
     Row(
         Modifier
+            .d4Edge(D4Edge.CONTROL)
             .fillMaxWidth()
             .height(30.dp)
             .clip(shape)
@@ -314,7 +320,7 @@ private fun AgentPrefsPane(model: AppModel) {
         )
         AgentSubView.MODEL_CONFIG -> AgentModelConfigView(model, onBack = { view = AgentSubView.MAIN })
         AgentSubView.MAIN -> Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xxl),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -390,7 +396,6 @@ private fun BuiltinAgentCard(
     D4Card(
         Modifier.fillMaxWidth(),
         onClick = onSelect,
-        padding = PaddingValues(Space.md),
         highlighted = selected,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -482,8 +487,9 @@ private fun BuiltinPermTile(modifier: Modifier, title: String, hint: String, sel
     val shape = RoundedCornerShape(Radius.controlLg)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    // 单选瓦片是控件
     Row(
-        modifier.height(46.dp).clip(shape)
+        modifier.d4Edge(D4Edge.CONTROL).height(46.dp).clip(shape)
             .background(if (selected) Palette.Accent.copy(alpha = 0.14f) else if (hovered) Palette.RowSurface else Palette.Inset)
             .border(Material.borderWidth, if (selected) Palette.Accent.copy(alpha = 0.65f) else Palette.Stroke, shape)
             .hoverable(interaction)
@@ -535,7 +541,6 @@ private fun AcpAgentCard(
     D4Card(
         Modifier.fillMaxWidth(),
         onClick = onSelect,
-        padding = PaddingValues(Space.md),
         highlighted = selected,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -600,7 +605,7 @@ private fun AcpAgentCard(
                     val sh = RoundedCornerShape(Radius.controlLg)
                     val on = option == mode
                     Column(
-                        Modifier.weight(1f).height(48.dp).clip(sh)
+                        Modifier.weight(1f).height(48.dp).d4Edge(D4Edge.CONTROL).clip(sh)
                             .background(if (on) Palette.Accent.copy(alpha = 0.14f) else if (hov) Palette.RowSurface else Palette.Inset)
                             .border(Material.borderWidth, if (on) Palette.Accent.copy(alpha = 0.65f) else Palette.Stroke, sh)
                             .hoverable(i)
@@ -666,12 +671,12 @@ private fun AgentRegistryView(
                     a.description.lowercase().contains(q) || a.npx?.packageName?.lowercase()?.contains(q) == true
             }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.xxl),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xxl),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 entries.forEach { a ->
                     val info = detectedById[a.id]
-                    D4Inset(Modifier.fillMaxWidth(), PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
+                    D4Inset(Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(a.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp), color = Palette.TextPrimary, maxLines = 1)
@@ -727,7 +732,7 @@ private fun AgentModelConfigView(model: AppModel, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(Space.sm))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.xxl, vertical = Space.sm)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, top = Space.sm, bottom = Space.xxl)) {
             AiSettingsPane(model, showLegacyAgentCard = false)
         }
     }
@@ -739,7 +744,7 @@ private fun AgentModelConfigView(model: AppModel, onBack: () -> Unit) {
 private fun AppearancePrefsPane() {
     val current = Skins.current.id
     var message by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xxl)) {
         Text(L10n.t("cmp.d4.appearance.title"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
         Spacer(Modifier.height(2.dp))
         Text(L10n.t("cmp.d4.appearance.hintV4"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
@@ -777,8 +782,10 @@ private fun ThemeMaterialCard(skin: Skin, selected: Boolean, modifier: Modifier,
     val hovered by interaction.collectIsHoveredAsState()
     val lift = animateFloatAsState(if (hovered && !Motion.reducedMotion) 1f else 0f, canopy.ui.quickTween(), label = "themeCardLift")
     val previewShape = RoundedCornerShape(Radius.controlLg)
+    // 材质卡是单选控件（缩略图 + 标签）
     Column(
         modifier
+            .d4Edge(D4Edge.CONTROL)
             .graphicsLayer {
                 val s = 1f + 0.02f * lift.value
                 scaleX = s; scaleY = s
@@ -824,13 +831,13 @@ private fun GeneralPrefsPane(model: AppModel) {
     var langMessage by remember { mutableStateOf<String?>(null) }
     var motionMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Column {
             Text(L10n.t("settings.general"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
             Spacer(Modifier.height(2.dp))
             Text(L10n.t("cmp.d4.general.sub"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
         }
-        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+        D4Card(Modifier.fillMaxWidth()) {
             Text(L10n.t("settings.language"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
             Spacer(Modifier.height(Space.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -851,7 +858,7 @@ private fun GeneralPrefsPane(model: AppModel) {
                 Text(it, style = Type.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Palette.AmberText)
             }
         }
-        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+        D4Card(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(L10n.t("cmp.settings.reducedMotion"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
@@ -876,7 +883,7 @@ private fun GeneralPrefsPane(model: AppModel) {
         }
         AutostartCardV4()
         SchedulePane(model)
-        D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+        D4Card(Modifier.fillMaxWidth()) {
             Text("Cambium 引擎", style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
             Spacer(Modifier.height(Space.xs))
             Text(
@@ -899,7 +906,7 @@ private fun AutostartCardV4() {
     var enabled by remember { mutableStateOf(false) }
     LaunchedEffect(probe) { probe?.let { enabled = it.second } }
     var message by remember { mutableStateOf<String?>(null) }
-    D4Card(Modifier.fillMaxWidth(), padding = PaddingValues(Space.md)) {
+    D4Card(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(L10n.t("cmp.settings.autostartShort"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
@@ -961,14 +968,14 @@ private fun creditEntries(): List<CreditEntry> = listOf(
 private fun CreditsPrefsPane() {
     var showLicense by remember { mutableStateOf(false) }
     if (showLicense) {
-        Column(Modifier.fillMaxSize().padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl)) {
+        Column(Modifier.fillMaxSize().padding(start = Space.xxl, end = Space.xxl, bottom = Space.xxl)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 D4MiniButton(L10n.t("cmp.d4.credits.back"), { showLicense = false }, icon = FluentIcon.ArrowLeft, height = 28.dp)
                 Spacer(Modifier.width(Space.sm))
                 Text(L10n.t("cmp.d4.credits.fullTitle"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
             }
             Spacer(Modifier.height(Space.sm))
-            D4Card(Modifier.fillMaxWidth().weight(1f), padding = PaddingValues(Space.lg)) {
+            D4Card(Modifier.fillMaxWidth().weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     MarkdownText(L10n.doc(DocKind.OPEN_SOURCE), Modifier.fillMaxWidth(), style = Type.body)
                 }
@@ -977,7 +984,7 @@ private fun CreditsPrefsPane() {
         return
     }
     val entries = creditEntries()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xl)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.xxl, end = Space.xxl, bottom = Space.xxl)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(L10n.t("settings.openSource"), style = Type.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold))
@@ -991,10 +998,10 @@ private fun CreditsPrefsPane() {
         entries.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 pair.forEach { entry ->
+                    // 两行文字 34 + 外框留白 24×2 + 描边 2 = 84
                     D4Card(
-                        Modifier.weight(1f).height(60.dp),
+                        Modifier.weight(1f).height(84.dp),
                         onClick = { showLicense = true },
-                        padding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
                     ) {
                         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Box(

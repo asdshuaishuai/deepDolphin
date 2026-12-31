@@ -110,7 +110,8 @@ fun DesktopScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) 
             motion,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
         ) {
-            Column(Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            // 弹层的外框留白 24 由这层 Column 撑（SheetSurface 的 contentPadding 是 0）
+            Column(Modifier.fillMaxSize().padding(Space.xxl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 // ── 标题行 ──
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -203,12 +204,12 @@ fun DesktopScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) 
                     Text(L10n.t("cmp.scan.depthLabel"), style = Type.micro, color = Palette.TextTertiary)
                 }
 
-                pathProblem?.let { D4Inset(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.PaddingValues(horizontal = Space.sm, vertical = Space.xs)) {
+                pathProblem?.let { D4Inset(Modifier.fillMaxWidth()) {
                     IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
                     Spacer(Modifier.width(Space.xs))
                     Text(it, style = Type.micro, color = Palette.AmberText)
                 } }
-                depthProblem?.let { D4Inset(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.PaddingValues(horizontal = Space.sm, vertical = Space.xs)) {
+                depthProblem?.let { D4Inset(Modifier.fillMaxWidth()) {
                     IconBox(FluentIcon.Warning, size = 14.dp, tint = Palette.AmberText)
                     Spacer(Modifier.width(Space.xs))
                     Text(it, style = Type.micro, color = Palette.AmberText)
@@ -286,7 +287,7 @@ fun DesktopScanSheet(model: AppModel, initialSingle: Boolean, present: Boolean) 
 
 @Composable
 private fun ScanResultRow(row: ScanRow) {
-    D4Inset(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.PaddingValues(horizontal = Space.sm, vertical = Space.xs)) {
+    D4Inset(Modifier.fillMaxWidth()) {
         D4Tag(
             if (row.existing) L10n.t("cmp.scan.existing") else L10n.t("gitop.kind.added"),
             if (row.existing) Palette.Inlay else Palette.Green,

@@ -25,7 +25,8 @@ import kotlin.math.min
 
 /** 设计稿 v0.4 的固定尺寸契约（dp；与 DESIGN.md 尺寸对齐，判据 DesktopV4Test 守卫）。 */
 object DesktopDims {
-    const val TopBar = 38
+    /** 顶栏 42 = 文字实排 17 + 上下各 12（条的内框留白）；38 时文字离窗口上沿只有 10.5。 */
+    const val TopBar = 42
     const val ContentBar = 48
     const val SidebarWide = 232
     const val SidebarCompact = 176
@@ -35,9 +36,11 @@ object DesktopDims {
     const val PrefsWidthMax = 866
     const val PrefsHeightMax = 610
     const val OverviewRail = 292
-    const val KpiCardHeight = 86
-    const val RepoCardHeight = 174
-    const val MilestoneCardHeight = 100
+    /** KPI 卡 124 / 仓库卡 192：留白纪律（外框 24）之后按内容实排高度重算，见 PLAN「留白纪律·外壳」。 */
+    const val KpiCardHeight = 124
+    const val RepoCardHeight = 192
+    /** 里程碑卡 136：留白纪律（外框 24）之后按内容实排高度重算。 */
+    const val MilestoneCardHeight = 136
     const val MilestoneDetailWidth = 292
 }
 

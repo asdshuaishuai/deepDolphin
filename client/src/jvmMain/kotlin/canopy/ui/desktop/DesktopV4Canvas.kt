@@ -8,6 +8,8 @@
 
 package canopy.ui.desktop
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState

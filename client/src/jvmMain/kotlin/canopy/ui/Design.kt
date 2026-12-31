@@ -49,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -191,6 +193,21 @@ object Type {
     // 再叠上第三级文字色，行高 14px 在高分屏上发虚。字号 +1、行高 +1，层级关系不变。
     var micro by mutableStateOf(TextStyle(fontSize = 12.sp, lineHeight = 15.sp, color = Palette.TextTertiary))
 }
+
+/**
+ * 边框容器的类别——**只给判据用**：`EdgeAudit`（jvmTest，画布与外壳各页共用）在真实组件树上逐个文字找最近的
+ * 边框容器，量它到边框的距离。外框 FRAME = 卡片 / 面板 / 画板 / 舞台 / 页面容器（≥ 24dp）；内框 INNER = 卡内带边框或
+ * 底色的行 / 格子 / 信息盒、以及顶栏 / 侧栏 / 内容条这类「条」（≥ 12dp）；控件 CONTROL = 胶囊 / 标签 / 按钮 /
+ * 输入框 / 导航项——自带描边或底色、字在形里居中，它的形就是它的留白，不计。
+ * **没有描边底色的文字链接不算控件**：它是躺在卡片上的文字，照外框量（用户 2026-12-31 红框圈的正是这种链接贴着卡片底边）。
+ * 新画一种带边框的容器时在这里挂一个类别——不挂就等于对这条纪律说「我没想清楚」，判据会把它报出来。
+ * 留白档位的数值在 `canopy.ui.desktop`（`CANVAS_FRAME_INSET` / `CANVAS_INNER_INSET`），判据与画布布局共用同一处。
+ */
+enum class D4Edge { FRAME, INNER, CONTROL }
+
+val D4EdgeKey = SemanticsPropertyKey<D4Edge>("D4Edge")
+
+fun Modifier.d4Edge(edge: D4Edge): Modifier = semantics { this[D4EdgeKey] = edge }
 
 /** 间距刻度 4/8/12/16/20/24（8 网格）。 */
 object Space {

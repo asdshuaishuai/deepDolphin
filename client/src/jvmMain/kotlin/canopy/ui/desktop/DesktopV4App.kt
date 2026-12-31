@@ -9,6 +9,8 @@
 
 package canopy.ui.desktop
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
@@ -297,7 +299,8 @@ fun DesktopV4App(
                             if (section != DeskSection.CANVAS && graphKind == null) {
                                 DesktopFeedbackStrip(model)
                             }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                            // 页面容器 = 留白纪律的外框：页面里的文字到侧栏分隔线 / 内容条分隔线 / 窗口边 ≥ 24
+                            Box(Modifier.weight(1f).fillMaxWidth().d4Edge(D4Edge.FRAME)) {
                                 if (graphKind == null) D4DotGrid(Modifier.matchParentSize().alpha(0.85f))
                                 when {
                                     graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!, initialConfidenceEvaluation = graphConfidence)
@@ -401,7 +404,7 @@ private fun DesktopContentBar(
     val flavor = d4SkinFlavor()
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(DesktopDims.ContentBar.dp)
+            Modifier.fillMaxWidth().height(DesktopDims.ContentBar.dp).d4Edge(D4Edge.INNER)
                 .background(if (flavor.isGlassy()) Color.Transparent else Palette.BgBase)
                 .padding(horizontal = Space.xl),
             verticalAlignment = Alignment.CenterVertically,
@@ -461,8 +464,9 @@ private fun DesktopFeedbackStrip(model: AppModel) {
     val result by model.lastResult.collectAsState()
     val error by model.lastError.collectAsState()
     if (result == null && error == null) return
+    // 反馈条也是「条」：文字到条边 ≥ 12（原上下 8）
     Row(
-        Modifier.fillMaxWidth().background(Palette.Panel).padding(horizontal = Space.xl, vertical = Space.sm),
+        Modifier.fillMaxWidth().d4Edge(D4Edge.INNER).background(Palette.Panel).padding(horizontal = Space.xl, vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val shownResult = result
@@ -487,7 +491,7 @@ private fun DesktopFeedbackStrip(model: AppModel) {
 
 @Composable
 private fun PermissionPromptCard(pending: canopy.agent.PendingPermission, modifier: Modifier = Modifier) {
-    D4Card(modifier.width(380.dp), padding = PaddingValues(Space.md)) {
+    D4Card(modifier.width(380.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBox(FluentIcon.Key, size = 18.dp, tint = Palette.AmberText)
             Spacer(Modifier.width(Space.sm))
@@ -524,8 +528,10 @@ private fun DesktopTopBar(
     val lastRefreshed by model.lastRefreshed.collectAsState()
     val clock = lastRefreshed?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "--:--"
     Column(Modifier.fillMaxWidth()) {
+        // 顶栏 / 侧栏 / 内容条是「条」不是「框」：按内框档量——条里的文字到条边（含窗口上沿）≥ 12。
+        // 38 高时文字离上沿只有 10.5，所以 TopBar 抬到 42（见 DesktopDims）。
         Row(
-            Modifier.fillMaxWidth().height(DesktopDims.TopBar.dp).background(Palette.Sidebar).padding(horizontal = Space.md),
+            Modifier.fillMaxWidth().height(DesktopDims.TopBar.dp).d4Edge(D4Edge.INNER).background(Palette.Sidebar).padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BrandMark(size = 18.dp)
@@ -624,6 +630,7 @@ private fun TopMenu(label: String, content: @Composable (close: () -> Unit) -> U
     Box {
         Row(
             Modifier
+                .d4Edge(D4Edge.CONTROL)
                 .clip(RoundedCornerShape(Radius.controlLg))
                 .background(if (open || hovered) Palette.RowSurface else Color.Transparent)
                 .hoverable(interaction)
@@ -665,7 +672,7 @@ private fun DesktopSidebar(
     val openMs = milestones?.milestones.orEmpty().count { milestoneOpen(it) }
     val clock = lastRefreshed?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "--:--"
     Column(
-        Modifier.width(width).fillMaxHeight().background(Palette.Sidebar)
+        Modifier.width(width).fillMaxHeight().d4Edge(D4Edge.INNER).background(Palette.Sidebar)
             .padding(horizontal = if (compact) Space.sm else Space.md, vertical = Space.md),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
@@ -721,10 +728,11 @@ private fun DesktopSidebar(
             }
         }
         val working = refreshing || busy
+        // 带描边的状态条是内框：文字到条边 ≥ 12（原上下 4）
         Row(
-            Modifier.fillMaxWidth().background(Palette.Panel, RoundedCornerShape(Radius.controlLg))
+            Modifier.fillMaxWidth().d4Edge(D4Edge.INNER).background(Palette.Panel, RoundedCornerShape(Radius.controlLg))
                 .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-                .padding(horizontal = Space.sm, vertical = Space.xs),
+                .padding(Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             D4LiveDot(if (working) Palette.Accent else Palette.Green, size = 6.dp, active = working)
@@ -755,6 +763,7 @@ private fun SideNavItem(
     val shape = RoundedCornerShape(Radius.controlLg)
     Row(
         Modifier
+            .d4Edge(D4Edge.CONTROL)
             .fillMaxWidth()
             .height(30.dp)
             .clip(shape)
@@ -825,6 +834,7 @@ internal fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, o
         Box(Modifier.fillMaxWidth()) {
             Row(
                 Modifier
+                    .d4Edge(D4Edge.CONTROL)
                     .fillMaxWidth()
                     .height(44.dp)
                     .clip(shape)

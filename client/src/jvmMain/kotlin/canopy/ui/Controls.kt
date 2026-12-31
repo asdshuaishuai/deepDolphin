@@ -11,6 +11,8 @@
 
 package canopy.ui
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.padding
@@ -146,7 +148,8 @@ fun DropdownMenuItem(
     androidx.compose.material3.DropdownMenuItem(
         text = text,
         onClick = onClick,
-        modifier = modifier.height(ControlHeight + 4.dp),
+        // 菜单项是可点的行 = 控件：菜单表面到文字的留白是菜单组件自己的形
+        modifier = modifier.d4Edge(D4Edge.CONTROL).height(ControlHeight + 4.dp),
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
     )
@@ -182,6 +185,7 @@ fun FluentDropdown(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                .d4Edge(D4Edge.CONTROL)
                 .height(FieldHeight)
                 // 键盘聚焦挂 accent 环（鼠标取焦不出现），与文本框聚焦 accent 描边同一语义——
                 // open 只是「菜单张着」的视觉，键盘用户 Tab 落上也得看得出焦点在这

@@ -281,7 +281,7 @@ class DesktopV4Test {
 
     @Test
     fun designDraftDimensionsStayPinned() {
-        assertEquals(38, DesktopDims.TopBar)
+        assertEquals(42, DesktopDims.TopBar)
         assertEquals(48, DesktopDims.ContentBar)
         assertEquals(232, DesktopDims.SidebarWide)
         assertEquals(176, DesktopDims.SidebarCompact)
@@ -291,9 +291,9 @@ class DesktopV4Test {
         assertEquals(866, DesktopDims.PrefsWidthMax)
         assertEquals(610, DesktopDims.PrefsHeightMax)
         assertEquals(292, DesktopDims.OverviewRail)
-        assertEquals(86, DesktopDims.KpiCardHeight)
-        assertEquals(174, DesktopDims.RepoCardHeight)
-        assertEquals(100, DesktopDims.MilestoneCardHeight)
+        assertEquals(124, DesktopDims.KpiCardHeight)
+        assertEquals(192, DesktopDims.RepoCardHeight)
+        assertEquals(136, DesktopDims.MilestoneCardHeight)
         assertEquals(292, DesktopDims.MilestoneDetailWidth)
         // 2026-12-31 留白纪律：外框 24 / 卡内行 12、行高按文字实排高度重算，画板从 920×620 放大到 992×820
         assertEquals(992f, CANVAS_W)

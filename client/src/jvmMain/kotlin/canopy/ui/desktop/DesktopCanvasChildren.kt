@@ -6,6 +6,8 @@
 
 package canopy.ui.desktop
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

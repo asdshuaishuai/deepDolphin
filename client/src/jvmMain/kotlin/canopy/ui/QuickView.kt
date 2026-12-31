@@ -21,6 +21,8 @@
 
 package canopy.ui
 
+import canopy.ui.D4Edge
+import canopy.ui.d4Edge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -105,18 +107,17 @@ fun QuickViewDialog(
         // 摘要行如实说引擎缺席（不挂「还没有项目」——那是另一句事实）
         SheetPresence(present = present, onDismissRequest = onDismiss) { motion ->
             QuickViewShell(motion) {
-                Text("⚠ " + L10n.t("bar.noEngine"), style = Type.section, modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm))
+                Text("⚠ " + L10n.t("bar.noEngine"), style = Type.section, modifier = Modifier.padding(vertical = Space.sm))
                 Text(
                     L10n.t("cmp.quick.noEngineHint"),
                     style = Type.label,
                     color = Palette.TextSecondary,
-                    modifier = Modifier.padding(horizontal = Space.md),
                 )
                 Button(
                     onClick = onRedetect,
                     shape = RoundedCornerShape(Radius.control),
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.CardHover, contentColor = Palette.TextPrimary),
-                    modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs),
+                    modifier = Modifier.padding(vertical = Space.xs),
                 ) { Text(L10n.t("bar.redetect")) }
                 QuickViewFooter(onOpenPanel = onOpenPanel, onQuit = onQuit)
             }
@@ -135,7 +136,7 @@ fun QuickViewDialog(
             // ── 头部：标题 + 摘要行 + 刷新（mac header 对位）──
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.md),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(L10n.t("bar.title"), style = Type.title, modifier = Modifier.weight(1f, fill = false))
                 summary?.let {
@@ -158,13 +159,13 @@ fun QuickViewDialog(
             // ── 项目行区三态（mac missing-engine / empty-or-error / projectRows 对位）──
             if (projects.isEmpty() && statusState !is LoadState.Loading && lastError == null && status != null) {
                 // 空态（引擎到了、读完、真的没有项目）
-                Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Column(Modifier.padding(vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(L10n.t("panel.empty.projects"), style = Type.body.copy(color = Palette.TextSecondary))
                     Text(L10n.t("panel.empty.scanHint"), style = Type.micro)
                 }
             } else if (projects.isEmpty() && lastError != null) {
                 // 错误态（读失败 ≠ 空）
-                Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Column(Modifier.padding(vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text("⚠ " + L10n.t("bar.engineError"), style = Type.section.copy(color = Palette.RedText))
                     Text(lastError!!, style = Type.label, color = Palette.TextSecondary, maxLines = 3)
                     Button(
@@ -178,7 +179,7 @@ fun QuickViewDialog(
                 Text(
                     L10n.t("bar.loading"),
                     style = Type.body.copy(color = Palette.TextSecondary),
-                    modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm),
+                    modifier = Modifier.padding(vertical = Space.sm),
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -202,7 +203,7 @@ fun QuickViewDialog(
                                     onOpenPanel()
                                     onDismiss()
                                 }
-                                .padding(horizontal = Space.md, vertical = Space.xs),
+                                .padding(vertical = Space.xs),
                         )
                     }
                 }
@@ -226,10 +227,10 @@ fun QuickViewDialog(
 /** 380px 外壳（mac BarView .frame(width: 380) 对位）：弹层表面 + 进出场动效（[motion] 由 SheetPresence 给）。 */
 @Composable
 private fun QuickViewShell(motion: State<Float>, content: @Composable ColumnScope.() -> Unit) {
+    // 速览窗也是留白纪律的外框：内容到窗边 ≥ 24（SheetSurface 默认留白）；各行自己的横向留白相应去掉，免得叠两层
     SheetSurface(
         Modifier.width(380.dp).skinShadow(Radius.card),
         motion,
-        contentPadding = PaddingValues(vertical = Space.sm),
         content = content,
     )
 }
@@ -239,7 +240,7 @@ private fun QuickViewShell(motion: State<Float>, content: @Composable ColumnScop
 private fun QuickViewFooter(onOpenPanel: () -> Unit, onQuit: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.xs),
+        modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
     ) {
         Button(
             onClick = onOpenPanel,
@@ -256,10 +257,12 @@ private fun QuickViewFooter(onOpenPanel: () -> Unit, onQuit: () -> Unit) {
 private fun QuickRow(p: Project, onClick: () -> Unit) {
     // 悬停提亮、按下走按下面（原来是裸 clickable：没有悬停，按下是一圈 Material 波纹）
     val interaction = remember { MutableInteractionSource() }
+    // 项目行是可点的行 = 控件（行内的 12 / 5 是它自己的形）
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .d4Edge(D4Edge.CONTROL)
             .subtleLayer(interaction, radius = Radius.control, enabled = p.isReadable)
             .clickable(interactionSource = interaction, indication = null, enabled = p.isReadable, onClick = onClick)
             .padding(horizontal = Space.md, vertical = 5.dp),

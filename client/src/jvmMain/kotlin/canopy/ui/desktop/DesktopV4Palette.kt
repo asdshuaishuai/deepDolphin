@@ -6,6 +6,8 @@
 
 package canopy.ui.desktop
 
+import canopy.ui.D4Edge
+import canopy.ui.d4Edge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -133,9 +135,9 @@ fun DesktopCommandPalette(
             Modifier.fillMaxSize().background(Palette.Scrim)
                 .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         )
+        // 面板卡是外框（默认留白 24）
         D4Card(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).width(560.dp),
-            padding = PaddingValues(Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +150,8 @@ fun DesktopCommandPalette(
                     placeholder = L10n.t("cmp.d4.palette.search"),
                 )
                 Spacer(Modifier.width(Space.sm))
-                Text("Esc", style = Type.micro, color = Palette.TextTertiary)
+                // 关闭提示是键帽（控件），不是躺在卡上的裸文字
+                D4Keycap("Esc")
             }
             if (entries.isEmpty()) {
                 D4EmptyNote(L10n.t("cmp.d4.palette.empty"))
@@ -192,8 +195,9 @@ fun DesktopCommandPalette(
 private fun PaletteRow(entry: PaletteEntry, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(Radius.tile)
+    // 候选行是可点的行 = 控件
     Row(
-        Modifier.fillMaxWidth().clip(shape)
+        Modifier.fillMaxWidth().d4Edge(D4Edge.CONTROL).clip(shape)
             .background(if (entry is PaletteEntry.Repo) Palette.Inlay else Palette.Card)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = Space.md, vertical = Space.sm),

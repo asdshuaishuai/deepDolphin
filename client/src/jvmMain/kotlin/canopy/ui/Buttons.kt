@@ -9,6 +9,8 @@
 
 package canopy.ui
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -232,6 +234,7 @@ private fun ButtonChrome(
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Row(
             modifier
+                .d4Edge(D4Edge.CONTROL)
                 .skinShadow(Radius.control, pressedAt = pressed && hardShadow)
                 .graphicsLayer {
                     if (pressed && hardShadow && !Motion.reducedMotion) {
@@ -290,6 +293,7 @@ fun Pivot(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier:
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     Modifier
+                        .d4Edge(D4Edge.CONTROL)
                         .fillMaxHeight()
                         .onGloballyPositioned { c -> tracks[i] = c.boundsInParent() }
                         // 页签是键盘导航的主路径：Tab 落上出 accent 环（环画在底色上游，界外不被盖）

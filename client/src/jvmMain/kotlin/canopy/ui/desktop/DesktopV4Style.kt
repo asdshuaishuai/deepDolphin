@@ -47,8 +47,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsPropertyKey
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -69,6 +67,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import canopy.ui.Badge
+import canopy.ui.D4Edge
+import canopy.ui.d4Edge
 import canopy.ui.animateTone
 import canopy.ui.Emphasis
 import canopy.ui.FluentIcon
@@ -96,20 +96,6 @@ enum class D4SkinFlavor {
     FLUENT, GLASS, LIQUID, NEUMORPH, CLAY, NEOBRUTAL, BRUTAL,
     Y2K, FRUTIGER, AQUA, AERO, SKEUO, VERNACULAR, MINIMAL,
 }
-
-/**
- * 边框容器的类别——**只给判据用**：`DesktopCanvasUiTest.textKeepsItsDistanceFromEdges` 在真实组件树上逐个文字找最近的
- * 边框容器，量它到边框的距离。外框 = 卡片 / 面板 / 画板（≥ [CANVAS_FRAME_INSET]）；内框 = 卡内带边框或底色的
- * 行 / 格子 / 信息盒（≥ [CANVAS_INNER_INSET]）；控件 = 胶囊 / 标签 / 按钮 / 输入框——自带描边或底色、字在形里居中，
- * 它的形就是它的留白，不计。**没有描边底色的文字链接不算控件**：它是躺在卡片上的文字，照外框量（用户 2026-12-31
- * 红框圈的正是这种链接贴着卡片底边）。
- * 新画一种带边框的容器时在这里挂一个类别——不挂就等于对这条纪律说「我没想清楚」，判据会把它漏掉。
- */
-enum class D4Edge { FRAME, INNER, CONTROL }
-
-val D4EdgeKey = SemanticsPropertyKey<D4Edge>("D4Edge")
-
-fun Modifier.d4Edge(edge: D4Edge): Modifier = semantics { this[D4EdgeKey] = edge }
 
 fun d4SkinFlavor(id: String = Skins.current.id): D4SkinFlavor = when (id) {
     "fluent" -> D4SkinFlavor.FLUENT
@@ -234,10 +220,8 @@ fun D4Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Palett
 fun D4Card(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    // 默认留白仍是 16：D4Card 是全应用的通用面板卡（总览 / 里程碑 / 偏好 / 命令面板），画布留白纪律这一批只收了画布
-    // （画布物件走 D4Object = 外框 24）。把这些页面也收到 24 要连固定高度一起重排，另开一批；这里先挂上类别，
-    // 届时 textKeepsItsDistanceFromEdges 的量法直接可用。
-    padding: PaddingValues = PaddingValues(Space.lg),
+    // 通用面板卡 = 留白纪律的外框：内容到卡边 ≥ 24（2026-12-31 从 16 抬上来，固定高度的卡随之重排，见 PLAN「留白纪律·外壳」）
+    padding: PaddingValues = PaddingValues(CANVAS_FRAME_INSET.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,

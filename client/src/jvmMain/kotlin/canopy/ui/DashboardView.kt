@@ -9,6 +9,8 @@
 
 package canopy.ui
 
+import canopy.ui.d4Edge
+import canopy.ui.D4Edge
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,13 +83,15 @@ fun GlassCard(
     )
     Column(
         modifier
+            // 带描边的卡 = 留白纪律的外框：内容到卡边 ≥ 24（d4Edge 放在 padding 之前，语义边界才是外框）
+            .d4Edge(D4Edge.FRAME)
             .skinShadow(Radius.card)
             .hoverable(interaction, enabled = interactive)
             .toneFill(bg, Radius.card)
             .skinGloss(Radius.card)
             .toneStroke(stroke, Material.borderWidth, Radius.card)
             .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
-            .padding(Space.lg),
+            .padding(Space.xxl),
         content = content,
     )
 }
