@@ -2547,7 +2547,7 @@ sidecar），不提供裸 deb 作为发行路径。
   `cmp.commit.allNote`「只提交勾选的文件（经引擎 --paths）」；没勾时不再出「部分」披露（按钮已禁用，空话比没话说更糟）。
 - 画布 Git 面板的内联表单没有清单，仍是整仓提交（不给 paths）：表单上明说「这张表单提交工作区的全部改动（N 个文件）」
   （`inlineCommitFileCount` = 已修改 + 未跟踪，缺字段「?」不回落成 0），说明下方给「只提交部分文件…」入口打开带清单的提交单
-  （不并排：英文说明约 330dp 宽，和按钮挤同一行会被压成四五行）。
+  （不并排：英文说明约 330dp 宽，和按钮挤同一行会被压成四五行；`DesktopCanvasUiTest` 钉住上下关系）。
   不说 = 用户以为只提交了自己想提交的那几个（「永不静默」）。
 - 四语言新键：`cmp.d4.canvas.git.commitAllNote` / `cmp.d4.canvas.git.commitSelective` / `cmp.commit.commaInPath`（`L10nTest` 守门）。
 
@@ -2560,6 +2560,8 @@ sidecar），不提供裸 deb 作为发行路径。
 - `CommitSheetTest`：部分勾选可提交（原「部分勾选不可提交」按新口径改写，文件头写明为什么）；空勾选不可提交
   （= 引擎侧空 paths = 整仓，正是这张单要防的假勾选框）；勾选里混进清单外的路径不可提交；逗号路径点名、取消勾选后其余照常。
 - `DesktopCanvasLogicTest`：`inlineCommitFileCount` 已知求和、已知 0 是 0 而不是「?」、缺字段「?」。
+- `DesktopCanvasUiTest.docSyncAndGitPanelsRenderAndCapture` 加钉：内联表单的整仓说明（含文件数）在树上恰好一段、「只提交部分文件…」入口恰好一枚，
+  说明整行在上、入口在下且入口是 28 高的小按钮——上下排是判据钉住的，换语言也不会回到并排（并排负控 → 红）。
 - 负控真红：`gitOpArgs` 去掉 `--paths` → 4 红（GitOpArgsTest 3 + CommitPathsWiringTest 1）；门禁退回 `containsAll` → 2 红
   （partialSelectionSubmits / commaInFileName…）；AppModel 去掉逗号预检 → 1 红（引擎被叫了两次）。各自还原后绿。
 - 门禁：禁用缓存全量 **568 项，567 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）。

@@ -291,6 +291,16 @@ class DesktopCanvasUiTest {
             settle()
             assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.commitSubmit")), "提交表单应内联在 Git 子组件里")
             assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.git.commitType")), "提交表单应显示类型 chips")
+            // 内联表单是整仓提交：说明（带文件数 2 修改 + 1 未跟踪）在上、「只提交部分文件…」入口在下，不并排——
+            // 英文说明约 330dp 宽，和按钮挤同一行会被压成四五行（判据钉住上下关系，换语言也不会回到并排）
+            val allNote = onAllNodesWithText(L10n.t("cmp.d4.canvas.git.commitAllNote", "3"), useUnmergedTree = true).fetchSemanticsNodes()
+            assertEquals(1, allNote.size, "内联表单应有一行整仓说明（含文件数 3）")
+            val entry = onAllNodesWithText(L10n.t("cmp.d4.canvas.git.commitSelective"), useUnmergedTree = true).fetchSemanticsNodes()
+            assertEquals(1, entry.size, "内联表单应有「只提交部分文件…」入口")
+            val noteBox = allNote.single().boundsInRoot
+            val entryBox = entry.single().boundsInRoot
+            assertTrue(noteBox.bottom <= entryBox.top + 1f, "整仓说明应整行在上、入口在下：说明 $noteBox，入口 $entryBox")
+            assertTrue(entryBox.height <= 40f * density.density, "入口是一枚 28 高的小按钮，不是被挤高的文字块：$entryBox")
             capture(captureDir, "ui-commit-form")
             // 不实际提交（避免写仓库）：关闭 Git 子组件，再从 Git 最新提交小栏目打开 Git Tree
             onNodeWithContentDescription(L10n.t("common.close")).performClick()
