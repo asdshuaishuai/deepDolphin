@@ -39,6 +39,7 @@ import canopy.ui.FluentTypography
 import canopy.ui.L10n
 import canopy.ui.QuickViewDialog
 import canopy.ui.Skins
+import canopy.ui.Space
 import canopy.ui.askMilestoneConfirm
 import canopy.ui.bulkConfirmTitle
 import canopy.ui.fluentColorScheme
@@ -208,12 +209,20 @@ class ShellSpacingTest {
         return leftColumn to rail
     }
 
-    /** 窗口够高、右栏放得下时：顶边与仓库卡齐，底边（最后一张卡撑到底）与语言分布 / 活跃图齐。 */
+    /** 窗口够高、右栏放得下时：顶边与仓库卡齐，底边（最后一张卡撑到底）与语言分布 / 活跃图齐；两张图紧跟仓库卡、不钉在页底。
+     *  用 1400 高：夹具的仓库列表正好 4 行，1200 高时「列表占满」和「列表按内容」两种量法结果一样，量不出差别。 */
     @Test
-    fun overviewRailAlignsWithTheLeftColumnWhenItFits() = withShell("dashboard", height = 1200) { _, audit ->
+    fun overviewRailAlignsWithTheLeftColumnWhenItFits() = withShell("dashboard", height = 1400) { _, audit ->
         val (leftColumn, rail) = overviewColumns()
         assertEquals(leftColumn.minOf { it.top }, rail.minOf { it.top }, 1.5f, "右栏顶边应与仓库卡顶边齐：左 $leftColumn 右 $rail")
         assertEquals(leftColumn.maxOf { it.bottom }, rail.maxOf { it.bottom }, 1.5f, "右栏底边应与语言分布 / 活跃图底边齐：左 $leftColumn 右 $rail")
+        // 仓库列表与两张图之间只有一个 8dp 间隔：两张图紧跟仓库卡，不钉在页底（钉在页底会在中间空出一大段，真窗口实拍抓到）
+        val d = density.density
+        var a: SemanticsNode? = onNodeWithText(L10n.t("cmp.d4.preview.languages"), useUnmergedTree = true).fetchSemanticsNode().parent
+        while (a != null && a.config.getOrNull(D4EdgeKey) != D4Edge.FRAME) a = a.parent
+        val analyticsTop = checkNotNull(a).boundsInRoot.top
+        val cardsBottom = leftColumn.filter { it.top < analyticsTop }.maxOf { it.bottom }
+        assertEquals(Space.sm.value * d, analyticsTop - cardsBottom, 1.5f, "仓库卡与两张图之间应只有一个 8dp 间隔（实际 ${(analyticsTop - cardsBottom) / d}dp）")
         capture("overview-tall")
         audit.audit(this, "综合预览·高窗")
         audit.assertClean("综合预览·高窗")
