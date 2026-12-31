@@ -2546,7 +2546,8 @@ sidecar），不提供裸 deb 作为发行路径。
   `cmp.commit.unlisted`「它们不会进入本次提交」、`cmp.commit.noPathsNote`「只提交勾选的 x / y 个文件，未勾选的留在工作区」、
   `cmp.commit.allNote`「只提交勾选的文件（经引擎 --paths）」；没勾时不再出「部分」披露（按钮已禁用，空话比没话说更糟）。
 - 画布 Git 面板的内联表单没有清单，仍是整仓提交（不给 paths）：表单上明说「这张表单提交工作区的全部改动（N 个文件）」
-  （`inlineCommitFileCount` = 已修改 + 未跟踪，缺字段「?」不回落成 0），同一行给「只提交部分文件…」入口打开带清单的提交单。
+  （`inlineCommitFileCount` = 已修改 + 未跟踪，缺字段「?」不回落成 0），说明下方给「只提交部分文件…」入口打开带清单的提交单
+  （不并排：英文说明约 330dp 宽，和按钮挤同一行会被压成四五行）。
   不说 = 用户以为只提交了自己想提交的那几个（「永不静默」）。
 - 四语言新键：`cmp.d4.canvas.git.commitAllNote` / `cmp.d4.canvas.git.commitSelective` / `cmp.commit.commaInPath`（`L10nTest` 守门）。
 

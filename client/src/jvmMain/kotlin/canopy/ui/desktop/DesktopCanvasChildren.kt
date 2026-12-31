@@ -1035,21 +1035,18 @@ private fun GitChild(
                 )
                 // 内联表单没有文件清单：明说这次是整仓提交、带多少个文件；要挑文件就走带清单的提交单。
                 // 不说 = 用户以为只提交了自己想提交的那几个（「永不静默」）
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        L10n.t("cmp.d4.canvas.git.commitAllNote", inlineCommitFileCount(status)),
-                        style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                        color = Palette.AmberText,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(Space.sm))
-                    D4MiniButton(
-                        L10n.t("cmp.d4.canvas.git.commitSelective"),
-                        onSelectiveCommit,
-                        icon = FluentIcon.CheckboxChecked,
-                        height = 28.dp,
-                    )
-                }
+                // 说明在上、入口在下，不并排：英文说明约 330dp 宽，和按钮挤同一行会被压成四五 行
+                Text(
+                    L10n.t("cmp.d4.canvas.git.commitAllNote", inlineCommitFileCount(status)),
+                    style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                    color = Palette.AmberText,
+                )
+                D4MiniButton(
+                    L10n.t("cmp.d4.canvas.git.commitSelective"),
+                    onSelectiveCommit,
+                    icon = FluentIcon.CheckboxChecked,
+                    height = 28.dp,
+                )
                 if (status.clean == true) {
                     D4Inset(Modifier.fillMaxWidth()) {
                         IconBox(FluentIcon.Info, size = 13.dp, tint = Palette.AmberText)
