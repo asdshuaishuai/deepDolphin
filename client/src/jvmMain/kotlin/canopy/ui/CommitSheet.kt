@@ -122,7 +122,10 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
     }
 
     SheetPresence(present = present, onDismissRequest = { model.closeCommitSheet() }) { motion ->
-        SheetSurface(Modifier.fillMaxWidth(0.5f).fillMaxHeight(0.66f), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        // 清单态按内容收缩：原来固定占窗口 66% 高，4 个文件时中间空一大片（Aero 真窗口实拍抓到）；
+        // 空态 / 干净态仍用 weight 铺满，居中提示的位置不变。清单超过窗口一半时自己滚
+    BoxWithConstraints {
+        SheetSurface(Modifier.fillMaxWidth(0.5f).heightIn(max = maxHeight * 0.66f), motion, verticalArrangement = Arrangement.spacedBy(Space.md)) {
             // ── 标题行（mac：标题 + 项目名副行 + 关闭）──
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -175,8 +178,9 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
-                else -> ScrollColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
+                // 不用 ScrollColumn：它内部 fillMaxSize，会把这个盒子撑到上限；清单要按内容收缩、超过一半窗口才滚
+                else -> Column(
+                    Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * 0.5f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     files.forEach { f ->
@@ -319,5 +323,6 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                 }
             }
         }
+    }
     }
 }

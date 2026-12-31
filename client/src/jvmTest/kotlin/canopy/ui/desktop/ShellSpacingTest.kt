@@ -18,11 +18,21 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import canopy.engine.MilestoneList
 import canopy.ui.AppLanguage
 import canopy.ui.AppModel
 import canopy.ui.ConfirmHost
+import canopy.ui.D4EdgeKey
+import canopy.ui.D4Edge
 import canopy.ui.DirectoryPickerDialog
 import canopy.ui.FluentShapes
 import canopy.ui.FluentTypography
@@ -143,9 +153,28 @@ class ShellSpacingTest {
         assertTrue(mine.isEmpty(), "（本用例 ${mine.size} 处）\n" + mine.distinct().take(1500).joinToString("\n"))
     }
 
+    /** 文字被省略号吃掉 = 信息丢了。KPI 卡的说明行不许截断：Aero 真窗口里「… · 2 个项目读不出来」被截成「2 个项目…」，
+     *  读不出来的项目数正是不能吞的那半句（用户 2026-12-31 复审要求「注意细节」时抓到）。 */
+    private fun ComposeUiTest.assertNoEllipsis(region: Rect, what: String) {
+        val anyText = SemanticsMatcher("hasText") { it.config.getOrNull(SemanticsProperties.Text)?.isNotEmpty() == true }
+        val nodes = onAllNodes(anyText, useUnmergedTree = true).fetchSemanticsNodes().filter { region.contains(it.boundsInRoot.center) }
+        assertTrue(nodes.size >= 8, "$what：区域 $region 里的文字太少（${nodes.size}），判据量了个空")
+        val cut = nodes.filter { n ->
+            val action = n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return@filter false
+            val results = mutableListOf<TextLayoutResult>()
+            action(results)
+            // 只认「超出最大行数」：这一版 Compose 的 didOverflowWidth 对单行文字也报 true（量过，「6」也 true），
+            // 不能当截断信号；被 maxLines 吃掉的文字会先折行再被省略，didExceedMaxLines 才是真的
+            results.firstOrNull()?.multiParagraph?.didExceedMaxLines == true
+        }
+        assertTrue(cut.isEmpty(), "$what 的文字被截断：" + cut.joinToString { n -> n.config.getOrNull(SemanticsProperties.Text)!!.joinToString(" ") { t -> t.text }.take(48) })
+    }
+
     @Test
     fun overviewKeepsTextAwayFromEdges() = withShell("dashboard") { _, audit ->
         audit.audit(this, "综合预览")
+        // KPI 卡那一排（1600×1000 窗口里 y≈205–325）
+        assertNoEllipsis(Rect(250f, 190f, 1590f, 335f), "KPI 卡说明")
         capture("overview")
         audit.assertClean("综合预览")
     }
@@ -204,6 +233,12 @@ class ShellSpacingTest {
         model.openCommitSheet("atlas")
         settle()
         assertTrue(hasText(L10n.t("detail.commitChanges")), "前提：提交单应打开")
+        // 清单态按内容收缩：原来固定占窗口 66% 高（1000 高窗口 = 660px），几个文件中间空一大片（Aero 真窗口实拍抓到）
+        val title = onNodeWithText(L10n.t("detail.commitChanges"), useUnmergedTree = true).fetchSemanticsNode()
+        var sheet: SemanticsNode? = title.parent
+        while (sheet != null && sheet.config.getOrNull(D4EdgeKey) != D4Edge.FRAME) sheet = sheet.parent
+        val sheetH = checkNotNull(sheet) { "提交单应挂在 FRAME 容器里" }.boundsInRoot.height
+        assertTrue(sheetH < 600f, "提交单只有几个文件时应按内容收缩，不占满 66%（实际 ${sheetH}px）")
         audit.audit(this, "提交单")
         capture("commit-sheet")
         model.closeCommitSheet()

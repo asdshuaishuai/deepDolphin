@@ -2734,6 +2734,16 @@ ok=false 的回执（更新的原因在 `pull.output`）。
 - 判据：`DesktopCanvasLogicTest` +2（失败回执的「原因」字段 + 详情跟随最新回执 + 动词 + 时长）、
   `DesktopCanvasUiTest.agentLogOpenedMidRunLandsOnTheLatestEntry`（+1）。门禁：禁用缓存全量 **584 项，583 passed / 1 skipped / 0 failed**。
 
+**真窗口走查（Aero，1600×1000）又抓到三处布局细节，同批修：**
+- **KPI 卡说明被截断**：「当前分支 1 · 未跟踪文件 3 · stash 0 · 2 个项目…」——读不出来的项目数正是不能吞的那半句。
+  说明行允许折两行，卡高 124 改成最小高度，同一行卡片等高（`Row.height(IntrinsicSize.Min)` + `fillMaxHeight`）。
+  判据 `ShellSpacingTest.overview…assertNoEllipsis`：KPI 那一排的文字不许超出最大行数（`didExceedMaxLines`）——
+  注意这一版 Compose 的 `didOverflowWidth` 对单行文字也报 true（量过「6」也 true），不能当截断信号。负控（单行 + 固定卡高）→ 红。
+- **不可读仓库卡的单枚任务片拉满整行**：只有「读不出来」一枚时像一条横幅；只有一枚时不加 weight。
+- **带清单的提交单中间空一大片**：弹层固定占窗口 66% 高，4 个文件下面全是空。清单态按内容收缩（弹层 `heightIn(max = 66%)`，
+  清单 `heightIn(max = 50%)` 才滚），空态 / 干净态仍用 weight 铺满、居中提示位置不变。`ScrollColumn` 内部 `fillMaxSize`
+  会撑到上限，清单换成普通 `Column + verticalScroll`。判据 `ShellSpacingTest.sheets…`：几个文件时弹层高 < 600px（原 660）。负控 → 红。
+
 看过没动的：
 - Agent 日志盒：收拢态只包内容、LIVE / 展开态 `weight(1f)` 铺满；步骤块 `heightIn(max = 55%)` 自滚，权限盒在里面仍可点。
 - Git 面板的失败回执 + 重试区在「快捷操作」上方；内联表单里的失败也在表单里给重试（同一枚）。

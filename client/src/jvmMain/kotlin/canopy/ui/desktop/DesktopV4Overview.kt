@@ -300,14 +300,15 @@ private fun OverviewKpis(
         }
         compact -> Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             kpis.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    pair.forEach { kpi -> KpiCard(kpi, dash, projects, pending, Modifier.weight(1f)) }
+                // 同一行卡片等高（IntrinsicSize.Min）：说明折成两行时整行一起长高，不各长各的
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    pair.forEach { kpi -> KpiCard(kpi, dash, projects, pending, Modifier.weight(1f).fillMaxHeight()) }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            kpis.forEach { kpi -> KpiCard(kpi, dash, projects, pending, Modifier.weight(1f)) }
+        else -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            kpis.forEach { kpi -> KpiCard(kpi, dash, projects, pending, Modifier.weight(1f).fillMaxHeight()) }
         }
     }
 }
@@ -316,7 +317,9 @@ private fun OverviewKpis(
 private fun KpiCard(kpi: DashKpi, dash: canopy.engine.DashboardData?, projects: List<Project>, pending: PendingPermission?, modifier: Modifier) {
     val caption = remember(kpi, dash, projects, L10n.language, pending) { kpiCaption(kpi, dash, projects, pending) }
     // KPI 卡是外框：留白 24。高 124 = 24×2 + 标题 17 + 间距 2 + 数字（26sp）38 + 说明 17 + 余量 2
-    D4Card(modifier.height(DesktopDims.KpiCardHeight.dp)) {
+    // 124 是最小高度：说明行允许折成两行（「当前分支 1 · 未跟踪文件 3 · stash 0 · 2 个项目读不出来」在 Aero 真窗口里
+    // 被截成「2 个项目…」——读不出来的项目数正是不能吞的那半句），同一行的卡片随之等高
+    D4Card(modifier.heightIn(min = DesktopDims.KpiCardHeight.dp).fillMaxHeight()) {
         Text(kpi.title, style = Type.label.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         if (kpi.kind == UiDashKpiKind.MILESTONES) {
@@ -330,7 +333,7 @@ private fun KpiCard(kpi: DashKpi, dash: canopy.engine.DashboardData?, projects: 
                         maxLines = 1,
                     )
                     Spacer(Modifier.weight(1f))
-                    Text(caption, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(caption, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs)) {
                     D4ProgressRing(progress = kpi.progress, size = 34.dp, stroke = 4.dp, showText = false)
@@ -345,7 +348,7 @@ private fun KpiCard(kpi: DashKpi, dash: canopy.engine.DashboardData?, projects: 
                 maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
-            Text(caption, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(caption, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -458,9 +461,10 @@ internal fun RepoPreviewCard(
             Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 tasks.forEach { t ->
-                    // 任务状态片是带描边的小胶囊 = 控件
+                    // 任务状态片是带描边的小胶囊 = 控件。只有一枚时不拉满整行（读不出来的仓库只有「读不出来」一枚，
+                    // 拉满像一条横幅）
                     Row(
-                        Modifier.weight(1f).height(24.dp).d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
+                        Modifier.then(if (tasks.size > 1) Modifier.weight(1f) else Modifier).height(24.dp).d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.tile)).background(Palette.Inset)
                             .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.tile))
                             // 左右 2 不动：状态片是控件，留白纪律不管它；加宽会把「浅更新 · 已最新」挤成省略号（真窗口实拍抓到）
                             .padding(horizontal = 2.dp),
