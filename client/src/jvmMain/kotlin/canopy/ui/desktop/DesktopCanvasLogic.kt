@@ -1128,6 +1128,15 @@ fun commitMessageFor(type: String, title: String, description: String): String? 
 fun canSubmitInlineCommit(busy: Boolean, message: String?, status: CanvasGitStatus, isGit: Boolean): Boolean =
     !busy && isGit && message != null && status.clean != true
 
+/**
+ * 内联提交表单是整仓提交，表单上要明说会带走多少个文件（已修改 + 未跟踪；缺字段显示「?」，不回落成 0）。
+ */
+fun inlineCommitFileCount(status: CanvasGitStatus): String {
+    val m = status.modified
+    val u = status.untracked
+    return if (m == null || u == null) "?" else (m + u).toString()
+}
+
 /** Git 操作白名单（与引擎同源；客户端不扩危险操作）。 */
 val CANVAS_GIT_OPS: List<String> = listOf("pull", "push", "fetch", "stash", "unstash")
 

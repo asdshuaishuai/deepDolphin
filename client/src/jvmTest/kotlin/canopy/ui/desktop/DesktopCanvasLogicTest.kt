@@ -394,6 +394,13 @@ class DesktopCanvasLogicTest {
         val clean = s.copy(clean = true)
         assertFalse(canSubmitInlineCommit(busy = false, message = msg, status = clean, isGit = true), "工作区干净时不可提交")
         assertEquals(listOf("pull", "push", "fetch", "stash", "unstash"), CANVAS_GIT_OPS, "Git 操作白名单不含破坏性命令")
+
+        // 内联表单是整仓提交：表单上明说带走几个文件（已修改 + 未跟踪）；缺字段显示「?」不回落成 0
+        assertEquals("3", inlineCommitFileCount(s))
+        assertEquals("0", inlineCommitFileCount(s.copy(modified = 0, untracked = 0)), "已知是 0 就是 0，不是「?」")
+        assertEquals("?", inlineCommitFileCount(s.copy(modified = null)), "已修改数缺字段")
+        assertEquals("?", inlineCommitFileCount(s.copy(untracked = null)), "未跟踪数缺字段")
+        assertEquals("?", inlineCommitFileCount(CanvasGitStatus("main", false, null, null)))
     }
 
     // ── Git 最新提交 / Git Tree ──

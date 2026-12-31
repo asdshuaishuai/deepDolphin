@@ -137,9 +137,8 @@ open class Engine(val bin: String) {
 
     // ── git（C8 白名单）──
 
-    suspend fun gitOp(op: String, project: String, message: String? = null): GitOpResponse {
-        val args = mutableListOf("git", op, project)
-        if (!message.isNullOrBlank()) args += listOf("--message", message)
+    suspend fun gitOp(op: String, project: String, message: String? = null, paths: List<String> = emptyList()): GitOpResponse {
+        val args = gitOpArgs(op, project, message, paths)
         // 330s：必须 ≥ 引擎侧预算 + 宽限，否则客户端先超时，用户只看得到一句笼统的「引擎超时」，
         // 拿不到引擎那句「操作被掐断、结果未知、先核对再重试」（引擎 AGENTS.md 不变量 141）。
         // 引擎：pull/push/fetch 300s（GIT_OP_NETWORK_TIMEOUT_MS），commit/stash/unstash 120s，杀进程后再给 2s 收尾。
@@ -325,3 +324,23 @@ open class Engine(val bin: String) {
             }
         }
 }
+
+// ── git op 的命令行（纯函数，判据见 GitOpArgsTest）──
+
+/**
+ * `cambium git <op> <project> [--message M] [--paths a,b]`。
+ * 选文件提交：[paths] 非空才带 `--paths`（引擎侧：paths 非空 = 只暂存并提交这些路径，空 = `add -A` 全量）。
+ * **调用前先用 [gitOpPathsProblem] 过滤**：引擎的 `--paths` 是逗号分隔，文件名里带英文逗号的路径表达不出来。
+ * 传了 [paths] 却全是空白 = 直接拒：滤成空串发过去，引擎那边等同于「没给 paths」，整仓提交就悄悄发生了。
+ */
+internal fun gitOpArgs(op: String, project: String, message: String?, paths: List<String> = emptyList()): List<String> {
+    val args = mutableListOf("git", op, project)
+    if (!message.isNullOrBlank()) args += listOf("--message", message)
+    val clean = paths.map { it.trim() }.filter { it.isNotEmpty() }
+    check(paths.isEmpty() || clean.isNotEmpty()) { "git $op：选文件提交的路径全是空白，拒绝退化成整仓提交" }
+    if (clean.isNotEmpty()) args += listOf("--paths", clean.joinToString(","))
+    return args
+}
+
+/** 勾选路径里第一个无法经 CLI `--paths` 表达的（含英文逗号）；都能表达 = null。 */
+internal fun gitOpPathsProblem(paths: List<String>): String? = paths.firstOrNull { it.contains(',') }

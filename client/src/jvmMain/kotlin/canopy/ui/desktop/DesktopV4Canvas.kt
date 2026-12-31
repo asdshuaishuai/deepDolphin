@@ -471,6 +471,7 @@ fun DesktopCanvasPage(
             onRetryGitLog = { model.loadGitLog(repoName, force = true) },
             onGitOp = { op -> model.gitOp(op, repoName) },
             onCommit = { msg -> model.gitOp("commit", repoName, msg) },
+            onSelectiveCommit = { model.openCommitSheet(repoName) },
             onRunBrief = { focus -> model.runBrief(repoName, focus) },
             onStop = { model.stopUpdate() },
         )

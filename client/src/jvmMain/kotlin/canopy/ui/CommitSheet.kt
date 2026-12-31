@@ -8,16 +8,17 @@
 // 的 dirty.files（真机实测：纯路径数组，无 xy、无 per-file kind；改名在两侧各自出现、
 // 没有 "old -> new" 整条形态）——行上只有路径，不造假 kind 徽标。
 //
-// 【提交口径，如实标注】mac 提交走 `git commit <项目> --message M --paths a,b`
-// （引擎只暂存勾选路径）；本机引擎 `--paths` 被拒（真机实测 RC=2
-// 「未知 flag：--paths」）——**没有子集提交的引擎语义**。可行最接近形态：
-// 勾选集保留（核对清单），但提交只在**全选**时可用；部分勾选 = 如实禁用 + 说清原因，
-// 不做「勾了子集却整仓提交」的假勾选框（那比没有勾选框更糟）。
+// 【提交口径】提交走 `git commit <项目> --message M --paths a,b`：引擎只暂存并提交勾选的路径
+// （引擎仓 AGENTS.md 不变量 166，2026-12-30 加固：`:(literal)` 字面量匹配、勾了却暂存不了的路径整次失败）。
+// 2026-12-31 之前本机引擎拒收 `--paths`，这张单只能「全选才可提交」；对齐之后部分勾选也能提交，
+// 而且**永远带 --paths**：清单只列前 30 个路径，全选也不等于整仓，没列出的改动不会被悄悄带进去。
+// 文件名含英文逗号的路径 CLI 表达不出来——按钮禁用并说清，不让引擎去撞。
 //
 // 【默认勾选策略】对位 mac CommitSheetView.swift:196：装载后 selected = 全部条目。
 
 package canopy.ui
 
+import canopy.engine.gitOpPathsProblem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,19 +58,22 @@ import androidx.compose.foundation.layout.PaddingValues
 fun defaultCommitSelection(files: List<String>): Set<String> = files.toSet()
 
 /**
- * 部分勾选的披露行；全选 / 空清单 = null（不渲染——空话比没话说更糟）。
- * 措辞必须说清「为什么不能提交」+「怎么办」，不是一句干巴巴的「不可用」。
+ * 部分勾选的披露行；全选 / 空清单 / 没勾 = null（不渲染——空话比没话说更糟）：
+ * 说清这次只提交勾选的子集，未勾选的留在工作区。
  */
 fun partialCommitNote(files: List<String>, selected: Set<String>): String? =
-    if (files.isNotEmpty() && selected.size < files.size) {
+    if (files.isNotEmpty() && selected.isNotEmpty() && selected.size < files.size) {
         L10n.t("cmp.commit.noPathsNote", selected.size, files.size)
     } else {
         null
     }
 
+/** 勾选集里第一个文件名带英文逗号的路径：CLI `--paths a,b` 表达不出来，提交前就得拦下并说清。 */
+fun commitSelectionCommaProblem(selected: Set<String>): String? = gitOpPathsProblem(selected.toList())
+
 /**
- * 提交可用性：非 busy + 清单非空 + **全选**（引擎无子集提交，见文件头）+ 信息拼得出
- * （commitMessage != null：空白信息引擎直接拒）+ 工作区不干净（干净时引擎必拒）。
+ * 提交可用性：非 busy + 清单非空 + **至少勾一个**（经引擎 `--paths` 只提交勾选的）+ 勾选里没有带逗号的路径
+ * + 信息拼得出（commitMessage != null：空白信息引擎直接拒）+ 工作区不干净（干净时引擎必拒）。
  */
 /** 引擎清单里没列出来的改动数（dirty.files 有上限，dirty.total 是真实数；只增不减，不为负）。 */
 fun unlistedDirtyCount(total: Long, listed: Int): Long = (total - listed).coerceAtLeast(0)
@@ -80,7 +84,8 @@ fun canSubmitCommitSheet(
     typedMessage: String?,
     busy: Boolean,
     clean: Boolean,
-): Boolean = !busy && files.isNotEmpty() && selected.containsAll(files) && typedMessage != null && !clean
+): Boolean = !busy && files.isNotEmpty() && selected.isNotEmpty() && selected.all { it in files } &&
+        commitSelectionCommaProblem(selected) == null && typedMessage != null && !clean
 
 // ── 提交单（sheet 形态对位 mac：标题行 / 清单四态 / 底部信息+提交）──
 
@@ -209,7 +214,7 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                         }
                     }
                     // 引擎 dirty.files 最多只发前 30 个路径；改动更多时必须说出来——
-                    // 清单看着是「30/30 已选」，提交却是整仓，没列出的文件会一并进去
+                    // 提交永远带勾选集，所以清单看着是「30/30 已选」，没列出的改动**不会**进去（和整仓提交不是一回事）
                     val unlisted = unlistedDirtyCount(dirty.total, files.size)
                     if (unlisted > 0) {
                         Text(L10n.t("cmp.commit.unlisted", files.size, unlisted, dirty.total), style = Type.label, color = Palette.AmberText)
@@ -284,7 +289,8 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                             textStyle = Type.body,
                         )
                         Button(
-                            onClick = { typed?.let { model.gitOp("commit", project, it) } },
+                            // 永远带勾选集：全选也不等于整仓（清单有上限），没列出的改动不悄悄带进去
+                            onClick = { typed?.let { model.gitOp("commit", project, it, selected.toList()) } },
                             enabled = canSubmitCommitSheet(files, selected, typed, busy, clean = false),
                             shape = RoundedCornerShape(Radius.control),
                             colors = ButtonDefaults.buttonColors(
@@ -293,10 +299,13 @@ fun CommitSheet(model: AppModel, project: String, present: Boolean) {
                             ),
                         ) { Text(if (busy) L10n.t("cmp.commit.busy") else L10n.t("gitop.commit")) }
                     }
-                    // 部分勾选 = 引擎做不了，如实说（判据 partialCommitNote）
-                    partial?.let { Text("⚠ $it", style = Type.micro.copy(color = Palette.AmberText)) }
-                    // 本弹窗发起的 commit 失败回执：留在原地（mac「失败不弹走」）
-                    feedback?.let { fb ->
+                    // 部分勾选：说清这次只提交哪些（判据 partialCommitNote）
+                    partial?.let { Text(it, style = Type.micro.copy(color = Palette.TextSecondary)) }
+                    // 勾了文件名带逗号的路径：CLI 表达不出来，按钮已禁用，这里说清是哪一个、怎么办
+                    commitSelectionCommaProblem(selected)?.let { bad -> Text("⚠ " + L10n.t("cmp.commit.commaInPath", bad), style = Type.micro.copy(color = Palette.AmberText)) }
+                    // 本弹窗发起的 commit 失败回执：留在原地（mac「失败不弹走」）；
+                    // 勾选里有带逗号的路径时上面已经说了，同一条回执不再叠一遍
+                    if (commitSelectionCommaProblem(selected) == null) feedback?.let { fb ->
                         if (fb.op == "commit" && fb.project == project && !fb.ok) {
                             IconBox(FluentIcon.ErrorCircle, size = 14.dp, tint = Palette.AmberText)
                             Spacer(Modifier.width(Space.sm))

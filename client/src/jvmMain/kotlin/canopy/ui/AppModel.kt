@@ -5,6 +5,7 @@
 
 package canopy.ui
 
+import canopy.engine.gitOpPathsProblem
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -480,13 +481,23 @@ class AppModel(private val engineBin: String) {
     private val _gitFeedback = MutableStateFlow<GitFeedback?>(null)
     val gitFeedback: StateFlow<GitFeedback?> = _gitFeedback.asStateFlow()
 
-    fun gitOp(op: String, project: String, message: String? = null) {
+    /**
+     * 面板级 git 操作（白名单）。[paths] 非空 = 选文件提交（只对 commit 有意义）：经引擎 `--paths a,b` 只暂存并提交
+     * 勾选的路径；勾选里有文件名带英文逗号的，CLI 表达不出来，就地报清楚而不是让引擎去撞（回执留在发起的那张单里）。
+     */
+    fun gitOp(op: String, project: String, message: String? = null, paths: List<String> = emptyList()) {
         scope.launch {
             if (_busyAction.value) return@launch
             _busyAction.value = true
             _gitFeedback.value = null
             try {
-                val r = engine.gitOp(op, project, message)
+                val bad = gitOpPathsProblem(paths)
+                if (bad != null) {
+                    _gitFeedback.value = GitFeedback(op, project, false, L10n.t("cmp.commit.commaInPath", bad), message, System.currentTimeMillis())
+                    _lastResult.value = "git $op $project ✗ ${L10n.t("cmp.commit.commaInPath", bad)}"
+                    return@launch
+                }
+                val r = engine.gitOp(op, project, message, paths)
                 _gitFeedback.value = GitFeedback(op, project, r.ok, r.output, message, System.currentTimeMillis())
                 _lastResult.value = "git $op $project " + if (r.ok) "✓" else L10n.t("cmp.action.gitOkFalse")
                 refreshAll()

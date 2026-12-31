@@ -81,6 +81,8 @@ internal class ChildHostParams(
     val onRetryGitLog: () -> Unit,
     val onGitOp: (String) -> Unit,
     val onCommit: (String) -> Unit,
+    /** 内联表单是整仓提交；要只提交部分文件，打开带清单的提交单（经引擎 --paths）。 */
+    val onSelectiveCommit: () -> Unit,
     val onRunBrief: (List<String>) -> Unit,
     val onStop: () -> Unit,
 )
@@ -119,6 +121,7 @@ internal fun CanvasChildHost(
             onToggleMaximize = onToggleMaximize,
             onGitOp = host.onGitOp,
             onCommit = host.onCommit,
+            onSelectiveCommit = host.onSelectiveCommit,
             onClose = onClose,
         )
         CanvasChildKind.GITTREE -> GitTreeChild(
@@ -810,6 +813,7 @@ private fun GitChild(
     busy: Boolean,
     onGitOp: (String) -> Unit,
     onCommit: (String) -> Unit,
+    onSelectiveCommit: () -> Unit,
     maximized: Boolean,
     onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
@@ -1029,6 +1033,23 @@ private fun GitChild(
                     style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
                     color = Palette.TextSecondary,
                 )
+                // 内联表单没有文件清单：明说这次是整仓提交、带多少个文件；要挑文件就走带清单的提交单。
+                // 不说 = 用户以为只提交了自己想提交的那几个（「永不静默」）
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        L10n.t("cmp.d4.canvas.git.commitAllNote", inlineCommitFileCount(status)),
+                        style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                        color = Palette.AmberText,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(Space.sm))
+                    D4MiniButton(
+                        L10n.t("cmp.d4.canvas.git.commitSelective"),
+                        onSelectiveCommit,
+                        icon = FluentIcon.CheckboxChecked,
+                        height = 28.dp,
+                    )
+                }
                 if (status.clean == true) {
                     D4Inset(Modifier.fillMaxWidth()) {
                         IconBox(FluentIcon.Info, size = 13.dp, tint = Palette.AmberText)
