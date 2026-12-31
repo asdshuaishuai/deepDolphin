@@ -1744,11 +1744,11 @@ private fun GitStatusPill(project: Project?, busy: Boolean, onClick: () -> Unit)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val enabled = project?.isGit == true && !busy
-    val (mod, untracked) = project?.let { p ->
-        val m = p.userDirtyCount?.takeIf { it >= 0 }
-        val u = p.untrackedCount?.takeIf { it >= 0 }
-        m to u
-    } ?: (null to null)
+    // 与 Git 面板头、内联表单的文件数同源（canvasGitStatus：dirty.ok 时用原始 modified/untracked，托管文档的改动也算）。
+    // 原来这里单读 userDirtyCount：真窗口里画板胶囊写「0 修改 / 3 未跟踪」、右侧 Git 面板写「1 修改 / 3 未跟踪」，同一个数两个出处。
+    val status = canvasGitStatus(project)
+    val mod = status.modified
+    val untracked = status.untracked
     val label = if (mod != null && untracked != null) L10n.t("cmp.d4.canvas.gitPill", mod, untracked) else "git · ${mod ?: "?"} / ${untracked ?: "?"}"
     Row(
         Modifier.d4Edge(D4Edge.CONTROL).width(176.dp).height(24.dp).clip(RoundedCornerShape(999.dp))

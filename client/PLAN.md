@@ -2608,3 +2608,15 @@ sidecar），不提供裸 deb 作为发行路径。
   活跃柱有标题与「提交数」轴名，画布 PULSE 四格有标签与数字，PORTAL 卡的点阵有「代码图谱」标签。提交构成图例
   （色块 + 数字、无类型名）只在不可达的旧根里。
 - 边界：这是拆不是改。以后若要「一眼看出五列状态」，正确做法是带文字 / 图标 + 提示的组件，不是色块。
+
+## 画板 Git 胶囊与 Git 面板的修改数同源（2026-12-31，真窗口实拍抓到）
+
+补拍 Git 内联表单时，同一块画布上两个数：画板胶囊「git · 0 修改 / 3 未跟踪」，右侧 Git 面板头「1 修改 / 3 未跟踪」、
+表单说明「4 个文件」。查到胶囊（`GitStatusPill`）单读 `userDirtyCount` / `untrackedCount`，面板头与表单走 `canvasGitStatus`
+（`dirty.ok` 时用原始 `modified` / `untracked`——托管文档的改动也算，那边早有注释说「否则会出现有改动 / 0 修改自相矛盾」）。
+引擎的这两个口径确实会分叉（真机 fixture：atlas userDirty 0 / dirty.modified 2；plainly 1 / 0）。
+- **做法**：胶囊改读 `canvasGitStatus(project)`，同一块画布上只有一处算法。
+- **判据**：`DesktopCanvasUiTest.gitPillReadsTheSameDirtySourceAsTheGitPanel`——假引擎的 `dirtyModified` / `dirtyUntracked`
+  参数把两个口径故意拆开（userDirty 2 / 1，dirty 节 5 / 7），胶囊必须显示 5 / 7；胶囊退回单读 userDirtyCount → 红。
+- 门禁：禁用缓存全量 **569 项，568 passed / 1 skipped / 0 failed**。
+- 补拍归档：`docs/ui-cmp/2026-12-31-commit-paths/`（画板 → Git 面板 → 内联表单），上一节「没拍到的」到此补齐。

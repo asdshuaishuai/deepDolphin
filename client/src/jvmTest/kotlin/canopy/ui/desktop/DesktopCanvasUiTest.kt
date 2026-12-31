@@ -84,7 +84,8 @@ class DesktopCanvasUiTest {
         L10n.applyLanguage(AppLanguage.ZH_CN)
     }
 
-    private fun fakeEngine(currentBranch: String = "main", headRef: String = "HEAD -> main"): File {
+    /** [dirtyModified] / [dirtyUntracked]：项目 dirty 节里的原始计数（默认与 userDirtyCount / untrackedCount 相同）——两者是引擎的两个口径，拆开才能钉住界面跟的是哪个。 */
+    private fun fakeEngine(currentBranch: String = "main", headRef: String = "HEAD -> main", dirtyModified: Long = 2, dirtyUntracked: Long = 1): File {
         val f = File.createTempFile("canopy-v5-fake-engine-", ".py").apply { deleteOnExit() }
         f.writeText(
             """
@@ -125,7 +126,7 @@ class DesktopCanvasUiTest {
                 "id": "p_gameflow", "name": "gameflow", "path": "/tmp/gameflow", "kind": "git",
                 "currentBranch": "$currentBranch", "defaultBranch": "main",
                 "userDirtyCount": 2, "untrackedCount": 1,
-                "dirty": {"ok": True, "clean": False, "staged": 0, "modified": 2, "untracked": 1, "conflicts": 0, "total": 3,
+                "dirty": {"ok": True, "clean": False, "staged": 0, "modified": $dirtyModified, "untracked": $dirtyUntracked, "conflicts": 0, "total": 3,
                           "files": ["README.md", "notes.md", "todo.txt"]},
                 "repoBranchCount": 2, "commitCount": 4, "lastCommitAt": "2026-12-19T00:50:00+08:00",
                 "lastCommitAgo": "刚刚", "branches": [branch_main, branch_feat], "journal": journal,
@@ -211,6 +212,34 @@ class DesktopCanvasUiTest {
         val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         action.invoke(results)
         return results.firstOrNull()?.layoutInput?.overflow
+    }
+
+    /** 画板上的 Git 胶囊必须与 Git 面板头 / 内联表单的文件数同源：真窗口里胶囊写「0 修改」、面板写「1 修改」，两个出处。 */
+    @Test
+    fun gitPillReadsTheSameDirtySourceAsTheGitPanel() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val priorSkin = Skins.current
+        // userDirtyCount=2 / untrackedCount=1 不动，dirty 节给 5 / 7：胶囊跟哪个口径一眼见分晓
+        val model = AppModel(fakeEngine(dirtyModified = 5, dirtyUntracked = 7).absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val p = model.detail.value!!.projects.first { it.name == "gameflow" }
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = listOf(p), onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            assertEquals(canvasGitStatus(p).let { it.modified to it.untracked }, 5L to 7L, "前提：面板口径 = dirty 节的原始计数")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.gitPill", 5L, 7L)), "胶囊应与 Git 面板同源（canvasGitStatus：托管文档的改动也算）")
+            assertFalse(hasAnyText(L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)), "胶囊不该再单读 userDirtyCount / untrackedCount")
+        } finally {
+            Skins.apply(priorSkin)
+            model.stop()
+        }
     }
 
     @Test
