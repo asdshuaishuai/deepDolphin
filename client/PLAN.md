@@ -2713,3 +2713,28 @@ ok=false 的回执（更新的原因在 `pull.output`）。
 - 判据自己抓到的一个竞态（`CommitPathsWiringTest` 偶发 8 秒超时）：回执在 `try` 里写、`busy` 在 `finally` 才落，紧接着发起下一条
   `gitOp` 会被 busy 挡掉。两处判据改为先等 busy 落下；`gitOp` 被 busy 挡掉时也写 `_lastResult`（「…忙，已跳过」，与 `withAction`
   同一条纪律：用户点了没反应 = 不知道为什么）。
+
+## 全面复审：今天的 Agent 日志 / 重试区 / 失败回执（2026-12-31 晚，用户：「再来一遍全方面的审查，别又有啥问题哦，还有 UI 的交互问题和布局问题，注意细节」）
+
+按代码、交互、布局三条线把今天动过的面重新过了一遍，抓到并修掉的：
+
+- **结果行叠前缀**：`updateFailureText` 自己带「浅更新 x ✗」，`withAction` 又加一遍「浅更新 x ✗」——用户会看到
+  「浅更新 gameflow ✗ 浅更新 gameflow ✗ git pull…」。改成只给原因（`updateFailureReason`：`pull.output` 或「引擎没有说明原因」），
+  前缀由 `withAction` / 规则同步的结束消息各自加；`cmp.update.failedNoReason` 去掉占位符。
+- **重试后面板「死」在旧记录上**：Agent 面板按 runKey 绑着失败的那条执行记录，点「重试深更新」新开一条，面板还显示旧失败。
+  重试时松开绑定（`resolveChildRun` 兜底取运行中 / 最新）。操作详情同理：从回执行点开的详情在重试换了新回执后，原行 id 不在，
+  面板会变成「空」——`resolveDetailRow` 让它跟着最新一份回执走（只对 receipt- 开头的 id，别的不乱跟）。
+- **重试按钮用裸 op**：「重试 unstash」「重试 commit」改成词表里的动词：「重试 恢复」「重试 提交」「重试 拉取」（`gitOpWord`）。
+- **操作详情不说原因**：失败的更新回执行只有一句「…失败」，引擎写在 `pull.output` 的原话没进详情——加「原因」字段
+  （`cmp.d4.canvas.op.kvReason`），重试区的网络提示也改看它。
+- **日志自动滚动只按条数触发**：面板在执行中途打开、或日志盒高度变了（步骤块长高 / 面板调尺寸）时不一定落到最新一条。
+  改成监听可滚动上限本身（`snapshotFlow { maxValue }`）。**如实记**：负控（换回旧实现）这条判据不红——测试环境里效果在布局之后
+  才跑，首帧 `maxValue=0` 的情形造不出来；判据钉的是「中途打开落在最新一条」这个行为，修法多覆盖的是盒子变高的情形，没钉住。
+- **用时显示**：`12345 ms` → `12.3 s`（`durationLabel`，不到 1 秒仍写毫秒）。
+- 判据：`DesktopCanvasLogicTest` +2（失败回执的「原因」字段 + 详情跟随最新回执 + 动词 + 时长）、
+  `DesktopCanvasUiTest.agentLogOpenedMidRunLandsOnTheLatestEntry`（+1）。门禁：禁用缓存全量 **584 项，583 passed / 1 skipped / 0 failed**。
+
+看过没动的：
+- Agent 日志盒：收拢态只包内容、LIVE / 展开态 `weight(1f)` 铺满；步骤块 `heightIn(max = 55%)` 自滚，权限盒在里面仍可点。
+- Git 面板的失败回执 + 重试区在「快捷操作」上方；内联表单里的失败也在表单里给重试（同一枚）。
+- 提交单里失败的提交不用另给重试按钮：信息与勾选都还在单上，再点一次「提交」就是重试。

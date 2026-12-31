@@ -1101,6 +1101,44 @@ class DesktopCanvasUiTest {
         }
     }
 
+    /** 执行中途打开面板：日志已经很长，也要落在最新一条上（只按条数触发滚动会在第一帧 maxValue=0 时停在顶部）。 */
+    @Test
+    fun agentLogOpenedMidRunLandsOnTheLatestEntry() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine().absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            val op = model.aiOperations.begin(AiOperationKind.AGENT, "gameflow", "长任务", "Claude Agent")
+            repeat(40) { i -> model.aiOperations.record(op, AiEvent(AiEventKind.PROGRESS, "第 ${i + 1} 条进度记录")) }
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            onAllNodesWithText(L10n.t("cmp.d4.canvas.exec.open"), useUnmergedTree = true)[0].performClick()
+            val rootH = onAllNodes(isRoot(), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot.height
+            // 可见边界是裁剪后的：滚出视口的条目高度为 0
+            fun latestVisible() = onAllNodesWithText("第 40 条进度记录", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.let { it.height > 10f && it.bottom <= rootH + 1f } == true
+            waitFor { latestVisible() }
+            assertTrue(latestVisible(), "执行中途打开面板应落在最新一条（第 40 条）上")
+            assertFalse(
+                onAllNodesWithText("第 1 条进度记录", substring = true, useUnmergedTree = true).fetchSemanticsNodes()
+                    .firstOrNull()?.boundsInRoot?.let { it.height > 10f } == true,
+                "第 1 条应已滚出视口",
+            )
+        } finally {
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
     /** 失败态给重试区：深更新失败的 Agent 面板「重试深更新」、Git 面板失败的 pull「重试 pull」——点下去按同样的命令再跑一次（用户 2026-12-31）。 */
     @Test
     fun failedRunsAndGitOpsOfferARetryThatReplaysTheSameCommand() = runDesktopComposeUiTest(width = 1440, height = 900) {
@@ -1144,13 +1182,13 @@ class DesktopCanvasUiTest {
             settle()
             onNodeWithText(L10n.t("cmp.d4.canvas.gitPill", 2L, 1L), useUnmergedTree = true).performClick()
             settle()
-            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.retry.gitOp", "pull")), "Git 面板里失败的 pull 应给「重试 pull」")
+            assertTrue(hasAnyText(canvasRetryLabel(CanvasRetry.Git("pull"))), "Git 面板里失败的 pull 应给「重试 拉取」")
             capture(captureDir, "ui-retry-pull")
             // 回执在 finally 之前写、按钮按 busy 禁用：等 busy 落下再点，否则点在禁用态上什么都不发生
             waitFor { !model.busyAction.value }
             settle()
             val pullBefore = calls("git pull gameflow")
-            onNodeWithText(L10n.t("cmp.d4.canvas.retry.gitOp", "pull"), useUnmergedTree = true).performClick()
+            onNodeWithText(canvasRetryLabel(CanvasRetry.Git("pull")), useUnmergedTree = true).performClick()
             waitFor { calls("git pull gameflow") > pullBefore }
             assertEquals(pullBefore + 1, calls("git pull gameflow"), "重试按同一条命令行再跑一次")
         } finally {

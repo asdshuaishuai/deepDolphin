@@ -617,8 +617,27 @@ sealed class CanvasRetry {
 
 fun canvasRetryLabel(r: CanvasRetry): String = when (r) {
     is CanvasRetry.Update -> L10n.t(if (r.deep) "cmp.d4.canvas.retry.deepUpdate" else "cmp.d4.canvas.retry.shallowUpdate")
-    is CanvasRetry.Git -> L10n.t("cmp.d4.canvas.retry.gitOp", r.op)
+    is CanvasRetry.Git -> L10n.t("cmp.d4.canvas.retry.gitOp", gitOpWord(r.op))
 }
+
+/** 操作详情子组件该显示哪一行：按 id 精确命中；从回执行点开的详情在原行不在时跟着最新一份回执（重试会换一份新回执）。 */
+fun resolveDetailRow(rows: List<CanvasOpRow>, opId: String?): CanvasOpRow? =
+    rows.firstOrNull { it.id == opId }
+        ?: rows.firstOrNull { it.kind == CanvasOpKind.UPDATE && it.id.startsWith("receipt-") }?.takeIf { opId?.startsWith("receipt-") == true }
+
+/** git 操作的本地化动词（与 Git 面板的操作行同一套词表）；词表里没有的 op 原样显示。 */
+fun gitOpWord(op: String): String {
+    val key = "gitop.$op"
+    val w = L10n.t(key)
+    return if (w == key) op else w
+}
+
+/** 更新回执 ok=false 的原因：引擎把它写在 pull.output；没写就说没写，不编。 */
+fun updateFailureReason(r: UpdateReceipt): String =
+    r.pull?.output?.takeIf { it.isNotBlank() } ?: L10n.t("cmp.update.failedNoReason")
+
+/** 日志行里的用时：不到 1 秒写毫秒，到秒就写秒（一位小数）。 */
+fun durationLabel(ms: Long): String = if (ms < 1000) "$ms ms" else "%.1f s".format(ms / 1000.0)
 
 /** 深更新失败的执行记录可重跑（浅更新不产生 AI 执行记录，它的失败在回执行里）。 */
 fun canvasRunRetry(kind: AiOperationKind?, status: AiOperationStatus?): CanvasRetry? =
@@ -849,7 +868,7 @@ fun canvasOperationRows(
                     CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvRepo"), repoName),
                     CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvAction"), modeWord),
                     CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvChange"), L10n.t("cmp.d4.canvas.op.docsChanged", changedDocs)),
-                ),
+                ) + if (r.ok) emptyList() else listOf(CanvasDetailField(L10n.t("cmp.d4.canvas.op.kvReason"), updateFailureReason(r))),
                 note = L10n.t("cmp.d4.canvas.op.noteReceipt"),
                 sortKey = atMs,
                 retry = if (r.ok) null else CanvasRetry.Update(r.mode == "deep"),

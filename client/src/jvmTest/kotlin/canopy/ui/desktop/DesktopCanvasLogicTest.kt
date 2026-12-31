@@ -20,6 +20,7 @@ import canopy.engine.GitLogBranch
 import canopy.engine.GitLogCommit
 import canopy.engine.GitLogPayload
 import canopy.engine.JournalEntryRecord
+import canopy.engine.PullReceipt
 import canopy.engine.Project
 import canopy.engine.UpdateReceipt
 import canopy.ui.AppLanguage
@@ -30,6 +31,7 @@ import java.time.ZoneId
 import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -804,7 +806,36 @@ class DesktopCanvasLogicTest {
         assertNull(canvasGitRetry(null))
         assertEquals("重试深更新", canvasRetryLabel(CanvasRetry.Update(deep = true)))
         assertEquals("重试浅更新", canvasRetryLabel(CanvasRetry.Update(deep = false)))
-        assertEquals("重试 pull", canvasRetryLabel(CanvasRetry.Git("pull")))
+        assertEquals("重试 拉取", canvasRetryLabel(CanvasRetry.Git("pull")), "git 操作的重试用词表里的动词，不是裸 op")
+        assertEquals("拉取", gitOpWord("pull"))
+        assertEquals("rebase", gitOpWord("rebase"), "词表里没有的 op 原样显示")
+    }
+
+    @Test
+    fun failedReceiptExplainsWhyAndTheDetailFollowsTheLatestReceipt() {
+        val p = project().copy(branches = emptyList(), journal = emptyList())
+        val failed = UpdateReceipt(ok = false, mode = "shallow", projectId = "p_atlas", project = "atlas", at = "2026-12-31T10:00:00+08:00",
+            pull = PullReceipt(attempted = true, ok = false, output = "git pull --ff-only 失败：Could not resolve host: github.com"))
+        val row = canvasOperationRows("atlas", p, emptyList(), null, failed, null).single { it.id.startsWith("receipt-") }
+        val reason = row.detail.single { it.key == "原因" }
+        assertEquals("git pull --ff-only 失败：Could not resolve host: github.com", reason.value, "操作详情要把引擎写的原因摆出来（「失败要说清是哪一种」）")
+        assertEquals(reason.value, updateFailureReason(failed))
+        assertEquals("引擎没有说明原因", updateFailureReason(failed.copy(pull = null)), "引擎没写就说没写，不编")
+        assertEquals("引擎没有说明原因", updateFailureReason(failed.copy(pull = PullReceipt(ok = false, output = "  "))))
+        val ok = UpdateReceipt(ok = true, mode = "deep", projectId = "p_atlas", project = "atlas", at = "2026-12-31T10:01:00+08:00")
+        assertTrue(canvasOperationRows("atlas", p, emptyList(), null, ok, null).single { it.id.startsWith("receipt-") }.detail.none { it.key == "原因" }, "成功的回执没有「原因」字段")
+        // 重试换了一份新回执：从旧回执行点开的详情跟着新回执走，不变「空」
+        val rows = canvasOperationRows("atlas", p, emptyList(), null, ok, null)
+        assertSame(rows.single { it.id.startsWith("receipt-") }, resolveDetailRow(rows, "receipt-${failed.at}"))
+        assertEquals("receipt-${ok.at}", resolveDetailRow(rows, "receipt-${ok.at}")?.id)
+        assertNull(resolveDetailRow(rows, "journal-j9"), "不是从回执点开的不乱跟")
+    }
+
+    @Test
+    fun logDurationReadsNaturally() {
+        assertEquals("842 ms", durationLabel(842))
+        assertEquals("1.0 s", durationLabel(1000))
+        assertEquals("12.3 s", durationLabel(12345))
     }
 
     @Test

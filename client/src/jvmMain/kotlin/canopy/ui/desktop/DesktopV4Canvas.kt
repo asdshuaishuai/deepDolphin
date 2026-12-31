@@ -472,7 +472,11 @@ fun DesktopCanvasPage(
             onRetryGitLog = { model.loadGitLog(repoName, force = true) },
             onGitOp = { op -> model.gitOp(op, repoName) },
             onCommit = { msg, paths -> model.gitOp("commit", repoName, msg, paths) },
-            onRetryUpdate = { deep -> model.updateProject(repoName, deep) },
+            onRetryUpdate = { deep ->
+                model.updateProject(repoName, deep)
+                // 面板原来绑着失败的那条执行记录；重试会新开一条，松开绑定让面板跟到最新（resolveChildRun 兜底取运行中 / 最新）
+                openChildren = openChildren.map { if (it.kind == CanvasChildKind.AGENT) it.copy(runKey = null, runId = null) else it }
+            },
             onSelectiveCommit = { model.openCommitSheet(repoName) },
             onRunBrief = { focus -> model.runBrief(repoName, focus) },
             onStop = { model.stopUpdate() },

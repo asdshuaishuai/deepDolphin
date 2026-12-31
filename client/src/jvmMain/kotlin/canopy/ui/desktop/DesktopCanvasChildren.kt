@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,7 +150,8 @@ internal fun CanvasChildHost(
         CanvasChildKind.OP_DETAIL -> OpDetailChild(
             active = active,
             accent = accent,
-            row = rows.firstOrNull { it.id == active.opId },
+            // 从回执行点开的详情跟着最新一份回执走（resolveDetailRow）：重试会换一份新回执，原行 id 就不在了，不然面板会变成「空」
+            row = resolveDetailRow(rows, active.opId),
             busy = host.busy,
             onRetryUpdate = host.onRetryUpdate,
             maximized = maximized,
@@ -576,9 +579,12 @@ private fun AgentChild(
     val mode = agentLogMode(run.active, userOpen)
     val logScroll = rememberScrollState()
     val topScroll = rememberScrollState()
-    LaunchedEffect(mode, log.size) {
-        // 执行中跟着最新一条走：这是「看 agent 干到哪了」的面板，不是回看
-        if (mode == AgentLogMode.LIVE && log.isNotEmpty()) logScroll.animateScrollTo(logScroll.maxValue)
+    LaunchedEffect(mode, logScroll) {
+        // 执行中跟着最新一条走：这是「看 agent 干到哪了」的面板，不是回看。监听的是可滚动上限本身——
+        // 面板在执行中途打开时日志已经很长，第一帧 maxValue 还是 0，只按条数触发会停在顶部
+        if (mode == AgentLogMode.LIVE) snapshotFlow { logScroll.maxValue }.filter { it > 0 }.collect { max ->
+            if (logScroll.value != max) logScroll.animateScrollTo(max)
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // 子面板标准 820 高；步骤块最多占它的一半多，剩下留给日志（执行时盯的是日志）
@@ -803,7 +809,7 @@ private fun AgentLogRow(entry: AiLogEntry) {
         append(clockLabelSeconds(entry.timestamp))
         eventLabel(entry.event)?.let { append(" · ").append(it) }
         entry.toolName?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-        entry.durationMs?.takeIf { it >= 0 }?.let { append(" · ").append(it).append(" ms") }
+        entry.durationMs?.takeIf { it >= 0 }?.let { append(" · ").append(durationLabel(it)) }
     }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1783,10 +1789,11 @@ private fun OpDetailChild(
                     Text("?", style = Type.label, color = Palette.TextSecondary)
                 }
             }
-            // 失败的更新回执：给重试区（按原样深 / 浅再跑一次）。git 回执行的目标是 Git 面板，重试区在那边
+            // 失败的更新回执：给重试区（按原样深 / 浅再跑一次）。git 回执行的目标是 Git 面板，重试区在那边。
+            // 提示语看的是行里「原因」字段（引擎原话在 pull.output），不是那句「…失败」
             (row.retry as? CanvasRetry.Update)?.let { retry ->
                 RetryBox(
-                    failureText = row.summary,
+                    failureText = row.detail.firstOrNull { it.key == L10n.t("cmp.d4.canvas.op.kvReason") }?.value ?: row.summary,
                     label = canvasRetryLabel(retry),
                     enabled = !busy,
                     onRetry = { if (retry is CanvasRetry.Update) onRetryUpdate(retry.deep) },
