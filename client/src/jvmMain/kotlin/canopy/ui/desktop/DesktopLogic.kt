@@ -36,9 +36,10 @@ object DesktopDims {
     const val PrefsWidthMax = 866
     const val PrefsHeightMax = 610
     const val OverviewRail = 292
-    /** KPI 卡 124 / 仓库卡 192：留白纪律（外框 24）之后按内容实排高度重算，见 PLAN「留白纪律·外壳」。 */
+    /** KPI 卡 124 / 仓库卡 146：留白纪律（外框 24）之后按内容实排高度重算，见 PLAN「留白纪律·外壳」；
+     *  仓库卡 2026-12-31 拆掉无字的五格色块后 192 → 146（描边 2 + 24×2 + 头行 40 + 8 + 任务片 24 + 8 + 底行 18）。 */
     const val KpiCardHeight = 124
-    const val RepoCardHeight = 192
+    const val RepoCardHeight = 146
     /** 里程碑卡 136：留白纪律（外框 24）之后按内容实排高度重算。 */
     const val MilestoneCardHeight = 136
     const val MilestoneDetailWidth = 292
@@ -485,27 +486,6 @@ fun repoTasks(
     out += if (openMilestones > 0) RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.milestoneOpenShort" else "cmp.d4.chip.milestoneOpenFull", openMilestones), TaskTone.PURPLE)
     else RepoTaskChip(L10n.t(if (compact) "cmp.d4.chip.milestoneNoneShort" else "cmp.d4.chip.milestoneNoneFull"), TaskTone.NEUTRAL)
     return out.take(max)
-}
-
-/** 任务条下方的五格迷你白板缩略：与四枚 chip 同源，空位落 Inset。 */
-fun repoTileTones(project: Project, threads: List<ThreadSummary> = emptyList(), pendingPermission: canopy.agent.PendingPermission? = null, openMilestones: Int = 0): List<TaskTone> {
-    if (!project.isReadable) return listOf(TaskTone.RED, TaskTone.NEUTRAL, TaskTone.NEUTRAL, TaskTone.NEUTRAL, TaskTone.NEUTRAL)
-    val running = threads.firstOrNull { it.running }
-    val pod = project.primaryBranch?.pendingCommits ?: -1L
-    val agentTone = when {
-        pendingPermission != null -> TaskTone.AMBER
-        running != null -> TaskTone.CYAN
-        else -> TaskTone.NEUTRAL
-    }
-    val docs = project.docs
-    val deepTone = if (docs != null && docs.any { !it.exists }) TaskTone.AMBER else TaskTone.PURPLE
-    return listOf(
-        if (pod > 0) TaskTone.AMBER else TaskTone.GREEN,
-        deepTone,
-        agentTone,
-        TaskTone.BLUE,
-        if (openMilestones > 0) TaskTone.PURPLE else TaskTone.NEUTRAL,
-    )
 }
 
 /** 仓库卡页脚的一行最近动态：优先最新 journal 摘要/亮点，没有再用引擎 headline。 */

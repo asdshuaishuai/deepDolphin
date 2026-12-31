@@ -2,7 +2,7 @@
 //
 // 【布局契约】1440×950 设计稿：左列宽 = 内容宽 - 2×16 - 292（右栏） - 12；仓库卡两列 174dp 高；
 // 右栏三张卡固定 292dp 宽；<900dp 内容宽切紧凑（单列、KPI 2×2、右栏顺排）。
-// 【数据纪律】chips / 迷你白板 / 语言 / 活跃柱 / 待办全部来自 DesktopLogic 纯函数 + AppModel 事实；
+// 【数据纪律】chips / 语言 / 活跃柱 / 待办全部来自 DesktopLogic 纯函数 + AppModel 事实；
 // 缺字段呈现「?」或空态，不回落 0。
 
 package canopy.ui.desktop
@@ -416,9 +416,6 @@ internal fun RepoPreviewCard(
         live == Liveness.NEEDS_ACTION -> { statusText = L10n.t("cmp.d4.status.needsYou"); statusColor = Palette.Amber }
         else -> { statusText = L10n.t("cmp.d4.status.quiet"); statusColor = Palette.Green }
     }
-    val tiles = remember(project, threads, pending, openMilestones) {
-        repoTileTones(project, threads, pending, openMilestones)
-    }
     val meta = remember(project, L10n.language) {
         listOfNotNull(
             project.currentBranch?.takeIf { it.isNotBlank() } ?: project.path.takeIf { it.isNotBlank() },
@@ -436,8 +433,10 @@ internal fun RepoPreviewCard(
         val tasks = remember(project, threads, pending, openMilestones, L10n.language, compactChips) {
             repoTasks(project, threads, pending, openMilestones, max = 4, compact = compactChips)
         }
-        // 仓库卡是外框（留白 24）。高 192 = 描边 2 + 24×2 + 头行 40 + 8 + 任务片 24 + 4 + 色块 38 + 8 + 底行 18。
+        // 仓库卡是外框（留白 24）。高 146 = 描边 2 + 24×2 + 头行 40 + 8 + 任务片 24 + 8 + 底行 18。
         // 头行按内容撑高（名字 15sp 22 + 元信息 17 = 39 → 40）：固定 32 高时这一列上下各溢出 3.5，名字到卡顶只剩 20.5。
+        // 任务片下面原有一排五格色块（「迷你白板缩略」，只有色没有字，色还和任务片对不上）：用户实拍问「这是啥，
+        // 只有一个框框什么信息都没有」——它想说的任务片已经用文字说了，2026-12-31 拆掉，卡高 192 → 146。
         D4Card(
             Modifier.fillMaxSize(),
             onClick = onClick,
@@ -473,22 +472,6 @@ internal fun RepoPreviewCard(
                     }
                 }
                 if (tasks.isEmpty()) Spacer(Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(Space.sm))
-            Row(
-                Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(Radius.controlLg))
-                    .background(Palette.Inset).border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-                    .padding(Space.xs),
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
-                tiles.forEach { tone ->
-                    val base = taskColor(tone)
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radius.tile))
-                            .background(if (tone == TaskTone.NEUTRAL) Palette.Panel else base.copy(alpha = 0.20f))
-                            .border(Material.borderWidth, if (tone == TaskTone.NEUTRAL) Palette.StrokeHover else base.copy(alpha = 0.58f), RoundedCornerShape(Radius.tile)),
-                    )
-                }
             }
             Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {

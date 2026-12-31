@@ -292,7 +292,7 @@ class DesktopV4Test {
         assertEquals(610, DesktopDims.PrefsHeightMax)
         assertEquals(292, DesktopDims.OverviewRail)
         assertEquals(124, DesktopDims.KpiCardHeight)
-        assertEquals(192, DesktopDims.RepoCardHeight)
+        assertEquals(146, DesktopDims.RepoCardHeight)
         assertEquals(136, DesktopDims.MilestoneCardHeight)
         assertEquals(292, DesktopDims.MilestoneDetailWidth)
         // 2026-12-31 留白纪律：外框 24 / 卡内行 12、行高按文字实排高度重算，画板从 920×620 放大到 992×820
@@ -347,7 +347,6 @@ class DesktopV4Test {
         val chips = repoTasks(clean, pendingPermission = pending, openMilestones = 2)
         assertEquals(4, chips.size)
         assertTrue(chips.any { it.label.contains("等待权限") })
-        assertEquals(5, repoTileTones(clean, pendingPermission = pending, openMilestones = 2).size)
         assertNull(docCoveragePercent(project("a").copy(docs = null)))
         assertEquals(50, docCoveragePercent(project("a").copy(docs = listOf(DocEntry("README.md", true), DocEntry("AGENTS.md", false)))))
     }
