@@ -2499,7 +2499,7 @@ sidecar），不提供裸 deb 作为发行路径。
   弹层开了。⑤ 本环境的离屏截图会把过期图层叠印出来（综合预览页头和「仓库预览」叠在一起），真窗口里没有；量的是语义树，
   不受影响，看图只看真窗口。⑥ 全量跑时见过一次 `ShellSpacingTest.sheets` 在 LazyLayout 测量期抛
   `IndexOutOfBoundsException: Index 1, size 1`（Compose 内部：条目数在测量中途变了），单跑 6 次、再全量 1 次都没复现，
-  没定位到是哪张列表；记在这里，再现就查。
+  没定位到是哪张列表；记在这里，再现就查。（2026-12-31 晚重试区批次的门禁又再现一次，单跑与再全量都没复现，仍没定位。）
 - **门禁**：禁用缓存全量（`--no-daemon jvmTest --rerun-tasks --no-build-cache`）**559 项，558 passed / 1 skipped / 0 failed**（1 skipped = 只手动触发的 `SkinContrastAudit`）
 - **边界**：图谱页（WebView 内的文字）量不到；顶栏下拉菜单弹出态、Agent 批量结果单、引擎缺席态没进场景；
   `ui/` 下的旧根页面（DashboardView / MilestonesView / BoardView / ProjectDetailView）没逐页收——**后来核实它们在产品里不可达**，见下文
@@ -2709,4 +2709,7 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   `pull.output` 的回执；通用错误信封仍抛且带引擎 message；退出码非 0 且解不出回执仍抛。负控：去掉 tolerate → 2 红。
 - 画板顶上的反馈条同样带原话（`git pull gameflow ✗（git pull --ff-only 失败：…）`），引擎没给才退回「引擎回执 ok=false」；
   `CommitPathsWiringTest` 钉住（假引擎回退出码 1 + ok=false 的回执 → 回执与反馈条都是原话）。
-- 新键 `cmp.update.failedNoReason`（四语言）。门禁：禁用缓存全量 **GATE_NUM 项**。
+- 新键 `cmp.update.failedNoReason`（四语言）。门禁：禁用缓存全量 **581 项，580 passed / 1 skipped / 0 failed**。
+- 判据自己抓到的一个竞态（`CommitPathsWiringTest` 偶发 8 秒超时）：回执在 `try` 里写、`busy` 在 `finally` 才落，紧接着发起下一条
+  `gitOp` 会被 busy 挡掉。两处判据改为先等 busy 落下；`gitOp` 被 busy 挡掉时也写 `_lastResult`（「…忙，已跳过」，与 `withAction`
+  同一条纪律：用户点了没反应 = 不知道为什么）。
