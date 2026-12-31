@@ -257,7 +257,7 @@ fun DesktopCanvasPage(
     ).joinToString(" · ")
     val receipt = updateReceiptFor(lastUpdate, repoName, liveProject)
     val fb = gitFeedback?.takeIf { it.project == repoName }
-    val fbModel = fb?.let { CanvasGitFeedback(it.op, it.project, it.ok, it.text, it.message, it.at) }
+    val fbModel = fb?.let { CanvasGitFeedback(it.op, it.project, it.ok, it.text, it.message, it.at, it.paths) }
     val opRows = remember(repoName, liveProject, threads, pendingPermission, receipt, fbModel, L10n.language) {
         canvasOperationRows(repoName, liveProject, threads, pendingPermission, receipt, fbModel)
     }
@@ -471,7 +471,8 @@ fun DesktopCanvasPage(
             busy = busy,
             onRetryGitLog = { model.loadGitLog(repoName, force = true) },
             onGitOp = { op -> model.gitOp(op, repoName) },
-            onCommit = { msg -> model.gitOp("commit", repoName, msg) },
+            onCommit = { msg, paths -> model.gitOp("commit", repoName, msg, paths) },
+            onRetryUpdate = { deep -> model.updateProject(repoName, deep) },
             onSelectiveCommit = { model.openCommitSheet(repoName) },
             onRunBrief = { focus -> model.runBrief(repoName, focus) },
             onStop = { model.stopUpdate() },

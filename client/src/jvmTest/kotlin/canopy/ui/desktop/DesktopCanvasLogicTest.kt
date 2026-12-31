@@ -5,6 +5,7 @@ package canopy.ui.desktop
 import androidx.compose.ui.geometry.Offset
 import canopy.agent.AcpPermissionOption
 import canopy.agent.PendingPermission
+import canopy.ai.AiEventKind
 import canopy.ai.AiLogEntry
 import canopy.ai.AiOperationKind
 import canopy.ai.AiOperationStatus
@@ -784,5 +785,64 @@ class DesktopCanvasLogicTest {
         assertTrue(agentRunLog(entries, null).isEmpty(), "没有 run id（合成卡）= 没有日志")
         assertTrue(agentRunLog(entries, "ai-9").isEmpty())
         assertEquals("12:05:09", clockLabelSeconds(Instant.parse("2026-12-31T04:05:09Z").toEpochMilli(), ZoneId.of("Asia/Shanghai")), "日志行的时间到秒")
+    }
+
+    // ── 失败态的重试区（用户：「git 操作失败了，可以给一个重试区间，毕竟很多时候是真的网络不好」）──
+
+    @Test
+    fun failedUpdatesAndGitOpsGetARetryThatReplaysTheSameCommand() {
+        assertEquals(CanvasRetry.Update(deep = true), canvasRunRetry(AiOperationKind.DEEP_UPDATE, AiOperationStatus.FAILED))
+        assertNull(canvasRunRetry(AiOperationKind.DEEP_UPDATE, AiOperationStatus.SUCCEEDED), "成功的没有重试")
+        assertNull(canvasRunRetry(AiOperationKind.DEEP_UPDATE, AiOperationStatus.CANCELLED), "用户自己停的不劝重试")
+        assertNull(canvasRunRetry(AiOperationKind.AGENT, AiOperationStatus.FAILED), "项目说明的失败不走更新重试")
+        assertEquals(CanvasRetry.Git("pull"), canvasGitRetry(CanvasGitFeedback("pull", "gameflow", false, "fatal: unable to access 'https://github.com/'")))
+        val commit = CanvasGitFeedback("commit", "gameflow", false, "rejected", message = "docs: x", paths = listOf("a.md", "b.md"))
+        assertEquals(CanvasRetry.Git("commit"), canvasGitRetry(commit), "提交失败可重放：信息与勾选集都在回执里")
+        assertEquals(listOf("a.md", "b.md"), commit.paths)
+        assertNull(canvasGitRetry(commit.copy(ok = true)), "成功的没有重试")
+        assertNull(canvasGitRetry(commit.copy(message = " ")), "提交没有信息可重放的就没有重试（被客户端拦下的那种）")
+        assertNull(canvasGitRetry(null))
+        assertEquals("重试深更新", canvasRetryLabel(CanvasRetry.Update(deep = true)))
+        assertEquals("重试浅更新", canvasRetryLabel(CanvasRetry.Update(deep = false)))
+        assertEquals("重试 pull", canvasRetryLabel(CanvasRetry.Git("pull")))
+    }
+
+    @Test
+    fun failedReceiptRowsCarryTheirRetryAndSuccessfulOnesDoNot() {
+        val p = project().copy(branches = emptyList(), journal = emptyList())
+        val failedShallow = UpdateReceipt(ok = false, mode = "shallow", projectId = "p_atlas", project = "atlas", at = "2026-12-31T10:00:00+08:00")
+        val failedDeep = UpdateReceipt(ok = false, mode = "deep", projectId = "p_atlas", project = "atlas", at = "2026-12-31T10:00:00+08:00")
+        val okDeep = UpdateReceipt(ok = true, mode = "deep", projectId = "p_atlas", project = "atlas", at = "2026-12-31T10:00:00+08:00")
+        fun receiptRow(r: UpdateReceipt) = canvasOperationRows("atlas", p, emptyList(), null, r, null).single { it.id.startsWith("receipt-") }
+        assertEquals(CanvasRetry.Update(deep = false), receiptRow(failedShallow).retry, "浅更新失败 → 重试浅更新")
+        assertEquals(CanvasRetry.Update(deep = true), receiptRow(failedDeep).retry, "深更新失败 → 重试深更新")
+        assertNull(receiptRow(okDeep).retry, "成功的回执没有重试")
+        val fb = CanvasGitFeedback("push", "atlas", false, "Could not resolve host: github.com", at = 1_700_000_000_000L)
+        val gitRow = canvasOperationRows("atlas", p, emptyList(), null, null, fb).single { it.kind == CanvasOpKind.GIT }
+        assertEquals(CanvasRetry.Git("push"), gitRow.retry, "失败的 git 回执行也带着重试（目标面板是 Git 面板）")
+    }
+
+    @Test
+    fun retryHintOnlyChangesItsWordingOnNetworkLookingFailures() {
+        assertTrue(failureLooksLikeNetwork("致命错误：无法访问 'https://github.com/x/y.git/'：Error in the HTTP2 framing layer"))
+        assertTrue(failureLooksLikeNetwork("fatal: unable to access 'https://github.com/': Could not resolve host: github.com"))
+        assertTrue(failureLooksLikeNetwork("ERROR: Could not read from remote repository."), "git 的大写原话也认")
+        assertTrue(failureLooksLikeNetwork("git pull --ff-only 失败；fatal: SSL certificate problem"))
+        assertFalse(failureLooksLikeNetwork("CONFLICT (content): Merge conflict in README.md"), "冲突不是网络问题，提示语不能乱说")
+        assertFalse(failureLooksLikeNetwork("nothing to commit, working tree clean"))
+        assertFalse(failureLooksLikeNetwork(""), "没有原因也不乱猜")
+        val net = retryHint("Could not resolve host: github.com")
+        val plain = retryHint("Merge conflict in README.md")
+        assertTrue(net != plain && "网络" in net && "网络" !in plain, "像网络问题才说网络：$net / $plain")
+        // 失败文案 = ERROR 事件 + 结束消息：深更新把 git 的原话写进结束消息，工具输出不算
+        val log = listOf(
+            logEntry(1, "ai-1").copy(event = AiEventKind.TOOL_FINISHED.name, message = "README 提到 SSL 证书怎么配"),
+            logEntry(2, "ai-1").copy(event = AiEventKind.FINISHED.name, message = "规则同步也失败：git pull --ff-only 失败；致命错误：无法访问 'https://github.com/'"),
+        )
+        assertEquals("规则同步也失败：git pull --ff-only 失败；致命错误：无法访问 'https://github.com/'", canvasFailureText(log.last().message, log))
+        assertTrue(failureLooksLikeNetwork(canvasFailureText(log.last().message, log)), "结束消息里的网络原话要认")
+        val onlyTool = listOf(logEntry(1, "ai-1").copy(event = AiEventKind.TOOL_FINISHED.name, message = "README 提到 SSL 证书怎么配"))
+        assertEquals("", canvasFailureText("", onlyTool), "工具输出不进失败文案：README 里一个 ssl 不该让提示语说网络")
+        assertFalse(failureLooksLikeNetwork(canvasFailureText("", onlyTool)))
     }
 }

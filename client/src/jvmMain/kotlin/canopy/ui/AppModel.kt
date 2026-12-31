@@ -474,6 +474,8 @@ class AppModel(private val engineBin: String) {
         val text: String,
         /** 提交操作的信息（仅 commit 带；失败/其它为空）。 */
         val message: String? = null,
+        /** 提交带的勾选集（仅 commit）：失败重试要原样重放同一条命令行。 */
+        val paths: List<String> = emptyList(),
         /** 完成时刻（毫秒），操作记录按它排序。 */
         val at: Long = System.currentTimeMillis(),
     )
@@ -493,16 +495,16 @@ class AppModel(private val engineBin: String) {
             try {
                 val bad = gitOpPathsProblem(paths)
                 if (bad != null) {
-                    _gitFeedback.value = GitFeedback(op, project, false, L10n.t("cmp.commit.commaInPath", bad), message, System.currentTimeMillis())
+                    _gitFeedback.value = GitFeedback(op, project, false, L10n.t("cmp.commit.commaInPath", bad), message, paths, System.currentTimeMillis())
                     _lastResult.value = "git $op $project ✗ ${L10n.t("cmp.commit.commaInPath", bad)}"
                     return@launch
                 }
                 val r = engine.gitOp(op, project, message, paths)
-                _gitFeedback.value = GitFeedback(op, project, r.ok, r.output, message, System.currentTimeMillis())
+                _gitFeedback.value = GitFeedback(op, project, r.ok, r.output, message, paths, System.currentTimeMillis())
                 _lastResult.value = "git $op $project " + if (r.ok) "✓" else L10n.t("cmp.action.gitOkFalse")
                 refreshAll()
             } catch (e: Exception) {
-                _gitFeedback.value = GitFeedback(op, project, false, e.message ?: L10n.t("cmp.err.engineCall"), message, System.currentTimeMillis())
+                _gitFeedback.value = GitFeedback(op, project, false, e.message ?: L10n.t("cmp.err.engineCall"), message, paths, System.currentTimeMillis())
                 _lastResult.value = "git $op $project ✗ ${e.message}"
             } finally {
                 _busyAction.value = false

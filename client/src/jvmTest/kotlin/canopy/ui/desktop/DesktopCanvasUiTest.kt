@@ -86,13 +86,21 @@ class DesktopCanvasUiTest {
     }
 
     /** [dirtyModified] / [dirtyUntracked]：项目 dirty 节里的原始计数（默认与 userDirtyCount / untrackedCount 相同）——两者是引擎的两个口径，拆开才能钉住界面跟的是哪个。 */
-    private fun fakeEngine(currentBranch: String = "main", headRef: String = "HEAD -> main", dirtyModified: Long = 2, dirtyUntracked: Long = 1): File {
+    private fun fakeEngine(
+        currentBranch: String = "main",
+        headRef: String = "HEAD -> main",
+        dirtyModified: Long = 2,
+        dirtyUntracked: Long = 1,
+        recordTo: String? = null,
+    ): File {
         val f = File.createTempFile("canopy-v5-fake-engine-", ".py").apply { deleteOnExit() }
         f.writeText(
             """
             #!/usr/bin/env python3
             import sys, json
             args = sys.argv[1:]
+            if "${recordTo ?: ""}":
+                open("${recordTo ?: ""}", "a", encoding="utf-8").write(" ".join(args) + "\n")
             def emit(o):
                 print(json.dumps(o, ensure_ascii=False))
             branch_main = {
@@ -1087,6 +1095,61 @@ class DesktopCanvasUiTest {
             assertTrue(hasText("读取 README.md"), "点开后日志重新展开")
             assertTrue(hasText(L10n.t("cmp.d4.canvas.agent.logOpen")), "展开后标「已展开」")
             capture(captureDir, "ui-agent-log-open")
+        } finally {
+            Skins.apply(priorSkin)
+            model.stop()
+        }
+    }
+
+    /** 失败态给重试区：深更新失败的 Agent 面板「重试深更新」、Git 面板失败的 pull「重试 pull」——点下去按同样的命令再跑一次（用户 2026-12-31）。 */
+    @Test
+    fun failedRunsAndGitOpsOfferARetryThatReplaysTheSameCommand() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val captureDir = System.getenv("CANOPY_CANVAS_CAPTURE")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        val record = File.createTempFile("canopy-retry-argv-", ".txt").apply { deleteOnExit(); writeText("") }
+        val priorSkin = Skins.current
+        val model = AppModel(fakeEngine(recordTo = record.absolutePath).absolutePath)
+        Skins.apply(Skins.byId.getValue("fluent"))
+        fun calls(prefix: String) = record.readLines().count { it.startsWith(prefix) }
+        try {
+            loadProject(model)
+            val projects = listOfNotNull(model.detail.value?.projects?.firstOrNull { it.name == "gameflow" })
+            // 深更新失败：网络错误原样进日志
+            val op = model.aiOperations.begin(AiOperationKind.DEEP_UPDATE, "gameflow", "深度更新 · gameflow", "Claude Agent")
+            model.aiOperations.record(op, AiEvent(AiEventKind.ERROR, "gameflow 深度更新失败：git pull --ff-only 失败；致命错误：无法访问 'https://github.com/x/y.git/'：Error in the HTTP2 framing layer"))
+            model.aiOperations.finish(op, AiOperationStatus.FAILED, "git pull --ff-only 失败")
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.fillMaxSize().background(Palette.BgBase)) {
+                        DesktopCanvasPage(model = model, repoName = "gameflow", projects = projects, onOpenGraph = {})
+                    }
+                }
+            }
+            waitFor { model.gitLogState.value !is LoadState.Loading }
+            settle()
+            onAllNodesWithText(L10n.t("cmp.d4.canvas.exec.open"), useUnmergedTree = true)[0].performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.retry.deepUpdate")), "深更新失败的 Agent 面板应给「重试深更新」")
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.retry.hintNetwork")), "失败文案是网络问题 → 提示语说网络")
+            assertFalse(hasAnyText(L10n.t("cmp.d4.canvas.retry.hintPlain")))
+            capture(captureDir, "ui-retry-deep")
+            val deepBefore = calls("deep gameflow")
+            onNodeWithText(L10n.t("cmp.d4.canvas.retry.deepUpdate"), useUnmergedTree = true).performClick()
+            waitFor { calls("deep gameflow") > deepBefore }
+            waitFor { !model.busyAction.value }
+            assertTrue(calls("deep gameflow") >= 1, "点重试应按同样的仓库再发起深更新：${record.readText()}")
+            // Git 面板：pull 失败 → 「重试 pull」→ 再来一条同样的命令
+            model.gitOp("pull", "gameflow")
+            waitFor { model.gitFeedback.value?.let { it.op == "pull" && !it.ok } == true }
+            onAllNodesWithContentDescription(L10n.t("common.close"), useUnmergedTree = true)[0].performClick()
+            settle()
+            onNodeWithText(L10n.t("cmp.d4.canvas.gitPill", 2L, 1L), useUnmergedTree = true).performClick()
+            settle()
+            assertTrue(hasAnyText(L10n.t("cmp.d4.canvas.retry.gitOp", "pull")), "Git 面板里失败的 pull 应给「重试 pull」")
+            capture(captureDir, "ui-retry-pull")
+            val pullBefore = calls("git pull gameflow")
+            onNodeWithText(L10n.t("cmp.d4.canvas.retry.gitOp", "pull"), useUnmergedTree = true).performClick()
+            waitFor { calls("git pull gameflow") > pullBefore }
+            assertEquals(pullBefore + 1, calls("git pull gameflow"), "重试按同一条命令行再跑一次")
         } finally {
             Skins.apply(priorSkin)
             model.stop()

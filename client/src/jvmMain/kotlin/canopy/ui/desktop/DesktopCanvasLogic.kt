@@ -9,6 +9,7 @@ package canopy.ui.desktop
 
 import androidx.compose.ui.geometry.Offset
 import canopy.agent.PendingPermission
+import canopy.ai.AiEventKind
 import canopy.ai.AiLogEntry
 import canopy.ai.AiOperationKind
 import canopy.ai.AiOperationStatus
@@ -591,6 +592,8 @@ data class CanvasOpRow(
     val detail: List<CanvasDetailField> = emptyList(),
     val note: String = "",
     val sortKey: Long = 0L,
+    /** 失败了可以怎么重试（null = 没有可重放的命令：成功的行、或不是我们自己发起的操作）。 */
+    val retry: CanvasRetry? = null,
 )
 
 /** 视图侧把 AppModel.GitFeedback 映射成纯模型，避免纯函数依赖 AppModel 内嵌类型。 */
@@ -601,7 +604,54 @@ data class CanvasGitFeedback(
     val text: String,
     val message: String? = null,
     val at: Long = System.currentTimeMillis(),
+    val paths: List<String> = emptyList(),
 )
+
+// ── 失败态的重试区（用户 2026-12-31：「git 操作失败了，可以给一个重试区间，毕竟很多时候是真的网络不好」）──
+
+/** 失败了可以怎么重试：更新按深 / 浅重跑；git 操作按同一个 op（commit 连信息与勾选集）重放。 */
+sealed class CanvasRetry {
+    data class Update(val deep: Boolean) : CanvasRetry()
+    data class Git(val op: String) : CanvasRetry()
+}
+
+fun canvasRetryLabel(r: CanvasRetry): String = when (r) {
+    is CanvasRetry.Update -> L10n.t(if (r.deep) "cmp.d4.canvas.retry.deepUpdate" else "cmp.d4.canvas.retry.shallowUpdate")
+    is CanvasRetry.Git -> L10n.t("cmp.d4.canvas.retry.gitOp", r.op)
+}
+
+/** 深更新失败的执行记录可重跑（浅更新不产生 AI 执行记录，它的失败在回执行里）。 */
+fun canvasRunRetry(kind: AiOperationKind?, status: AiOperationStatus?): CanvasRetry? =
+    if (status == AiOperationStatus.FAILED && kind == AiOperationKind.DEEP_UPDATE) CanvasRetry.Update(deep = true) else null
+
+/** git 操作回执的重试：成功的没有；提交没有信息可重放的（被客户端拦下的那种）也没有。 */
+fun canvasGitRetry(fb: CanvasGitFeedback?): CanvasRetry? = when {
+    fb == null || fb.ok -> null
+    fb.op == "commit" && fb.message.isNullOrBlank() -> null
+    else -> CanvasRetry.Git(fb.op)
+}
+
+private val networkSignatures = listOf(
+    // git / curl 的英文原话（引擎原样带回）
+    "could not resolve host", "failed to connect", "connection timed out", "connection was reset", "connection refused",
+    "could not read from remote repository", "unable to access", "rpc failed", "early eof", "http2", "ssl", "tls",
+    "temporary failure in name resolution", "operation timed out",
+    // 本机 locale 下的中文原话
+    "无法访问", "无法解析主机", "连接超时", "连接被重置", "连接被拒绝", "名称解析临时失败", "操作超时",
+)
+
+/** 失败文案像不像网络问题。只用来换提示语，不改变重试按钮本身——判断错了顶多一句话说得肯定了点。 */
+fun failureLooksLikeNetwork(text: String): Boolean {
+    val t = text.lowercase()
+    return networkSignatures.any { it in t }
+}
+
+/** 重试提示语看的失败文案：最近的 ERROR 事件 + 结束消息——网络问题的原话可能在任一处（深更新把它写进结束消息）。 */
+fun canvasFailureText(latestMessage: String, log: List<AiLogEntry>): String =
+    (log.filter { it.event == AiEventKind.ERROR.name }.map { it.message } + latestMessage).filter { it.isNotBlank() }.joinToString("\n")
+
+fun retryHint(failureText: String): String =
+    L10n.t(if (failureLooksLikeNetwork(failureText)) "cmp.d4.canvas.retry.hintNetwork" else "cmp.d4.canvas.retry.hintPlain")
 
 private fun opStatusDone(): String = L10n.t("cmp.d4.canvas.op.statusDone")
 private fun opStatusWaiting(): String = L10n.t("cmp.d4.canvas.op.statusWaiting")
@@ -714,6 +764,7 @@ fun canvasOperationRows(
             detail = detail,
             note = L10n.t("cmp.d4.canvas.op.noteAi"),
             sortKey = t.updatedAt,
+            retry = canvasRunRetry(t.kind, t.status),
         )
     }
     if (pending != null && pendingThread < 0) {
@@ -801,6 +852,7 @@ fun canvasOperationRows(
                 ),
                 note = L10n.t("cmp.d4.canvas.op.noteReceipt"),
                 sortKey = atMs,
+                retry = if (r.ok) null else CanvasRetry.Update(r.mode == "deep"),
             )
         }
     }
@@ -863,6 +915,7 @@ fun canvasOperationRows(
             detail = detail,
             note = L10n.t("cmp.d4.canvas.op.noteGit"),
             sortKey = gitFeedback.at,
+            retry = canvasGitRetry(gitFeedback),
         )
     }
     if (!successfulCommitFeedback) {

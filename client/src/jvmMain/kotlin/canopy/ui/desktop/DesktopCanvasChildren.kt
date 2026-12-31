@@ -88,7 +88,9 @@ internal class ChildHostParams(
     val busy: Boolean,
     val onRetryGitLog: () -> Unit,
     val onGitOp: (String) -> Unit,
-    val onCommit: (String) -> Unit,
+    val onCommit: (String, List<String>) -> Unit,
+    /** 失败态的重试：按深 / 浅把这个仓库的更新再跑一次（用户：「git 操作失败了，可以给一个重试区间」）。 */
+    val onRetryUpdate: (Boolean) -> Unit,
     /** 内联表单是整仓提交；要只提交部分文件，打开带清单的提交单（经引擎 --paths）。 */
     val onSelectiveCommit: () -> Unit,
     val onRunBrief: (List<String>) -> Unit,
@@ -147,6 +149,8 @@ internal fun CanvasChildHost(
             active = active,
             accent = accent,
             row = rows.firstOrNull { it.id == active.opId },
+            busy = host.busy,
+            onRetryUpdate = host.onRetryUpdate,
             maximized = maximized,
             onToggleMaximize = onToggleMaximize,
             onOpenDoc = onOpenDoc,
@@ -173,6 +177,7 @@ internal fun CanvasChildHost(
             aiEntries = host.aiEntries,
             pending = host.pending,
             busy = host.busy,
+            onRetryUpdate = host.onRetryUpdate,
             maximized = maximized,
             onToggleMaximize = onToggleMaximize,
             onStop = host.onStop,
@@ -533,6 +538,7 @@ private fun AgentChild(
     aiEntries: List<AiLogEntry>,
     pending: PendingPermission?,
     busy: Boolean,
+    onRetryUpdate: (Boolean) -> Unit,
     onStop: () -> Unit,
     maximized: Boolean,
     onToggleMaximize: () -> Unit,
@@ -679,6 +685,16 @@ private fun AgentChild(
                         }
                     }
                 }
+            }
+            // 深更新失败：步骤块下面给重试区（浅更新不产生执行记录，它的失败在回执行的操作详情里）
+            val runRetry = canvasRunRetry(run.kind, run.status)
+            if (runRetry != null) {
+                RetryBox(
+                    failureText = canvasFailureText(run.latestMessage, log),
+                    label = canvasRetryLabel(runRetry),
+                    enabled = !busy,
+                    onRetry = { onRetryUpdate(true) },
+                )
             }
             // 执行日志：执行中铺满余下的高度并跟到最新；结束后收成一行（最近一条消息），点标题展开
             AgentRunLog(
@@ -944,7 +960,7 @@ private fun GitChild(
     sourceLabel: String,
     busy: Boolean,
     onGitOp: (String) -> Unit,
-    onCommit: (String) -> Unit,
+    onCommit: (String, List<String>) -> Unit,
     onSelectiveCommit: () -> Unit,
     maximized: Boolean,
     onToggleMaximize: () -> Unit,
@@ -1019,6 +1035,10 @@ private fun GitChild(
                 }
                 if (!isGit) D4EmptyNote(L10n.t("cmp.d4.canvas.git.noRepo"), Modifier.fillMaxWidth())
                 feedback?.let { fb -> GitFeedbackBox(fb) }
+                // 失败不只报错：原地给重试区（同样的 op / 信息 / 勾选集再跑一次）——多数时候就是网络抖了一下
+                feedback?.let { fb -> canvasGitRetry(fb) }?.let { retry ->
+                    GitRetryBox(retry, feedback!!, busy, onGitOp, onCommit)
+                }
                 SectionLabel(L10n.t("cmp.d4.canvas.git.quick"))
                 GitActionRow(
                     icon = FluentIcon.Edit,
@@ -1188,6 +1208,7 @@ private fun GitChild(
                 }
                 if (submitted && feedback != null && feedback.op == "commit" && !feedback.ok) {
                     GitFeedbackBox(feedback)
+                    canvasGitRetry(feedback)?.let { retry -> GitRetryBox(retry, feedback!!, busy, onGitOp, onCommit) }
                 }
             }
         }
@@ -1202,7 +1223,7 @@ private fun GitChild(
                             val msg = message
                             if (msg != null) {
                                 submitted = true
-                                onCommit(msg)
+                                onCommit(msg, emptyList())
                             }
                         },
                         enabled = canSubmit,
@@ -1232,6 +1253,53 @@ private fun GitFeedbackBox(fb: CanvasGitFeedback) {
             style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
             color = if (ok) Palette.TextSecondary else Palette.AmberText,
             maxLines = 4, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** git 回执的重试区：按钮按回执里的 op 分派——commit 连信息和勾选集原样重放，其余按 op 重跑。 */
+@Composable
+private fun GitRetryBox(retry: CanvasRetry, fb: CanvasGitFeedback, busy: Boolean, onGitOp: (String) -> Unit, onCommit: (String, List<String>) -> Unit) {
+    RetryBox(
+        failureText = fb.text,
+        label = canvasRetryLabel(retry),
+        enabled = !busy,
+        onRetry = { if (fb.op == "commit") onCommit(fb.message.orEmpty(), fb.paths) else onGitOp(fb.op) },
+    )
+}
+
+/**
+ * 失败态的重试区：一句提示 + 一枚按钮（同样的参数再跑一次）。提示语按失败文案像不像网络问题切换
+ * （[retryHint]），按钮本身不变——判断错了顶多一句话说得肯定了点；重试的都是白名单操作，引擎自己会拒绝不该重复的。
+ */
+@Composable
+private fun RetryBox(failureText: String, label: String, enabled: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(Radius.controlLg)
+    Column(
+        modifier.fillMaxWidth().d4Edge(D4Edge.INNER).clip(shape)
+            .background(Palette.Amber.copy(alpha = 0.08f))
+            .border(Material.borderWidth, Palette.Amber.copy(alpha = 0.30f), shape)
+            .padding(CANVAS_INNER_INSET.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            IconBox(FluentIcon.ArrowSync, size = 13.dp, tint = Palette.AmberText)
+            Spacer(Modifier.width(Space.xs))
+            Text(
+                retryHint(failureText),
+                style = Type.label.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                color = Palette.TextSecondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(Space.xs))
+        D4MiniButton(
+            label,
+            onRetry,
+            enabled = enabled,
+            height = 28.dp,
+            icon = FluentIcon.ArrowSync,
+            container = Palette.Amber.copy(alpha = 0.16f),
+            onContainer = Palette.AmberText,
         )
     }
 }
@@ -1665,6 +1733,8 @@ private fun OpDetailChild(
     active: ActiveChild,
     accent: Color,
     row: CanvasOpRow?,
+    busy: Boolean,
+    onRetryUpdate: (Boolean) -> Unit,
     onOpenDoc: (String) -> Unit,
     maximized: Boolean,
     onToggleMaximize: () -> Unit,
@@ -1712,6 +1782,15 @@ private fun OpDetailChild(
                 if (row.detail.isEmpty()) {
                     Text("?", style = Type.label, color = Palette.TextSecondary)
                 }
+            }
+            // 失败的更新回执：给重试区（按原样深 / 浅再跑一次）。git 回执行的目标是 Git 面板，重试区在那边
+            (row.retry as? CanvasRetry.Update)?.let { retry ->
+                RetryBox(
+                    failureText = row.summary,
+                    label = canvasRetryLabel(retry),
+                    enabled = !busy,
+                    onRetry = { if (retry is CanvasRetry.Update) onRetryUpdate(retry.deep) },
+                )
             }
             DetailBox {
                 SectionLabel(L10n.t("cmp.d4.canvas.op.note"))

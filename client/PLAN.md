@@ -2661,3 +2661,36 @@ detail、工具名、用时），「AI 活动日志」单就是按它渲染的�
 - 真窗口实拍归档 `docs/ui-cmp/2026-12-31-agent-log/`：触发用的是「生成说明」（只读 AI 调用，不写仓库），没擅自跑会写仓库的
   深更新；拿到了「完成后自动收拢」与「点开展开（22 条真实 agent 输出）」。**LIVE 态没拍到**——brief 十来秒跑完，脚本点开面板
   时已结束；LIVE 由离屏取证（`CANOPY_CANVAS_CAPTURE` 下 `ui-agent-log-live / -folded / -open`）与判据覆盖。
+
+## 失败态的重试区：深更新 / git 操作失败原地给「重试」（2026-12-31，用户：「还有这种行为 git 操作失败了，可以给一个重试区间，毕竟很多时候是真的网络不好」）
+
+用户实拍：深更新卡在 `git pull --ff-only`（「无法访问 https://github.com/…：Error in the HTTP2 framing layer」），面板只有失败
+说明，想再来一次得回画板找入口。
+
+做法（判定都在纯函数里）：
+- `CanvasRetry`（`Update(deep)` / `Git(op)`）挂在失败的对象上：深更新失败的执行记录（`canvasRunRetry`：FAILED 且 kind =
+  DEEP_UPDATE；用户自己取消的不劝重试，项目说明的失败不走更新重试）、失败的更新回执行（按原样深 / 浅）、失败的 git 回执
+  （`canvasGitRetry`：成功的没有；提交没有信息可重放的没有）。
+- 三处出口同一枚 `RetryBox`（琥珀描边盒：一句提示 + 一枚「重试…」按钮，busy 时禁用）：Agent 面板（深更新失败，步骤块下、
+  日志上）、操作详情（失败的更新回执行）、Git 面板（失败的 pull / push / fetch / stash / unstash / commit——commit 连信息与
+  **勾选集**原样重放，`GitFeedback` 补 `paths`）。
+- 提示语按失败文案切换（`failureLooksLikeNetwork`：认 git / curl 的英文原话与本机 locale 的中文原话——could not resolve host /
+  unable to access / HTTP2 / SSL / 无法访问 / 连接超时…），像网络问题才说「看着像网络问题…通常就能过」，否则「按同样的参数
+  再跑一次；再失败就看上面的原因」。判断只换提示语、按钮不变——判断错了顶多一句话说得肯定了点；重试的都是白名单操作，
+  引擎自己会拒绝不该重复的。
+- 重试提示看的文案 = ERROR 事件 + 结束消息（`canvasFailureText`）：深更新把 git 的原话写进结束消息；工具输出（README 里一个
+  ssl）不进失败文案。
+- 四语言新键 5 个：`cmp.d4.canvas.retry.{deepUpdate,shallowUpdate,gitOp,hintNetwork,hintPlain}`。
+
+判据：
+- `DesktopCanvasLogicTest` 3 条：哪些失败可重试与标签；失败的回执行 / git 行带 retry、成功的不带；提示语只对像网络的文案说网络
+  （大小写、中文、冲突 / 空都不乱说；工具输出不进失败文案）。
+- `DesktopCanvasUiTest.failedRunsAndGitOpsOfferARetryThatReplaysTheSameCommand`：真实组件树上，深更新失败的 Agent 面板出
+  「重试深更新」+ 网络提示，点下去假引擎记录到 `deep gameflow …`；Git 面板 pull 失败出「重试 pull」，点下去记录多出一条同样的
+  `git pull gameflow …`（假引擎加了 `recordTo` 参数落盘 argv）。EdgeAudit 在重试盒上 0 违规。
+- 负控真红：`canvasRunRetry` 恒 null → 逻辑 + UI 两条红。
+- 门禁：禁用缓存全量 **576 项，575 passed / 1 skipped / 0 failed**。
+
+边界：
+- 没做自动重试（不替用户决定重跑——深更新会叫 agent、可能写文档），没做次数 / 退避：先给手动的，看用得多不多。
+- 浅更新失败若引擎直接抛异常（没有回执）不产生回执行，操作详情里的重试区只在有回执行时出现；这种失败走反馈条的错误文案。
