@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -472,24 +473,26 @@ fun D4PillButton(
                 IconBox(icon, size = 15.dp, tint = tint)
             }
         }
+        // 文字可被压缩（weight + fill = false：不挤的时候仍是内容宽度）：按钮放不下时先省略文字，
+        // 徽标 / 箭头 / 键帽完整保留——画板「执行者 · Canopy Agent [默认]」原来整体溢出，徽标被卡片圆角边裁掉一半
         Text(
             text,
             style = Type.label.copy(fontWeight = FontWeight.SemiBold, lineHeight = 16.sp),
             color = if (enabled) fgIdle else Palette.TextTertiary,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (badge != null) {
-            Box(
-                Modifier.clip(Badge.pillShape).background(badgeColor.copy(alpha = if (primary) 0.25f else 1f))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-                Text(
-                    badge,
-                    style = Type.label.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp),
-                    color = if (primary) Palette.OnAccent else readableOn(badgeColor),
-                    maxLines = 1,
-                )
+            if (primary) {
+                Box(Modifier.clip(Badge.pillShape).background(Palette.OnAccent.copy(alpha = 0.22f)).padding(horizontal = Badge.pillPadH, vertical = 1.dp)) {
+                    Text(badge, style = Type.label.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp), color = Palette.OnAccent, maxLines = 1)
+                }
+            } else {
+                // 徽标与界面里其它标签同一套墨（淡铺 + 细描边 + 墨色字），不做实心高亮：顶栏那枚实心 accent 的「默认」太重，
+                // 字到片边只有 4dp 还显得挤（用户 2027-01-01 实拍圈出）
+                D4Tag(badge, badgeColor)
             }
         }
         if (chevron) IconBox(FluentIcon.ChevronDown, size = 12.dp, tint = if (enabled) (if (primary) Palette.OnAccent else Palette.TextSecondary) else Palette.TextTertiary)

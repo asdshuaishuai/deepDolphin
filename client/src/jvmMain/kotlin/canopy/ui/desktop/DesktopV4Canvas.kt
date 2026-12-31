@@ -1282,17 +1282,19 @@ private fun UpdateRailCard(
                 color = Palette.TextSecondary,
                 maxLines = 1,
             )
-            Spacer(Modifier.weight(1f))
-            D4PillButton(
-                currentAgentLabel(),
-                onOpenPrefs,
-                height = 24.dp,
-                icon = FluentIcon.Bot,
-                iconTint = Palette.AccentText,
-                iconTile = true,
-                badge = if (busy) null else L10n.t("cmp.d4.agent.defaultTag"),
-                badgeColor = Palette.Accent,
-            )
+            // 胶囊按剩余宽度约束、靠右；放不下时省略的是文字，「默认」徽标不再被卡片圆角边裁掉
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                D4PillButton(
+                    currentAgentLabel(),
+                    onOpenPrefs,
+                    height = 24.dp,
+                    icon = FluentIcon.Bot,
+                    iconTint = Palette.AccentText,
+                    iconTile = true,
+                    badge = if (busy) null else L10n.t("cmp.d4.agent.defaultTag"),
+                    badgeColor = Palette.Accent,
+                )
+            }
             if (busy) {
                 Spacer(Modifier.width(Space.xs))
                 D4ToolButton(

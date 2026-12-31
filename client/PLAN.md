@@ -2761,3 +2761,23 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   两项 `error=null`、干净。
 - 没把仓库挪到更稳的地方：注册表路径是用户当时定的，挪要经引擎改注册表（移除再添加），不是本次「修复」的范围；
   真要一劳永逸就 `cambium` 移除后从 `~/code` 下重新添加，再改脚本里的路径。
+
+## 提示细节元素：Agent「默认」徽标与侧栏仓库行的行尾指示（2027-01-01，用户：「这种特殊的提示细节的组件元素优化一下」）
+
+用户实拍圈了三处：顶栏「Canopy Agent [默认 ▾]」里的实心高亮「默认」片；画板「执行者 · Canopy Agent [默认]」里被胶囊圆角边
+裁掉一半的「默认」片；侧栏仓库行的「• ①」（一个琥珀点 + 一个写死的「1」）。
+
+- **徽标改成独立的轻量标签**：`D4PillButton` 的 badge 原来是实心 accent 底 + 粗体 + 字到边 4dp，在顶栏里太重、字挤在边上。
+  改用 `D4Tag`（与界面里其它标签同一套墨：淡铺 10% + 描边 42% + 墨色字，`Badge.pillPadH` 8dp）；primary 分支保留 on-accent 淡底。
+- **挤窄时省略的是文字**：`D4PillButton` 的文字加 `weight(1f, fill = false)` + 省略号，徽标 / 箭头 / 键帽完整保留。画板执行者那一行
+  原来是「执行者 + Spacer(weight) + 胶囊」整体溢出 RAIL 卡被圆角边裁掉；现在胶囊放在 `Box(weight(1f), CenterEnd)` 里按剩余
+  宽度约束、靠右，仍是内容宽度。
+- **侧栏行尾只留一个指示**：需要处理 = 与综合预览卡同一枚「需要你」标签（`D4Tag`），不再是一个点加一个写死的「1」——它不是
+  计数却读起来像「1 件事」。其余状态仍是点：读不出来红 / 近期活跃绿 / 安静灰。
+- 判据：`EdgeAudit.assertBadgeInsideControls`（徽标完整落在每一层控件里；可选字到片边留白 ≥ N dp、`ownTag` = 徽标是自己的标签片
+  而非直接贴在可点按钮里）；综合预览加顶栏徽标（留白 ≥ 6dp、ownTag）与侧栏「需要你」+ 不许再有写死的「1」；画板加执行者徽标；
+  `DesktopCanvasUiTest.pillButtonKeepsItsBadgeWhenSqueezed`（140dp 盒子里：按钮守住上限、徽标完整、省略的是文字）。
+  负控三处真红（实心 4dp 片 / 去掉文字 weight / 点 + 「1」）。**如实记**：画板执行者那处的裁切在离屏测试里不复现（字体度量不同，
+  溢出量不够），所以用组件级判据钉「挤窄时守住宽度」，真窗口里再实拍确认。
+- `DesignRefinementTest.spacingStaysOnTheFourPixelGrid` 抓到一次 6dp 留白 → 改用 `Badge.pillPadH`。
+- 门禁：禁用缓存全量 **585 项，584 passed / 1 skipped / 0 failed**。

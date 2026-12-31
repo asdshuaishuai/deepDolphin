@@ -16,11 +16,15 @@ import canopy.ui.D4Edge
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.SemanticsMatcher
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -88,6 +92,56 @@ class EdgeAudit {
     }
 
     fun report(limit: Int = 2000): String = "文字贴边 / 被裁（${violations.size} 处）：\n" + violations.distinct().take(limit).joinToString("\n")
+
+    /**
+     * 徽标文字必须完整落在它所在的每一层控件里：可见边界 = 排版边界（没被任何祖先裁掉），且不越过任一控件（CONTROL）的边界。
+     * 画板「执行者 · Canopy Agent [默认]」的徽标原来被卡片圆角边裁掉一半（用户 2027-01-01 实拍圈出）。
+     */
+    fun assertBadgeInsideControls(test: ComposeUiTest, badgeText: String, where: String, minInsetDp: Float = 0f, ownTag: Boolean = false) {
+        with(test) {
+            val nodes = onAllNodesWithText(badgeText, useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue(nodes.isNotEmpty(), "$where：没找到徽标「$badgeText」")
+            val insetPx = minInsetDp * density.density
+            for (n in nodes) {
+                if (ownTag) {
+                    // 徽标是独立的一片标签（自己带淡铺 + 描边的控件容器），不是直接贴在按钮里的实心块；
+                    // 按钮本身是更外层那个可点的控件
+                    val tag = checkNotNull(firstControlOf(n)) { "$where：徽标「$badgeText」没有控件容器" }
+                    assertFalse(tag.config.contains(SemanticsActions.OnClick), "$where：徽标「$badgeText」最近的那层控件不该是可点的按钮（它应是自己的标签片）")
+                    var c = tag.parent
+                    while (c != null && !c.config.contains(SemanticsActions.OnClick)) c = c.parent
+                    assertNotNull(c, "$where：徽标「$badgeText」外面应是一个可点的按钮")
+                }
+                val visible = n.boundsInRoot
+                val full = unclipped(n)
+                assertTrue(visible.width >= full.width - 1.5f && visible.height >= full.height - 1.5f, "$where：徽标「$badgeText」被裁：排版 $full 可见 $visible")
+                var c = n.parent
+                while (c != null) {
+                    if (c.config.getOrNull(D4EdgeKey) == D4Edge.CONTROL) {
+                        val box = c.boundsInRoot
+                        assertTrue(
+                            visible.left >= box.left - 0.5f && visible.right <= box.right + 0.5f && visible.top >= box.top - 0.5f && visible.bottom <= box.bottom + 0.5f,
+                            "$where：徽标「$badgeText」越过控件边界：徽标 $visible 控件 $box",
+                        )
+                        // 最近那层控件就是徽标片本身：字到片边的左右留白（实心片原来只有 4dp，字挤在边上）
+                        if (insetPx > 0f && c === firstControlOf(n)) {
+                            assertTrue(
+                                visible.left - box.left >= insetPx - 0.75f && box.right - visible.right >= insetPx - 0.75f,
+                                "$where：徽标「$badgeText」字到片边不足 ${minInsetDp}dp：徽标 $visible 片 $box",
+                            )
+                        }
+                    }
+                    c = c.parent
+                }
+            }
+        }
+    }
+
+    private fun firstControlOf(n: SemanticsNode): SemanticsNode? {
+        var c = n.parent
+        while (c != null && c.config.getOrNull(D4EdgeKey) != D4Edge.CONTROL) c = c.parent
+        return c
+    }
 
     private fun unclipped(n: SemanticsNode): Rect {
         val c = n.layoutInfo.coordinates

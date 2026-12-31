@@ -47,6 +47,7 @@ import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -175,6 +176,15 @@ class ShellSpacingTest {
         audit.audit(this, "综合预览")
         // KPI 卡那一排（1600×1000 窗口里 y≈205–325）
         assertNoEllipsis(Rect(250f, 190f, 1590f, 335f), "KPI 卡说明")
+        // 顶栏 Agent 按钮里的「默认」徽标：完整落在按钮里（原来是实心片、字到边 4dp；用户 2027-01-01 圈出）
+        audit.assertBadgeInsideControls(this, L10n.t("cmp.d4.agent.defaultTag"), "顶栏 Agent 按钮", minInsetDp = 6f, ownTag = true)
+        // 侧栏仓库行：需要处理的仓库用与综合预览卡同一枚「需要你」标签，不再是一个点加一个写死的「1」
+        val sidebar = Rect(0f, 250f, 232f * density.density, 900f * density.density)
+        val anyText = SemanticsMatcher("hasText") { it.config.getOrNull(SemanticsProperties.Text)?.isNotEmpty() == true }
+        val sidebarTexts = onAllNodes(anyText, useUnmergedTree = true).fetchSemanticsNodes().filter { sidebar.contains(it.boundsInRoot.center) }
+        assertTrue(sidebarTexts.any { n -> n.config.getOrNull(SemanticsProperties.Text)!!.any { it.text == L10n.t("cmp.d4.status.needsYou") } },
+            "侧栏里需要处理的仓库行应带「需要你」标签（fixture 的 atlas 有未提交改动）")
+        assertFalse(sidebarTexts.any { n -> n.config.getOrNull(SemanticsProperties.Text)!!.any { it.text == "1" } }, "侧栏仓库行不该再有写死的「1」")
         capture("overview")
         audit.assertClean("综合预览")
     }

@@ -284,6 +284,9 @@ class DesktopCanvasUiTest {
             assertEquals(pulseCells[1].top, pulseCells[3].top, 1f, "下排两格顶缘应对齐")
             assertEquals(pulseCells[0].height, pulseCells[1].height, 1f, "左列两格高度应一致")
             assertEquals(pulseCells[2].height, pulseCells[3].height, 1f, "右列两格高度应一致")
+            // 画板「执行者 · Canopy Agent [默认]」的徽标完整落在胶囊里（原来整体溢出、被 RAIL 卡圆角边裁掉一半）；
+            // 要在画板还在视口里时量——后面开了几扇窗画板就平移出去了
+            edgeAudit.assertBadgeInsideControls(this, L10n.t("cmp.d4.agent.defaultTag"), "画板执行者")
             // 主画板：操作记录里应有 文档同步 README.md 行 + Git 胶囊（2 修改 / 1 未跟踪）
             assertTrue(hasAnyText("README.md"))
             val gitPill = L10n.t("cmp.d4.canvas.gitPill", 2L, 1L)
@@ -1098,6 +1101,36 @@ class DesktopCanvasUiTest {
         } finally {
             Skins.apply(priorSkin)
             model.stop()
+        }
+    }
+
+    /** D4PillButton 被挤窄时守得住宽度：省略的是文字，徽标与箭头完整保留（画板执行者那枚「默认」原来被卡片圆角边裁掉一半）。 */
+    @Test
+    fun pillButtonKeepsItsBadgeWhenSqueezed() = runDesktopComposeUiTest(width = 400, height = 200) {
+        val priorSkin = Skins.current
+        Skins.apply(Skins.byId.getValue("fluent"))
+        try {
+            setContent {
+                MaterialTheme(colorScheme = fluentColorScheme(), typography = FluentTypography, shapes = FluentShapes) {
+                    Box(Modifier.size(140.dp, 60.dp)) {
+                        D4PillButton("Canopy Agent Canopy Agent Canopy Agent", {}, badge = "默认", chevron = true)
+                    }
+                }
+            }
+            settle()
+            val badge = onNodeWithText("默认", useUnmergedTree = true).fetchSemanticsNode()
+            var button = badge.parent
+            while (button != null && !button.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)) button = button.parent
+            val box = checkNotNull(button).boundsInRoot
+            assertTrue(box.width <= 140.5f * density.density, "按钮要守得上限宽度 140dp：$box")
+            edgeAudit.assertBadgeInsideControls(this, "默认", "挤窄的胶囊按钮", ownTag = true)
+            val label = onNodeWithText("Canopy Agent Canopy Agent Canopy Agent", useUnmergedTree = true).fetchSemanticsNode()
+            val action = label.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            action?.invoke(results)
+            assertTrue(results.firstOrNull()?.multiParagraph?.didExceedMaxLines == true, "挤不下时省略的应该是文字")
+        } finally {
+            Skins.apply(priorSkin)
         }
     }
 

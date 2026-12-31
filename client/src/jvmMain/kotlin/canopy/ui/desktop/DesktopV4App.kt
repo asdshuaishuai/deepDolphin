@@ -870,24 +870,18 @@ internal fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, o
                     )
                 }
                 val liveness = canopy.ui.livenessOf(project)
-                val needs = !project.isReadable || liveness == canopy.ui.Liveness.NEEDS_ACTION
                 val dot = when {
                     !project.isReadable -> Palette.Red
                     liveness == canopy.ui.Liveness.NEEDS_ACTION -> Palette.Amber
                     liveness == canopy.ui.Liveness.RECENT -> Palette.Green
                     else -> Palette.TextTertiary
                 }
-                Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(dot))
-                if (needs) {
-                    Spacer(Modifier.width(Space.xs))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(Palette.Amber.copy(alpha = 0.16f))
-                            .border(Material.borderWidth, Palette.Amber.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                    ) {
-                        Text("1", style = Type.label.copy(fontWeight = FontWeight.Bold), color = Palette.AmberText, maxLines = 1)
-                    }
+                // 行尾只留一个指示：需要处理 = 与综合预览卡同一枚「需要你」标签（原来是一个琥珀点加一个写死的「1」——
+                // 它不是计数，读起来却像「1 件事」；用户 2027-01-01 实拍圈出）。其余状态仍是点：读不出来红 / 近期活跃绿 / 安静灰
+                if (liveness == canopy.ui.Liveness.NEEDS_ACTION) {
+                    D4Tag(L10n.t("cmp.d4.status.needsYou"), Palette.Amber)
+                } else {
+                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(dot))
                 }
                 Spacer(Modifier.width(Space.xs))
                 RepoMoreButton(onClick = { menuOpen = true }, visible = hovered)
