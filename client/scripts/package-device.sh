@@ -72,6 +72,11 @@ cat > "$E/bin/cambium-engine" <<'LAUNCH'
 DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 # 捆绑的 OCR 委托 sidecar：显式给绝对路径，PATH 上另一份 opencodereview 不会顶替。
 export CAMBIUM_OCR_BIN="${CAMBIUM_OCR_BIN:-$DIR/opencodereview}"
+# 仓颉运行时的堆上限由 cjHeapSize 决定（必须带单位；不带会被静默忽略），默认值偏小：大仓库的图谱渲染
+# 在默认堆下 OutOfMemoryError（gameflow 18MB payload 实测，新旧引擎都崩；报出来只有一句「内部错误」，
+# 要 --verbose 才看得到 OutOfMemoryError）。它只在进程启动前生效，程序自己改不了——只能在启动器这一层设。
+# 同引擎 scripts/cambium.sh：用户 / 调用方显式设置时不覆盖。判据：EngineLauncherScriptTest。
+export cjHeapSize="${cjHeapSize:-1gb}"
 exec env LD_LIBRARY_PATH="$DIR/runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$DIR/cambium.bin" "$@"
 LAUNCH
 chmod +x "$E/bin/cambium-engine"

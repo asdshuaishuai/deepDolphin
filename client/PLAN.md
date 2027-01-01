@@ -2830,7 +2830,20 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   的昨天（`lastCommitAgo` 仍是引擎给的字符串，不动）。扫了全部默认取真实时钟的函数（`livenessOf` / `weekActivity` /
   `formatSince` / `canvasOperationRows`）：只有这一处拿字面量日期配真实时钟；`BoardContractTest` 那组一直是注入 `nowMs` 的，是对的写法。
   规矩同引擎不变量 167：**断言「近期 / 活跃 / 未来」的用例，日期一律相对现在取或注入时钟**。
+- **真窗口核验抓到的既有缺陷：捆绑引擎启动器漏了 `cjHeapSize`**。深链直达 gameflow 的图谱页，页面停在「还没拿到产物」——
+  进页只探测、不静默生成（12-17 定的规矩，这是对的）；但真实 store 里 gameflow 的 `render/` 从 12-17 起就是空的。用捆绑启动器
+  复跑 `render index gameflow`：rc=1，对外只有一句「内部错误」，`--verbose` 才看得到 `OutOfMemoryError`。默认堆偏小是引擎的
+  已知边界（引擎 AGENTS.md「cjHeapSize」一节：大仓库图谱在默认堆下崩，引擎自己的启动器都注入 1gb），`scripts/package-device.sh`
+  写的启动器漏了这一行；拿旧引擎二进制在隔离副本上复跑同样 OOM——不是这轮改出来的。补 `export cjHeapSize="${cjHeapSize:-1gb}"`
+  （调用方显式设置时不覆盖，同引擎 `scripts/cambium.sh`），重打安装后真实 store 上 7.1 秒出图；PATH 上 12-30 手工装的
+  `~/.local/bin/cambium` 同样补上。判据 `EngineLauncherScriptTest`（源码守卫：那一行存在、带默认值不覆盖、带单位且在 512mb–2gb、
+  在 `exec` 之前；顺带钉住 sidecar 绝对路径那条既有约定；负控：去掉那一行 → 红）。
+  **它为什么一直没被发现**：出图失败在界面上是一句笼统的「内部错误」，而小仓库（vtest）不触发。实拍归档
+  `docs/ui-cmp/2027-01-01-engine/`。
+- **锁屏下的真窗口核验法**：`dde.lock` 全屏窗口在最上层（`LockedHint` 报 no，不可信）→ 一律不发键鼠。改以深链
+  `canopy --section graph --project gameflow` 直达页面、`wmctrl` 调尺寸、按窗口 ID `import -window` 取图，零输入。
+  （第一次用 OCR 判「产物出来没有」是瞎的——本机没有 tesseract，空输出被当成了「出来了」。判「出来没有」要看图，别靠猜。）
 - 另一条红 `ShellSpacingTest.sheetsKeepTextAwayFromEdges` 是台账里记过的 LazyLayout 偶发（`Index 1, size 1`，第 3 次，单跑即绿）。
 - 装机：`~/.local/libexec/cambium/cambium.bin` 同步到新版（旧版留 `cambium.bin.bak-20270101-pre-velocity`）；
   客户端用 `scripts/package-device.sh --install` 重打，捆绑引擎 = 引擎 `target/release/bin/main`（14:45 构建）+ 同一次 post-build 的 sidecar。
-- 门禁：禁用缓存全量 **586 项，585 passed / 1 skipped / 0 failed**（打新捆绑引擎）。
+- 门禁：禁用缓存全量 **588 项，587 passed / 1 skipped / 0 failed**（打新捆绑引擎；586 + `EngineLauncherScriptTest` 2 条）。
