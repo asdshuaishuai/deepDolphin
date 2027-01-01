@@ -41,7 +41,13 @@ class DesktopV4Test {
         userDirtyCount = dirty,
         repoBranchCount = 2,
         commitCount = 5,
-        lastCommitAt = "2026-12-01T10:00:00+08:00",
+        // 相对「现在」的昨天：这条夹具要的是「近期有提交」，不是某一天。曾写死 2026-12-01——
+        // 30 天活跃线一过（2027-01-01）「活跃」就翻成「安静」，判据带着日历在跑。
+        // 与引擎仓同批修掉的日期炸弹同病（引擎 AGENTS 不变量 167）；要断「安静」的用例自己传 lastCommitAt。
+        lastCommitAt = java.time.OffsetDateTime.now(java.time.ZoneOffset.ofHours(8))
+            .minusDays(1)
+            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            .format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME),
         lastCommitAgo = "1 天前",
         docs = listOf(DocEntry("README.md", true), DocEntry("AGENTS.md", false)),
         commitTypes = listOf(CommitTypeCount("fix", 2), CommitTypeCount("docs", 1)),

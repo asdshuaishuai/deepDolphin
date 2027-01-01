@@ -2807,3 +2807,30 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   **量间隔那条要 1400 高**：夹具的仓库列表正好 4 行，1200 高时「列表占满」和「列表按内容」结果一样，第一次负控没红就是这个原因。
   另：跑负控时见到 `compileKotlinJvm UP-TO-DATE`——改了源码却没重编，正是台账里记过的增量构建旧字节码；负控一律 `--rerun-tasks --no-build-cache`。
 - 门禁：禁用缓存全量 **586 项，585 passed / 1 skipped / 0 failed**。
+
+## 引擎强化批落地到客户端：捆绑引擎升到引擎 dev b964cc2 + 客户端自己的日期炸弹（2027-01-01，用户：「对引擎继续一下增强，你可以先做一下规划，然后做一下强化」）
+
+引擎仓那边五批全部在引擎 `dev` 上（`74aea22` / `50b15b4` / `e553bd6` / `58168b0` / `b964cc2`，全量门禁 837/837 全绿）：
+基线里的日期炸弹、`fromUtf8Lossy` 快速路径、卷可达性预检重试、`velocity` 速度追踪、Linux 环境红清零。取舍与判据在引擎
+`AGENTS.md` 不变量 167–170 与 `docs/ROADMAP.md`「2027-01-01 引擎强化批」，这里只记**对客户端的影响面**。
+
+- **契约没变**：`status` / `dashboard` / `milestone list` / `journal` / `render index|arch` 的键集与取值逐字节不变——
+  解码快速路径有差分判据（新 ≡ 逐码点对照，1200 多组样本）和 `--force` 产物 md5 一致作证；客户端门禁里的契约 / 镜像漂移
+  那几组打的是新捆绑引擎（`~/.local/opt/canopy/engine/bin/cambium-engine`），全绿。
+- **图谱页打开更快**：`render index` 每次至少解码两个大文件（payload + 旧产物的复用判定），解码从逐码点改成先试严格的
+  `String.fromUtf8`。gameflow（18MB payload）`render index` 7.8–8.3s → 3.8–3.9s，`render arch` 1.1–1.4s → 0.8–0.9s。
+  剩下的大头是 JSON 解析与装配，记在引擎 ROADMAP I.17 下半场。
+- **「读不出来：路径不存在或卷未挂载」更少误报**：引擎的卷预检一次 `stat` 超时不再当结论（放宽预算重试一次，确认阻塞才长缓存），
+  机器卡顿时可达的仓库不会被综合预览显示成「不存在」一分钟。两种成因的提示语引擎都点了名（macOS TCC / 网络卷 / 过载）。
+- **新能力待接（下一轮）**：`cambium velocity [项目…] --json` 与 MCP `get_velocity`——ISO 周 / 自然月提交数、近 28 天逐日、
+  7 / 28 天环比与趋势、完整周期的每周 / 每月均值；不传项目 = 整个项目群。客户端的「仪表盘速度曲线图」还没画；接入时按引擎
+  README「客户端契约」：`partial=true` 的桶是没过完的本周期，别和完整周期比；-1 是「读不出来」不是 0（显示「?」）。
+- **客户端自己的日期炸弹**：门禁 586 里红了一条 `DesktopV4Test.repoMonogramTakesFirstAndLastAndSidebarWords`——夹具 `project()`
+  把 `lastCommitAt` 写死成 `2026-12-01`，`livenessOf` 的 30 天活跃线一过（2027-01-01）「活跃」就翻成「安静」。改成相对现在
+  的昨天（`lastCommitAgo` 仍是引擎给的字符串，不动）。扫了全部默认取真实时钟的函数（`livenessOf` / `weekActivity` /
+  `formatSince` / `canvasOperationRows`）：只有这一处拿字面量日期配真实时钟；`BoardContractTest` 那组一直是注入 `nowMs` 的，是对的写法。
+  规矩同引擎不变量 167：**断言「近期 / 活跃 / 未来」的用例，日期一律相对现在取或注入时钟**。
+- 另一条红 `ShellSpacingTest.sheetsKeepTextAwayFromEdges` 是台账里记过的 LazyLayout 偶发（`Index 1, size 1`，第 3 次，单跑即绿）。
+- 装机：`~/.local/libexec/cambium/cambium.bin` 同步到新版（旧版留 `cambium.bin.bak-20270101-pre-velocity`）；
+  客户端用 `scripts/package-device.sh --install` 重打，捆绑引擎 = 引擎 `target/release/bin/main`（14:45 构建）+ 同一次 post-build 的 sidecar。
+- 门禁：禁用缓存全量 **586 项，585 passed / 1 skipped / 0 failed**（打新捆绑引擎）。
