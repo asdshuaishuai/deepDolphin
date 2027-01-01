@@ -78,6 +78,8 @@ class ShellSpacingTest {
                 emit("dashboard")
             elif args and args[0] == "milestone" and len(args) > 1 and args[1] == "list":
                 emit("milestones")
+            elif args and args[0] == "velocity":
+                emit("velocity")
             elif args and args[0] == "docs":
                 emit("docs")
             elif args and args[0] == "journal":
@@ -159,10 +161,10 @@ class ShellSpacingTest {
 
     /** 文字被省略号吃掉 = 信息丢了。KPI 卡的说明行不许截断：Aero 真窗口里「… · 2 个项目读不出来」被截成「2 个项目…」，
      *  读不出来的项目数正是不能吞的那半句（用户 2026-12-31 复审要求「注意细节」时抓到）。 */
-    private fun ComposeUiTest.assertNoEllipsis(region: Rect, what: String) {
+    private fun ComposeUiTest.assertNoEllipsis(region: Rect, what: String, minTexts: Int = 8) {
         val anyText = SemanticsMatcher("hasText") { it.config.getOrNull(SemanticsProperties.Text)?.isNotEmpty() == true }
         val nodes = onAllNodes(anyText, useUnmergedTree = true).fetchSemanticsNodes().filter { region.contains(it.boundsInRoot.center) }
-        assertTrue(nodes.size >= 8, "$what：区域 $region 里的文字太少（${nodes.size}），判据量了个空")
+        assertTrue(nodes.size >= minTexts, "$what：区域 $region 里的文字太少（${nodes.size}），判据量了个空")
         val cut = nodes.filter { n ->
             val action = n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return@filter false
             val results = mutableListOf<TextLayoutResult>()
@@ -207,6 +209,55 @@ class ShellSpacingTest {
         assertTrue(rail.size >= 3, "右栏应有三张卡（实际 ${rail.size}）")
         assertTrue(leftColumn.size >= 3, "左列应有仓库卡与两张图（实际 ${leftColumn.size}）")
         return leftColumn to rail
+    }
+
+    /** 分析区两张卡（语言分布 + 提交速度）的合围矩形：按卡标题找到所在的外框（FRAME）容器。 */
+    private fun ComposeUiTest.analyticsRow(): Rect {
+        fun frameOf(titleKey: String): Rect {
+            var a: SemanticsNode? = onNodeWithText(L10n.t(titleKey), useUnmergedTree = true).fetchSemanticsNode().parent
+            while (a != null && a.config.getOrNull(D4EdgeKey) != D4Edge.FRAME) a = a.parent
+            return checkNotNull(a).boundsInRoot
+        }
+        val a = frameOf("cmp.d4.preview.languages")
+        val b = frameOf("cmp.d4.velocity.title")
+        return Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+    }
+
+    /**
+     * 提交速度卡读的是引擎 velocity（`cambium velocity --json`），数字逐字钉死、由 fixture 手算：
+     * 夹具三份回执共 12 周，完整周 11 个合计 2 次提交 → 每周 0.2（未完的那周不进均值）；近 7 天 2 次、上一个 7 天 0 次 → ^+2；
+     * 末周（W53，三仓库合计也是 2 次）未完 → 那一根柱子半透明、摘要行带「本周未完」。原先这张卡画的是进度日志里记下的提交数（引擎更新时数到的），
+     * 与 git 历史对不上——所以判据对着引擎回执的周数据核，而不是对着卡自己的输出核。
+     */
+    @Test
+    fun overviewVelocityCardShowsEngineNumbers() = withShell("dashboard") { model, audit ->
+        waitFor { model.velocity.value != null }
+        settle()
+        val reports = checkNotNull(model.velocity.value)
+        assertEquals(3, reports.size, "前提：夹具三份回执都到了")
+        assertTrue(reports.all { it.ok }, "前提：夹具三份都读得出")
+        for (text in listOf(
+            L10n.t("cmp.d4.velocity.title"),
+            L10n.t("cmp.d4.velocity.weeks", 12L),
+            L10n.t("cmp.d4.velocity.perWeek", "0.2"),
+            L10n.t("cmp.d4.velocity.trend7d", "^", "+2"),
+            L10n.t("cmp.d4.velocity.partial"),
+        )) {
+            assertTrue(hasText(text), "提交速度卡应有「$text」（回执 ${reports.map { r -> r.project + ":" + r.weeks.map { it.commits } }}）")
+        }
+        assertFalse(hasText(L10n.t("cmp.d4.velocity.unreadable")), "三份都读得出，不该显示「读不出来」")
+        // 周柱的语义披露：12 根、按周键对三个仓库求和、未满的是最后一根
+        val bars = onAllNodes(SemanticsMatcher("VelocityBars") { it.config.contains(VelocityBarsKey) }, useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(1, bars.size, "提交速度卡应恰好有一组周柱")
+        val v = bars.single().config[VelocityBarsKey]
+        assertEquals(List<Long>(9) { 0L } + listOf(2L, 0L, 2L), v.values, "柱高 = 三个仓库同一周的提交数之和（W51 gameflow 2；W53 vtest 1 + vtest2 1）")
+        assertEquals(11, v.partialIndex, "未满周（W53）是最后一根：漏传则本周被读成「掉下去了」")
+        // 两张卡的文字不许被省略号吃掉：卡高固定 154dp、宽度随右栏，四语言里最长的日文摘要行也在这个宽度里
+        val row = analyticsRow()
+        assertNoEllipsis(row, "分析区两张卡", minTexts = 5)
+        capture("overview-velocity")
+        audit.audit(this, "综合预览·分析区")
+        audit.assertClean("综合预览·分析区")
     }
 
     /** 窗口够高、右栏放得下时：顶边与仓库卡齐，底边（最后一张卡撑到底）与语言分布 / 活跃图齐；两张图紧跟仓库卡、不钉在页底。

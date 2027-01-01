@@ -358,25 +358,6 @@ class DesktopV4Test {
     }
 
     @Test
-    fun weekActivityBucketsCommitsIntoLastSevenDays() {
-        val now = java.time.Instant.parse("2026-12-18T12:00:00Z")
-        val zone = java.time.ZoneId.of("UTC")
-        val p = project("atlas").copy(
-            journal = listOf(
-                canopy.engine.JournalEntryRecord(at = "2026-12-18T08:00:00Z", commitCount = 2),
-                canopy.engine.JournalEntryRecord(at = "2026-12-15T08:00:00Z", commitCount = 3),
-                canopy.engine.JournalEntryRecord(at = "2026-12-01T08:00:00Z", commitCount = 99),
-            ),
-            commitCount = 0,
-        )
-        val bars = weekActivity(listOf(p), 7, now, zone)
-        assertEquals(7, bars.size)
-        assertEquals(2L, bars[6], "今天 2 个提交")
-        assertEquals(3L, bars[3], "12-15 在 7 天窗口内（today-3）")
-        assertEquals(0L, bars[0], "窗口外提交不混入")
-    }
-
-    @Test
     fun milestoneMetaLineAndThreadStepsStayHonest() {
         val open = Milestone("p_a", "atlas", "v1.0", "发布", "2026-12-24", "", "open", daysToTarget = 6, commitsSince = 3, commitsSinceReadable = true)
         assertEquals("还剩 6 天 · 自创建以来 3 次提交", milestoneMetaLine(open))

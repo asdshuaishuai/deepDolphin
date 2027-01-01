@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,7 @@ import canopy.engine.Milestone
 import canopy.engine.MilestoneList
 import canopy.engine.Project
 import canopy.engine.StatusEnvelope
+import canopy.engine.VelocityReport
 import canopy.ui.AppModel
 import canopy.ui.Composition12
 import canopy.ui.DashKpi
@@ -129,7 +131,8 @@ internal fun DesktopOverviewPage(
     val threads = remember(aiEntries) { recentThreads(aiEntries, 4) }
     val upcoming = remember(milestones) { upcomingMilestones(milestones?.milestones.orEmpty(), 3) }
     val languages = remember(dash) { sortedLanguages(dash?.languages.orEmpty()).take(5) }
-    val week = remember(projects, dash) { weekActivity(projects) }
+    val velocity by model.velocity.collectAsState()
+    val velocityState by model.velocityState.collectAsState()
     val visible = remember(projects, span) { activeWithin(projects, span) }
     val shown = projects
     val summary = kpis.takeIf { it.isNotEmpty() }?.let { overviewSubtitle(projects, needs.size, pendingPermission != null) }
@@ -155,7 +158,7 @@ internal fun DesktopOverviewPage(
                             RepoPreviewCard(p, threads = repoThreads(aiEntries, p.name), pending = pendingPermission, openMilestones = openMilestonesFor(milestones, p.name), modifier = Modifier.fillMaxWidth(), onClick = { onOpenRepo(p.name) })
                         }
                     }
-                    item(key = "analytics") { OverviewAnalytics(languages, week) }
+                    item(key = "analytics") { OverviewAnalytics(languages, velocity, velocityState) }
                     item(key = "rail") { OverviewRail(model, projects = projects, needs = needs, threads = threads, upcoming = upcoming, pending = pendingPermission, onOpenRepo = onOpenRepo, onOpenMilestones = onOpenMilestones) }
                 }
             }
@@ -210,7 +213,7 @@ internal fun DesktopOverviewPage(
                             // 语言分布 / 近 7 天活跃紧跟仓库列表，不跟着列表滚
                             if (projects.isNotEmpty()) {
                                 Spacer(Modifier.height(Space.sm))
-                                Box(Modifier.onSizeChanged { analyticsPx = it.height }) { OverviewAnalytics(languages, week) }
+                                Box(Modifier.onSizeChanged { analyticsPx = it.height }) { OverviewAnalytics(languages, velocity, velocityState) }
                             }
                         }
                     }
@@ -811,7 +814,11 @@ private fun NeedCardRow(title: String, subtitle: String, tint: Color, ink: Color
 // ── 底部两张分析卡：语言分布 / 近 7 天活跃 ──
 
 @Composable
-private fun OverviewAnalytics(languages: List<LangCount>, week: List<Long>) {
+/**
+ * 分析区两张卡：语言分布（引擎 dashboard）+ 提交速度（引擎 velocity：全部 ref 上按 ISO 周的提交数）。
+ * 提交速度原先画的是进度日志里记下的提交数（引擎每次更新时数到的），现在换成 git 历史本身。
+ */
+private fun OverviewAnalytics(languages: List<LangCount>, velocity: List<VelocityReport>?, velocityState: LoadState) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         D4Card(Modifier.weight(1f).height(154.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -842,19 +849,64 @@ private fun OverviewAnalytics(languages: List<LangCount>, week: List<Long>) {
                 }
             }
         }
+        // 提交速度：四态诚实——读取中 / 读不出来（带原因）/ 没有一个可读的仓库 / 有数据
+        val overview = remember(velocity) { velocity?.let(::velocityOverview) }
+        val windowWeeks = velocity?.firstOrNull { it.ok }?.windowWeeks?.takeIf { it > 0 } ?: overview?.weeks?.size?.toLong() ?: 12L
         D4Card(Modifier.weight(1.15f).height(154.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(L10n.t("cmp.d4.analytics.week"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
-                Text(L10n.t("cmp.d4.analytics.commits"), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary)
+                Text(L10n.t("cmp.d4.velocity.title"), style = Type.section.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                Text(L10n.t("cmp.d4.velocity.weeks", windowWeeks), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary)
             }
             Spacer(Modifier.height(Space.sm))
-            WeekBars(week, Modifier.fillMaxWidth().weight(1f))
+            when {
+                velocityState is LoadState.Failed -> {
+                    val why = (velocityState as LoadState.Failed).reason
+                    Text(L10n.t("cmp.d4.velocity.failed", why), style = Type.label, color = Palette.AmberText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                overview == null && velocityState == LoadState.Loading -> Text(L10n.t("cmp.d4.velocity.loading"), style = Type.label, color = Palette.TextSecondary)
+                overview == null -> Text(L10n.t("cmp.d4.velocity.unreadable"), style = Type.label, color = Palette.TextSecondary)
+                else -> {
+                    val partialIndex = overview.weeks.indexOfFirst { it.partial }.takeIf { it >= 0 }
+                    WeekBars(overview.weeks.map { it.commits }, Modifier.fillMaxWidth().weight(1f), partialIndex = partialIndex)
+                    Spacer(Modifier.height(Space.xs))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 未知显示「?」不显示 0：没有一个完整周时 perWeek 是 -1
+                        Text(L10n.t("cmp.d4.velocity.perWeek", velocityPerWeekText(overview.perWeek)), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
+                        Spacer(Modifier.width(Space.sm))
+                        val change = overview.change7d
+                        val signed = if (change > 0) "+$change" else change.toString()
+                        Text(L10n.t("cmp.d4.velocity.trend7d", velocityTrendMark(overview.trend7d), signed), style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextSecondary)
+                        Spacer(Modifier.weight(1f))
+                        val tail = when {
+                            overview.unreadable > 0 -> L10n.t("cmp.d4.velocity.unreadableCount", overview.unreadable)
+                            partialIndex != null -> L10n.t("cmp.d4.velocity.partial")
+                            else -> ""
+                        }
+                        if (tail.isNotEmpty()) {
+                            Text(tail, style = Type.label.copy(lineHeight = 16.sp), color = Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+/**
+ * 周柱的语义披露——**只给判据用**：Canvas 上没有文字，判据量不到「画的是哪几根、哪一根是未满周」。
+ * 半透明那一根全靠调用点把 [WeekBars.partialIndex] 传进来，漏传了图照样画、只是本周被读成「掉下去了」，
+ * 所以把柱高序列与未满下标挂在语义上，由判据对着引擎回执核。
+ */
+internal data class VelocityBars(val values: List<Long>, val partialIndex: Int?)
+
+internal val VelocityBarsKey = SemanticsPropertyKey<VelocityBars>("VelocityBars")
+
+/**
+ * 周柱：[partialIndex] 那一根是还没过完的本周期（引擎恒发 partial=true），画成半透明——它天然比完整周矮，
+ * 不标出来会被读成「这周掉下去了」。
+ */
 @Composable
-private fun WeekBars(values: List<Long>, modifier: Modifier = Modifier) {
+private fun WeekBars(values: List<Long>, modifier: Modifier = Modifier, partialIndex: Int? = null) {
     val maxV = values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     val grow = remember { Animatable(0f) }
     LaunchedEffect(values) {
@@ -862,7 +914,7 @@ private fun WeekBars(values: List<Long>, modifier: Modifier = Modifier) {
         grow.snapTo(0f)
         grow.animateTo(1f, tween(Motion.duration(650), easing = Motion.easeOut))
     }
-    Canvas(modifier) {
+    Canvas(modifier.semantics { this[VelocityBarsKey] = VelocityBars(values, partialIndex) }) {
         val n = max(1, values.size)
         val gap = 8.dp.toPx()
         val barW = (size.width - gap * (n - 1)) / n
@@ -872,9 +924,11 @@ private fun WeekBars(values: List<Long>, modifier: Modifier = Modifier) {
         values.forEachIndexed { i, v ->
             val h = (maxH * (v.toFloat() / maxV.toFloat()) * p).coerceAtLeast(2.dp.toPx())
             val x = i * (barW + gap)
+            // 最后一根是本周：accent 色；未完的那一根整体压到一半透明
             val color = if (i == values.lastIndex) Palette.Accent else Palette.Deep
+            val partial = i == partialIndex
             drawRoundRect(
-                color = color.copy(alpha = if (v > 0) 0.85f else 0.28f),
+                color = color.copy(alpha = (if (v > 0) 0.85f else 0.28f) * (if (partial) 0.5f else 1f)),
                 topLeft = Offset(x, baseY - h),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),

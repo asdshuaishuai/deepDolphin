@@ -87,11 +87,12 @@ open class Engine(val bin: String) {
         null
     }
 
-    private suspend fun callRaw(args: List<String>, timeoutSec: Long = 300): String =
+    private suspend fun callRaw(args: List<String>, timeoutSec: Long = 300, tolerateNonZeroExit: Boolean = false): String =
         withContext(Dispatchers.IO) {
             val (rc, out, err) = EngineLocator.runSplit(bin, args + json, timeoutSec)
             if (rc == EngineLocator.STOPPED_RC) throw EngineStoppedException()
-            if (rc != 0) throw EngineException(
+            // 结构化回执型命令：有项目读不出时引擎先打完整 JSON 再 exit 1——载荷要保留（同 call() 的口径）
+            if (rc != 0 && (!tolerateNonZeroExit || engineMessageOf(out) != null)) throw EngineException(
                 L10n.t("err.exitCode", rc) + "：" + (
                     engineMessageOf(out)
                         ?: err.trim().lineSequence().firstOrNull { it.isNotBlank() }
@@ -148,6 +149,13 @@ open class Engine(val bin: String) {
         // 原来按「非 0 即异常」处理，原因被丢成「引擎退出码 1：{」。收下这份结构化回执，让 output 原样到界面上。
         return call(GitOpResponse.serializer(), args, GIT_OP_CLIENT_TIMEOUT_SEC, tolerateNonZeroExit = true)
     }
+
+    /**
+     * 提交速度（只读）：不传项目 = 整个项目群（综合预览的「提交速度」卡）。单项目时引擎回裸对象、多项目回
+     * `{results,…}` 信封——两种形状都收。有项目读不出时引擎先打完整 JSON 再 exit 1，要容忍非 0 退出。
+     */
+    suspend fun velocity(weeks: Int = 12): List<VelocityReport> =
+        parseVelocity(callRaw(listOf("velocity", "--weeks", weeks.toString()), 120, tolerateNonZeroExit = true))
 
     /** 只读提交历史：Git Tree 子组件的唯一数据源（不直接跑 git 读操作，全部经引擎）。 */
     suspend fun gitLog(project: String, limit: Int = 50): GitLogPayload =
@@ -350,3 +358,13 @@ internal fun gitOpArgs(op: String, project: String, message: String?, paths: Lis
 
 /** 勾选路径里第一个无法经 CLI `--paths` 表达的（含英文逗号）；都能表达 = null。 */
 internal fun gitOpPathsProblem(paths: List<String>): String? = paths.firstOrNull { it.contains(',') }
+
+/** `velocity --json` 的两种形状：带 results 的是多项目信封，否则是单项目裸对象。 */
+internal fun parseVelocity(raw: String): List<VelocityReport> {
+    val tree = contractJson.parseToJsonElement(raw)
+    return if (tree is kotlinx.serialization.json.JsonObject && tree.containsKey("results")) {
+        contractJson.decodeFromJsonElement(VelocityReports.serializer(), tree).results
+    } else {
+        listOf(contractJson.decodeFromJsonElement(VelocityReport.serializer(), tree))
+    }
+}

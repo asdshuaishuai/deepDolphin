@@ -484,6 +484,71 @@ data class GitLogPayload(
     val truncated: Boolean? = null,
 )
 
+/**
+ * 提交速度：`cambium velocity --json` 的单项目回执（与 MCP `get_velocity` 同形；引擎 README「客户端契约」）。
+ * 口径：全部 ref、按作者本地日历日、合并提交照算。**`partial=true` 的桶是还没过完的本周期**（本周 / 本月 / 今天），
+ * 别拿它和完整周期比；**-1 是「读不出来」不是 0**（`ok=false` 时所有数值都是 -1、数组为空、`trend` 为 unknown）。
+ */
+@Serializable
+@Immutable
+data class VelocityWeek(
+    val key: String = "",
+    val start: String = "",
+    val end: String = "",
+    val commits: Long = 0,
+    val partial: Boolean = false,
+)
+
+@Serializable
+@Immutable
+data class VelocityMonth(val key: String = "", val commits: Long = 0, val partial: Boolean = false)
+
+@Serializable
+@Immutable
+data class VelocityDay(val date: String = "", val commits: Long = 0, val partial: Boolean = false)
+
+@Serializable
+@Immutable
+data class VelocityReport(
+    val project: String = "",
+    val ok: Boolean = false,
+    val branch: String = "",
+    val today: String = "",
+    val error: String = "",
+    val weeks: List<VelocityWeek> = emptyList(),
+    val months: List<VelocityMonth> = emptyList(),
+    val perDay: List<VelocityDay> = emptyList(),
+    val commits7d: Long = -1,
+    val prev7d: Long = -1,
+    val change7d: Long = -1,
+    val trend7d: String = "unknown",
+    val commits28d: Long = -1,
+    val prev28d: Long = -1,
+    val change28d: Long = -1,
+    val trend28d: String = "unknown",
+    val perWeek: Double = -1.0,
+    val perMonth: Double = -1.0,
+    val activeDays28d: Long = -1,
+    val windowWeeks: Long = 0,
+    val windowMonths: Long = 0,
+    val windowDays: Long = 0,
+    val scope: String = "",
+    val scanned: Long = -1,
+    val scanLimit: Long = 0,
+    val truncated: Boolean = false,
+    val outsideWindow: Long = -1,
+)
+
+/** 多项目时 `velocity --json` 的信封；单项目引擎回裸 `VelocityReport`（只有 status 才保证单/多项目同形状）。 */
+@Serializable
+@Immutable
+data class VelocityReports(
+    val results: List<VelocityReport> = emptyList(),
+    val count: Long = 0,
+    val failed: Long = 0,
+    val succeeded: Long = 0,
+)
+
 @Serializable
 @Immutable
 data class GitStatusPayload(

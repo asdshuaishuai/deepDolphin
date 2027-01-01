@@ -57,6 +57,12 @@ class AppModel(private val engineBin: String) {
     private val _msState = MutableStateFlow<LoadState>(LoadState.Loading)
     val msState: StateFlow<LoadState> = _msState.asStateFlow()
 
+    /** 提交速度（综合预览的卡）：引擎 velocity，全部注册仓库；null = 还没拿到。 */
+    private val _velocity = MutableStateFlow<List<canopy.engine.VelocityReport>?>(null)
+    val velocity: StateFlow<List<canopy.engine.VelocityReport>?> = _velocity.asStateFlow()
+    private val _velocityState = MutableStateFlow<LoadState>(LoadState.Loading)
+    val velocityState: StateFlow<LoadState> = _velocityState.asStateFlow()
+
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
@@ -883,6 +889,13 @@ class AppModel(private val engineBin: String) {
                         _msState.value = LoadState.Loaded
                     } catch (e: Exception) {
                         _msState.value = LoadState.Failed(e.message ?: L10n.t("cmp.err.msRead"))
+                    }
+                    // 提交速度排在最后：它每个仓库跑一次 git log，别挡住前面三份；失败只影响这一张卡
+                    try {
+                        _velocity.value = engine.velocity()
+                        _velocityState.value = LoadState.Loaded
+                    } catch (e: Exception) {
+                        _velocityState.value = LoadState.Failed(e.message ?: L10n.t("cmp.d4.velocity.failedGeneric"))
                     }
                 } finally {
                     _refreshing.value = false

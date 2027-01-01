@@ -199,6 +199,8 @@ class EngineMirrorDriftTest {
         findings += report("fx:milestone_add", fixtureText("milestone_add"), MilestoneAddReceipt.serializer())
         findings += report("fx:milestone_remove", fixtureText("milestone_remove"), MilestoneRemoveReceipt.serializer())
         findings += report("fx:git_log", fixtureText("git_log"), GitLogPayload.serializer())
+        findings += report("fx:velocity", fixtureText("velocity"), VelocityReports.serializer())
+        findings += report("fx:velocity_one", fixtureText("velocity_one"), VelocityReport.serializer())
         assertTrue(findings.isEmpty(), "fixture 与镜像存在漂移：\n" + findings.joinToString("\n"))
     }
 
@@ -230,7 +232,15 @@ class EngineMirrorDriftTest {
             check("live:status", listOf("status"), StatusEnvelope.serializer(), 60)
             check("live:dashboard", listOf("dashboard"), DashboardData.serializer(), 180)
             check("live:milestone list", listOf("milestone", "list"), MilestoneList.serializer(), 60)
+            // velocity：多项目回信封、单项目回裸对象，两种形状都核（只注册了一个仓库时整群也是裸对象）
+            val velocityAll = EngineLocator.run(bin, listOf("velocity", "--json"), 120)
+            if (velocityAll.first == 0 && velocityAll.second.isNotBlank()) {
+                val envelope = lenient.parseToJsonElement(velocityAll.second) is kotlinx.serialization.json.JsonObject &&
+                    (lenient.parseToJsonElement(velocityAll.second) as kotlinx.serialization.json.JsonObject).containsKey("results")
+                findings += report("live:velocity", velocityAll.second, if (envelope) VelocityReports.serializer() else VelocityReport.serializer())
+            }
             for (n in names.take(2)) {
+                check("live:velocity $n", listOf("velocity", n), VelocityReport.serializer(), 120)
                 check("live:status $n", listOf("status", n), StatusEnvelope.serializer(), 60)
                 check("live:docs $n", listOf("docs", n), DocsPayload.serializer(), 60)
                 check("live:journal $n", listOf("journal", n, "--limit", "30"), JournalPayload.serializer(), 60)
@@ -257,6 +267,7 @@ class EngineMirrorDriftTest {
             grab(listOf("dashboard"), DashboardData.serializer(), 180)
             grab(listOf("milestone", "list"), MilestoneList.serializer(), 60)
             for (n in names.take(2)) {
+                grab(listOf("velocity", n), VelocityReport.serializer(), 120)
                 grab(listOf("status", n), StatusEnvelope.serializer(), 60)
                 grab(listOf("docs", n), DocsPayload.serializer(), 60)
                 grab(listOf("journal", n, "--limit", "30"), JournalPayload.serializer(), 60)

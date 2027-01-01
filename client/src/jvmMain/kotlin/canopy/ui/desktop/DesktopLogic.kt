@@ -11,6 +11,8 @@ import canopy.ai.AiOperationStatus
 import canopy.engine.CommitTypeCount
 import canopy.engine.DocsPayload
 import canopy.engine.LangCount
+import canopy.engine.VelocityReport
+import canopy.engine.VelocityWeek
 import canopy.engine.Milestone
 import canopy.engine.Project
 import androidx.compose.ui.geometry.Offset
@@ -503,33 +505,6 @@ fun docCoveragePercent(project: Project?): Int? {
     return (docs.count { it.exists } * 100 / docs.size)
 }
 
-/** 最近 N 天的提交活跃柱（按 journal.commitCount / 最近提交回落；不可读日期不编造）。 */
-fun weekActivity(projects: List<Project>, days: Int = 7, now: java.time.Instant = java.time.Instant.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Long> {
-    val today = java.time.LocalDate.ofInstant(now, zone)
-    val buckets = LongArray(days)
-    for (p in projects) {
-        if (!p.isReadable) continue
-        var counted = false
-        for (j in p.journal) {
-            val count = j.commitCount?.takeIf { it > 0 } ?: continue
-            val at = j.at.takeIf { it.isNotBlank() } ?: continue
-            val day = runCatching { java.time.LocalDate.ofInstant(java.time.OffsetDateTime.parse(at).toInstant(), zone) }.getOrNull() ?: continue
-            val diff = java.time.temporal.ChronoUnit.DAYS.between(day, today).toInt()
-            if (diff in 0 until days) {
-                buckets[days - 1 - diff] += count
-                counted = true
-            }
-        }
-        if (!counted) {
-            val count = p.commitCount?.takeIf { it > 0 } ?: continue
-            val at = p.lastCommitAt.takeIf { it.isNotBlank() } ?: continue
-            val day = runCatching { java.time.LocalDate.ofInstant(java.time.OffsetDateTime.parse(at).toInstant(), zone) }.getOrNull() ?: continue
-            val diff = java.time.temporal.ChronoUnit.DAYS.between(day, today).toInt()
-            if (diff in 0 until days) buckets[days - 1 - diff] += count
-        }
-    }
-    return buckets.toList()
-}
 
 /** 里程碑列表页的筛选计数（保持纯函数），返回每个桶的条数。 */
 fun milestoneBucketCounts(items: List<Milestone>): Map<MsBucket, Int> =
@@ -557,3 +532,61 @@ fun milestoneMetaLine(m: Milestone): String {
     val commits = if (m.commitsSinceReadable && m.commitsSince >= 0) "自创建以来 ${m.commitsSince} 次提交" else "创建以来提交 ?"
     return "$deadline · $commits"
 }
+
+// ── 提交速度（综合预览的卡）：引擎 velocity 回执的聚合，纯函数 ──
+
+/** 多个仓库的 velocity 回执合成的一组周柱 + 一行摘要。全部按周键对齐；读不出的仓库不进柱子、单独计数。 */
+data class VelocityOverview(
+    val weeks: List<VelocityWeek>,
+    /** 完整周的均值（次 / 周）；没有完整周时 -1。 */
+    val perWeek: Double,
+    val change7d: Long,
+    val trend7d: String,
+    val readable: Int,
+    val unreadable: Int,
+)
+
+/**
+ * 与引擎同一条趋势规则（kernel/velocity.cj 的 velocityTrend）：环比 ±10% 以内 flat；
+ * 一边为 0 另一边不为 0 是确定的 up / down；都为 0 是 flat。
+ */
+fun velocityTrend(cur: Long, prev: Long): String = when {
+    prev == 0L -> if (cur == 0L) "flat" else "up"
+    cur == 0L -> "down"
+    cur.toDouble() / prev.toDouble() >= 1.1 -> "up"
+    cur.toDouble() / prev.toDouble() <= 0.9 -> "down"
+    else -> "flat"
+}
+
+/**
+ * 把各仓库的回执合成综合预览的一张卡。返回 null = 没有一个可读的仓库（此时界面显示「读不出来」，不是 0）。
+ * 周窗口以第一份可读回执为准（同一个「今天」下所有回执的周键都一样）；窗口长度不同的回执按周键对齐。
+ */
+fun velocityOverview(reports: List<VelocityReport>): VelocityOverview? {
+    val readable = reports.filter { it.ok && it.weeks.isNotEmpty() }
+    if (readable.isEmpty()) return null
+    val keys = readable.first().weeks
+    val weeks = keys.map { w ->
+        var sum = 0L
+        for (r in readable) sum += r.weeks.firstOrNull { it.key == w.key }?.commits ?: 0L
+        w.copy(commits = sum)
+    }
+    val complete = weeks.filter { !it.partial }
+    val perWeek = if (complete.isEmpty()) -1.0 else round1(complete.sumOf { it.commits }.toDouble() / complete.size)
+    val c7 = readable.sumOf { it.commits7d.coerceAtLeast(0L) }
+    val p7 = readable.sumOf { it.prev7d.coerceAtLeast(0L) }
+    return VelocityOverview(weeks, perWeek, c7 - p7, velocityTrend(c7, p7), readable.size, reports.size - readable.size)
+}
+
+/** 均值的一位小数文本；-1（未知）显示「?」不显示 0。 */
+fun velocityPerWeekText(perWeek: Double): String = if (perWeek < 0) "?" else round1(perWeek).toString()
+
+/** 趋势箭头（ASCII：项目不用 Unicode 当图标）。 */
+fun velocityTrendMark(trend: String): String = when (trend) {
+    "up" -> "^"
+    "down" -> "v"
+    "flat" -> "="
+    else -> "?"
+}
+
+private fun round1(v: Double): Double = kotlin.math.round(v * 10.0) / 10.0

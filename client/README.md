@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **597 项，596 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **606 项，605 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
   `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
   当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
@@ -47,11 +47,17 @@
   客户端原来按异常处理、原因丢成「引擎退出码 1：{」——现在收下回执，`output` / `pull.output` 原话直达界面（`EngineFailureEnvelopeTest`）。
 - **捆绑引擎升到引擎 dev `b964cc2`（2027-01-01）**：契约逐键不变；图谱页的 payload 解码走严格构造的快速路径（gameflow 18MB：
   `render index` 8.0s → 3.9s）；卷可达性预检一次超时不再当结论（可达的仓库不会被缓存成「路径不存在」一分钟）；
-  引擎新增只读能力 `velocity`（ISO 周 / 月提交数、近 28 天逐日、7 / 28 天环比）——**客户端还没画**，接入口径见引擎 README
-  「客户端契约」。同批修掉客户端自己的一个日期炸弹（`DesktopV4Test.project()` 写死 `lastCommitAt`，30 天活跃线一过就红），
+  引擎新增只读能力 `velocity`（ISO 周 / 月提交数、近 28 天逐日、7 / 28 天环比），客户端已接（见下一条「提交速度」卡）。
+  同批修掉客户端自己的一个日期炸弹（`DesktopV4Test.project()` 写死 `lastCommitAt`，30 天活跃线一过就红），
   以及真窗口核验抓到的既有缺陷：**捆绑引擎启动器没设仓颉运行时堆上限**，大仓库（gameflow 18MB payload）一点「刷新」就
   `OutOfMemoryError`、对外只报「内部错误」——补 `cjHeapSize` 默认 1gb（判据 `EngineLauncherScriptTest`）。
   实拍 [docs/ui-cmp/2027-01-01-engine/](../docs/ui-cmp/2027-01-01-engine/README.md)。详见 [PLAN.md](PLAN.md)「引擎强化批落地到客户端」。
+- **综合预览的「提交速度」卡读 git 历史（2027-01-01）**：分析区第二张卡从「进度日志里记下的提交数」换成引擎
+  `cambium velocity --json`（全部 ref 上按 ISO 周的提交数，多仓库按周键对齐求和）。**均值只算完整周**（没过完的本周
+  不进均值）、未满周那一根半透明并带「本周未完」、读不出来的仓库单独计数不进柱、未知显示「?」不显示 0；四态诚实
+  （读取中 / 读不出来带原因 / 没有一个可读的仓库 / 有数据）。判据 `VelocityParseTest` / `VelocityOverviewTest` /
+  `ShellSpacingTest.overviewVelocityCardShowsEngineNumbers`（界面数字由夹具手算钉死）。实拍
+  [docs/ui-cmp/2027-01-01-velocity/](../docs/ui-cmp/2027-01-01-velocity/README.md)，详见 [PLAN.md](PLAN.md)「提交速度卡接引擎 velocity」。
 - **场景内弹层不再被图谱页的 WebView 盖住（2027-01-01）**：命令面板 / 偏好 / 模态遮罩打开期间，WebView 的互操作节点
   停放到屏幕外、原位画它被挪走前的静帧——浏览器不重建不重载。机理（重量级 GLCanvas + Compose 挖空）、三条走过的弯路、
   源码守卫 `OverlayOverWebViewGuardTest` 与实拍见 [docs/ui-cmp/2027-01-01-popup/](../docs/ui-cmp/2027-01-01-popup/README.md)
