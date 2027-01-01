@@ -77,6 +77,10 @@ compose.desktop.application {
     // application.jvmArgs 落进 jpackage 的 --java-options（deb 分发同样生效）+ run 任务。
     jvmArgs("--add-opens", "java.desktop/sun.awt=ALL-UNNAMED")
     jvmArgs("--add-opens", "java.desktop/java.awt.peer=ALL-UNNAMED")
+    // GC 用 ZGC（2026-01-02）：默认 G1 在 8GB 堆下一次 young 回收停 15–58ms、整堆回收停到 163ms
+    // （JFR 实测：15 秒 24 次、累计 916ms），落进 260ms 的弹层动画里就是掉 2–10 帧；ZGC 同一序列
+    // 累计停顿 0.2ms、最差 0.05ms。代价是并发标记占一点 CPU、驻留内存看着大（多重映射），对桌面 UI 值。
+    jvmArgs("-XX:+UseZGC")
     nativeDistributions {
         modules("java.instrument", "java.management")
         targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb, org.jetbrains.compose.desktop.application.dsl.TargetFormat.AppImage)
@@ -136,4 +140,5 @@ tasks.matching { it.name == "jvmJar" }.configureEach {
 tasks.withType(org.gradle.api.tasks.JavaExec::class.java).configureEach {
     jvmArgs("--add-opens", "java.desktop/sun.awt=ALL-UNNAMED")
     jvmArgs("--add-opens", "java.desktop/java.awt.peer=ALL-UNNAMED")
+    jvmArgs("-XX:+UseZGC")   // 与 application.jvmArgs 同一套（见上）
 }

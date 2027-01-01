@@ -9,9 +9,7 @@ package canopy.ui.desktop
 
 import canopy.ui.D4Edge
 import canopy.ui.d4Edge
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import canopy.ui.overlayAppear
+import canopy.ui.overlayAppearLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -126,11 +126,9 @@ fun DesktopPrefsOverlay(
     OverlayOpen()
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
     val focus = remember { FocusRequester() }
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        if (Motion.reducedMotion) appear.snapTo(1f) else appear.animateTo(1f, tween(Motion.duration(260), easing = Motion.easeOut))
-    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    // 入场：首帧预热再淡入 + 上浮（见 OverlayMotion）。模态内容重、首帧冷，不预热的话 260ms 的淡入整段被首帧吞掉
+    val appear = overlayAppear(warmUp = true)
     val scrimInteraction = remember { MutableInteractionSource() }
     BoxWithConstraints(
         Modifier
@@ -146,7 +144,8 @@ fun DesktopPrefsOverlay(
         val modalW = minOf(maxWidth * 0.94f, DesktopDims.PrefsWidthMax.dp)
         val modalH = minOf(maxHeight * 0.86f, DesktopDims.PrefsHeightMax.dp)
         Box(
-            Modifier.fillMaxSize().background(Palette.Scrim)
+            // 遮罩跟模态一起淡入：遮罩先蹦出来、模态迟半秒才到，就是「卡顿」的观感来源之一
+            Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }.background(Palette.Scrim)
                 .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         )
         val shape = RoundedCornerShape(Radius.overlay)
@@ -160,11 +159,7 @@ fun DesktopPrefsOverlay(
                 .height(modalH)
                 .testTag("desktop-prefs-modal")
                 .d4Edge(D4Edge.FRAME)
-                .graphicsLayer {
-                    alpha = appear.value
-                    val s = 0.96f + 0.04f * appear.value
-                    scaleX = s; scaleY = s
-                }
+                .overlayAppearLayer(appear)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .skinShadow(Radius.overlay)
                 .clip(shape)

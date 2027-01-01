@@ -2953,3 +2953,67 @@ ok=false 的回执（更新的原因在 `pull.output`）。
 - **写给客户端的同一个教训**：① 性能批的靶子必须量，不能从代码形状上猜；② 本机负载 17+ 时绝对时间不能当基线，
   连**比例判据**也会假红——引擎那条字符串性能判据改了三版才站稳（对照工作量要对等；间隔不够宽就「整组重量、任一次满足即过」）。
   客户端这边 `SkinContrastAudit` 之类离屏体检同样不该在满载时跑。
+
+## 动画流畅度：WebView 的 30fps 封顶与弹层入场（2027-01-02，用户：「内置 WebView 的图谱动画、特效流畅度和浏览器差距大，嵌入方式有问题；弹窗的动画和过渡不流畅且卡顿」）
+
+两条抱怨，先量后改。实拍与数字归档 `docs/ui-cmp/2027-01-02-motion/`。
+
+### 量法（都留着，下一轮直接用）
+
+- **WebView 帧率探针**：隔离 store（`DEEPGIT_HOME=/tmp/…`，拷 gameflow 的 store 目录）里的 `render/index.html` 末尾注入
+  rAF 计数脚本（每帧派发一次滚轮事件驱动画布重绘，角标显示累计 FPS / 慢帧数 / 最差帧），应用按深链开图谱页、按窗口 ID
+  取图读角标。引擎的复用判定照常通过（标记没动），不碰真实 store。同一份注入文件丢给独立浏览器（独立 profile）当基线。
+- **弹层帧节奏**：ffmpeg x11grab 以 60fps 抓窗口所在屏幕区域，逐帧算「变了多少像素」；加上应用内的帧时间戳
+  （`CANOPY_FRAME_TRACE=<文件>`：`OverlayMotion` 把入场进度每次变化的时间戳与值追加进去）。前者是「上屏了什么」，
+  后者是「应用什么时候出的帧」——两者分开才分得清是应用没出帧，还是出了没上屏。
+- **EDT 热点与 GC**：完整 JDK 起（jpackage 的运行时没带 `jdk.jfr`），`-XX:StartFlightRecording` + 1ms 采样的自定义 jfc，
+  `jfr print` 出 ExecutionSample / NativeMethodSample / GarbageCollection，按 50ms 分桶看 EDT 在干什么。
+- **环境告诫**：这一轮整台机器一直被别的构建打着（CPU 90–100%、负载 12–17）。帧时钟是定时器驱动的（Skiko 的
+  `FrameLimiter`），满载时每帧间隔从 16ms 抖到 33–177ms——这部分的卡顿是环境给的，不是应用能修的；下面只把
+  **与负载无关**的事实当结论（CEF 的封顶、首帧冷、G1 停顿），帧节奏的绝对数字一律注明负载。
+
+### WebView：根因是 CEF 离屏渲染的帧率封顶，不是「离屏本身」
+
+- **现象**：滚轮驱动的重绘稳定 **30.0fps、慢帧 0、最差帧 34ms**——跑得动，被封顶。CEF 的 `windowless_frame_rate`
+  默认 30；java-cef 的 `CefSettings` 不透出它，只有浏览器实例上的 `setWindowlessFrameRate`。
+- **GPU 不是问题**：CEF 的 GPU 进程与 JVM（JOGL + Skiko）都开着 `/dev/dri`，JOGL 在这个 JVM 里拿到的是
+  `Mesa Intel(R) UHD Graphics 730`（临时 JOGL 探针程序打印的 GL_RENDERER）。
+- **换嵌入方式的尝试**：KCEF 窗口化渲染（`offScreenRendering = false`）在 Linux 下 rAF 能到 98，但窗口一改尺寸原生子
+  窗口不跟随、整块黑，Compose 的底也花掉（`05`）。不可用，Linux 只能离屏；`MotionWiringGuardTest` 钉住不许改回。
+- **修法**：`windowlessFrameRate(displayRefreshRate)`——取刷新率、**封顶 60**、未知按 60、下限 30；浏览器实例出现后
+  （`snapshotFlow { nativeWebView }`）设一次。为什么封顶 60：本机显示器是 **100Hz**，按刷新率要不封顶时
+  **81.2fps、慢帧 2、最差 40ms**；要 60 时 **60.1fps、慢帧 0、最差 17ms**（两张都是满载下拍的）。离屏每帧都要回到
+  Swing 的 EDT 上传纹理（与 Compose 共用这条线程），稳的 60 好过抖的 81。
+- **独立浏览器基线**（同一份探针文件、独立 profile 的 360 浏览器）：**17.0fps、慢帧 348/421、最差 180ms**。
+  「浏览器更流畅」在这台机器上不是交互动画帧率上的事实；用户看到的差别来自：① 内嵌被钉在 30Hz，所有 CSS 过渡 /
+  悬停特效都只有浏览器的一半；② 呼吸动效嵌入模式默认关（装饰性动效），独立打开默认开（页内本身限 30fps）。
+  修后内嵌 60.1fps，与浏览器同级；呼吸动效开关照旧。
+- 判据：`WindowlessFrameRateTest` 4（对齐刷新率 / 未知回 60 / 高刷封顶 60 / 不低于 CEF 默认）；源码守卫
+  `MotionWiringGuardTest.webViewRaisesTheOffscreenFrameRateToTheDisplayRefreshRate`（接线 + 等实例出现 + 不许窗口化）。
+  负控：摘掉调用 → 守卫红；封顶改成 120 → 高刷判据红。
+
+### 弹层：三类成因，两类能修
+
+- **① 首帧冷吞掉动画**（抓帧：遮罩在第 87 帧出现，模态第 96 帧才隐约出现，之后 5–6 步蹦到位；应用内时间戳：首帧
+  真画要 150–300ms）。偏好模态的字形与渲染管线都是冷的，260ms 的淡入在首帧画完之前就被动画时钟走完——用户看到的
+  是「遮罩先出、隔半秒模态硬蹦出来」。命令面板更直接：根本没有入场动画。
+  修法（`OverlayMotion`）：**首帧以 1/255 的 alpha 真画一遍**（预热），等两帧确认上屏，再从 0 淡入 + 上浮 8dp；
+  遮罩跟模态一起淡入。面板与偏好共用一处。
+- **② 缩放每帧重光栅化**：原入场带 4% 缩放，抓帧只出 5–6 帧，去掉缩放只淡入出 9 帧。改成平移（图层偏移，不重光栅化），
+  也是 Fluent 内容对话框的节奏（淡入 + 上浮）。
+- **③ GC 停顿**：默认 G1 在 8GB 堆（25% 物理内存）下一次 young 回收停 **15–58ms**、整堆停到 **163ms**
+  （JFR：15 秒 24 次、累计 916ms），落进 260ms 的动画里就是掉 2–10 帧。换 **ZGC**：同一序列 4 次、累计停顿 **0.2ms**、
+  最差 0.05ms。写在 `build.gradle.kts` 的 `jvmArgs`（落进 jpackage 的 `java-options` 与 run 任务两处）。
+  代价：并发标记占一点 CPU、驻留内存看着大（多重映射），对桌面 UI 值。
+- **④ 帧时钟在满载下抖**（环境）：Skiko 在 Linux 的帧时钟是定时器驱动的 `FrameLimiter`，CPU 90%+ 时每帧间隔 33–177ms，
+  EDT 本身却只忙 8–20%（JFR：时间都花在等下一拍与 `DirectContext.flush`）。试过 `skiko.vsync.enabled=false`
+  （不跟帧时钟、能画多快画多快）：满载下更差（138–177ms），空闲时未量。**没改**：它会让呼吸点这类无限动画在空闲时
+  跑满 GPU，得等机器安静再量再定。
+- 判据：`OverlayMotionTest` 3（手动推帧时钟：首帧预热 alpha = 1/255 → 两帧不动 → 从 0 单调淡入 → 260ms 到位；
+  不预热首帧即起点；减少动效直接到位）；源码守卫 `MotionWiringGuardTest` 另两条（面板与偏好都走 overlayAppear、
+  遮罩一起淡入、入场图层不许缩放；ZGC 两处都在）。既有 `ShellSpacingTest.commandPalette*` / `prefsTabs*`、
+  `DesktopV4PrefsUiTest` 在新动画下照常绿。负控五处真红（摘调用 / 改封顶 / 去预热 / 去 ZGC / 旧的逐字节扫描器不在此列）。
+- **留下的**：首开仍有「遮罩出来 → 预热帧 → 淡入」的 150–300ms 空档（比原先的硬蹦好，但不是零等待）；要再缩只能
+  预热字形与管线（启动时把偏好页真画一遍一帧），另起一轮。`Modifier.blur(8.dp)` 仍在偏好打开期间加在整个外壳上
+  （抓帧对比过：去掉它帧数不变，不是这一轮的瓶颈）。
+- 门禁：禁用缓存全量 **616 项，615 passed / 1 skipped / 0 failed**（606 + 本批 10 条；机器满载下跑的，6m20s）。

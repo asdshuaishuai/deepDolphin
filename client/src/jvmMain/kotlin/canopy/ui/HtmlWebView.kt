@@ -39,9 +39,12 @@ import com.multiplatform.webview.web.WebView
 import com.multiplatform.webview.web.WebViewNavigator
 import com.multiplatform.webview.web.WebViewState
 import dev.datlag.kcef.KCEF
+import java.awt.GraphicsEnvironment
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -70,6 +73,26 @@ private val HEAD_OPEN = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
 
 /** 让位期间互操作节点停放处的横坐标：远在屏幕外（任何现实的显示器宽度之外）。 */
 internal const val PARK_OFFSCREEN = 1 shl 20
+
+/**
+ * 离屏渲染的帧率上限。CEF 的 `windowless_frame_rate` 默认 **30**，整页的 rAF / CSS 过渡 / 画布重绘都被它钉在 30Hz
+ * （2026-01-02 真窗口实测：拖滚轮驱动的重绘 30.0fps、慢帧 0、最差帧 34ms——不是跑不动，是被封顶）；java-cef 的
+ * CefSettings 不透出这个设置，只有浏览器实例上的 `setWindowlessFrameRate`。
+ * 取显示器刷新率，但**封顶 60**：离屏模式每一帧都要回到 Swing 的 EDT 上传纹理（与 Compose 共用这一条线程），
+ * 高刷屏上要 100 时本机（100Hz）实测反而出慢帧——81fps、最差 40ms；要 60 时 59.7fps、慢帧 0。稳的 60 好过抖的 81。
+ * 未知（0 / 负数）按 60，下限 30（不许比 CEF 默认还慢）。
+ */
+internal const val WINDOWLESS_FPS_CAP = 60
+
+internal fun windowlessFrameRate(displayRefreshRate: Int): Int =
+    (if (displayRefreshRate <= 0) WINDOWLESS_FPS_CAP else displayRefreshRate).coerceIn(30, WINDOWLESS_FPS_CAP)
+
+/** 显示器刷新率（AWT 在 X11 下读 modeline；读不到回 0，由 [windowlessFrameRate] 兜底）。 */
+internal fun displayRefreshRate(): Int = try {
+    GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.displayMode.refreshRate
+} catch (e: Exception) {
+    0
+}
 
 /** 把垫片插进 <head> 的开头（没有 head 就放文档最前）——必须早于产物自己的任何脚本。 */
 internal fun withHeadScript(html: String, script: String): String {
@@ -337,6 +360,12 @@ private fun WebViewBody(
         }
     }
     val navigator = rememberWebViewNavigator()
+    // 离屏渲染帧率对齐显示器（CEF 默认 30，见 windowlessFrameRate）：浏览器在组合时创建、全应用只有一个实例，
+    // 等它出现设一次即可。放在 snapshotFlow 里而不是直接读：首次组合时它还是 null。
+    LaunchedEffect(webViewState) {
+        snapshotFlow { webViewState.nativeWebView }.filterNotNull().first()
+            ?.setWindowlessFrameRate(windowlessFrameRate(displayRefreshRate()))
+    }
     var laidOut by remember(transparent) { mutableStateOf(false) }
     // 外壳的比例尺（1dp = 多少设备像素）：装载完成后与页面的 devicePixelRatio 对账（见 HtmlWebEvent.Scale）
     val density = LocalDensity.current

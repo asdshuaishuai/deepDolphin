@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -51,6 +52,8 @@ import canopy.ui.AppModel
 import canopy.ui.FluentIcon
 import canopy.ui.IconBox
 import canopy.ui.L10n
+import canopy.ui.overlayAppear
+import canopy.ui.overlayAppearLayer
 import canopy.ui.Motion
 import canopy.ui.OverlayOpen
 import canopy.ui.Palette
@@ -123,6 +126,8 @@ fun DesktopCommandPalette(
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // 入场：首帧预热再淡入 + 上浮（见 OverlayMotion）——原先没有入场，面板硬蹦出来
+    val appear = overlayAppear(warmUp = true)
     val entries = remember(projects, query, L10n.language) { paletteEntries(projects, query) }
     val scrimInteraction = remember { MutableInteractionSource() }
     Box(
@@ -135,12 +140,12 @@ fun DesktopCommandPalette(
             },
     ) {
         Box(
-            Modifier.fillMaxSize().background(Palette.Scrim)
+            Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }.background(Palette.Scrim)
                 .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         )
         // 面板卡是外框（默认留白 24）
         D4Card(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).width(560.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).width(560.dp).overlayAppearLayer(appear),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

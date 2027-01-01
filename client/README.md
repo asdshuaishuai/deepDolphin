@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **606 项，605 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **616 项，615 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
   `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
   当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
@@ -64,6 +64,12 @@
 - **捆绑引擎升到引擎 dev `0f69534`（2027-01-01，I.17 下半场）**：JSON 解析器两处热点（重复键查重 O(k²) →
   哈希索引；字符串逐字节追加 → 整段切片），契约不变；gameflow `render index` 复用路径 wall 4.1s → 1.45s、
   user 5.9s → 2.0s（安静时），图谱页进页等待同比缩短。真机档 24 条全绿。详见 [PLAN.md](PLAN.md)「捆绑引擎升到引擎 dev 0f69534」。
+- **动画流畅度（2027-01-02）**：图谱页 WebView 被 CEF 离屏渲染的帧率封顶（`windowless_frame_rate` 默认 30）钉在
+  30Hz——对齐显示器并封顶 60 后真窗口 rAF 实测 30.0 → 60.1fps、慢帧 0（100Hz 屏上要 100 反而出慢帧，故封顶）。
+  命令面板 / 偏好模态共用一套入场（`OverlayMotion`：首帧预热再淡入 + 上浮，遮罩一起淡入）——原先面板硬蹦、偏好首开
+  的淡入被冷首帧吞掉；GC 换 ZGC（G1 停顿实测 15–163ms → 0.2ms）。判据 `WindowlessFrameRateTest` / `OverlayMotionTest` /
+  `MotionWiringGuardTest`。实拍与量法见 [docs/ui-cmp/2027-01-02-motion/](../docs/ui-cmp/2027-01-02-motion/README.md)
+  与 [PLAN.md](PLAN.md)「动画流畅度」。
 - **场景内弹层不再被图谱页的 WebView 盖住（2027-01-01）**：命令面板 / 偏好 / 模态遮罩打开期间，WebView 的互操作节点
   停放到屏幕外、原位画它被挪走前的静帧——浏览器不重建不重载。机理（重量级 GLCanvas + Compose 挖空）、三条走过的弯路、
   源码守卫 `OverlayOverWebViewGuardTest` 与实拍见 [docs/ui-cmp/2027-01-01-popup/](../docs/ui-cmp/2027-01-01-popup/README.md)
