@@ -61,6 +61,9 @@
 - **捆绑引擎升到引擎 dev `bccc21a`（2027-01-01）**：项目引用收紧——弱引用（上级目录 / 末级目录名 / 大小写不敏感 /
   名称子串）必须唯一命中，歧义 `USAGE` 列出候选（`remove vtes` 在 vtest / vtest2 并存时不再静默注销 vtest）；路径子串拆掉。
   客户端按全名 / id 寻址，契约不变，真机档 22 条对新引擎全绿。详见 [PLAN.md](PLAN.md)「捆绑引擎升到引擎 dev bccc21a」。
+- **捆绑引擎升到引擎 dev `0f69534`（2027-01-01，I.17 下半场）**：JSON 解析器两处热点（重复键查重 O(k²) →
+  哈希索引；字符串逐字节追加 → 整段切片），契约不变；gameflow `render index` 复用路径 wall 4.1s → 1.45s、
+  user 5.9s → 2.0s（安静时），图谱页进页等待同比缩短。真机档 24 条全绿。详见 [PLAN.md](PLAN.md)「捆绑引擎升到引擎 dev 0f69534」。
 - **场景内弹层不再被图谱页的 WebView 盖住（2027-01-01）**：命令面板 / 偏好 / 模态遮罩打开期间，WebView 的互操作节点
   停放到屏幕外、原位画它被挪走前的静帧——浏览器不重建不重载。机理（重量级 GLCanvas + Compose 挖空）、三条走过的弯路、
   源码守卫 `OverlayOverWebViewGuardTest` 与实拍见 [docs/ui-cmp/2027-01-01-popup/](../docs/ui-cmp/2027-01-01-popup/README.md)

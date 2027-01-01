@@ -2933,6 +2933,23 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   `velocity vtest --json` 正常、`status gameflow/` rc=0、`list` 三个项目都在。
 - 装机：PATH 引擎 `~/.local/libexec/cambium/cambium.bin` 同步（旧版留 `cambium.bin.bak-20270101-pre-refresolve`）；
   客户端 `package-device.sh --install` 重打，捆绑引擎 = 引擎 `target/release/bin/main`（21:22 构建）+ 同一次 post-build 的 sidecar。
-- **I.17 下半场这轮没动，原因是要量而量不了**：`render index` 复用路径的旧产物确实读了两遍（`renderIndexCore` / `renderArchCore`
-  同一个模式：复用判定读一次、复用时 `readFileTextOr` 再读一次），改法确定；但本机负载 17+（别的构建在跑），
-  同一条命令量出 6–8 秒，对不上安静时的 3.8 秒——负载下的数字不能当「修前」基线。等机器安静再量、再改。
+- I.17 下半场见下一节（当时本机负载 17+，等稍微安静才量）。
+
+## 捆绑引擎升到引擎 dev `0f69534`：JSON 解析器两处热点（I.17 下半场，2027-01-01，用户：「其他的也继续推进」）
+
+- **先量再定，量出来把猜测推翻了**：上一节说「旧产物读两遍」是靶子——机器稍微安静时在真命令里分段打点：
+  gameflow `render index` 复用路径 5.9s 里 `Json.parse` 占 98%（读文件 27ms、自愈 20ms、复用判定 80ms），
+  旧产物读两遍只值约 15ms。真热点在解析器自身：重复键查重的线性扫描（6344 键的对象 O(k²)，约 4.5s）+
+  字符串逐字节追加。取舍与判据在引擎 `AGENTS.md` 不变量 172，这里只记**对客户端的影响面**。
+- **契约零变化**：解析器内部提速，`--json` 键集与取值不变（引擎侧「解析结果与独立编码器互逆」3000 样本钉住；
+  客户端镜像漂移真机档逐键比对打的是新引擎，全绿）。
+- **图谱页打开更快**：gameflow（18MB payload）`render index` 复用路径 wall 4.1s → 1.45s、user 5.9s → 2.0s（安静时；
+  负载 17 时 2–3s，别拿那个当基线）；`render arch` 0.43–0.50s → 0.36s。客户端进图谱页「只探测不静默生成」的
+  探测本身也走 `render index`（复用路径），所以进页等待同比缩短。
+- 真机档判据对新引擎全绿：镜像漂移 / `EngineExecTest` / `AgentIntegrationTest` / `McpClientTest` /
+  `EngineLocatorCandidatesTest` / `EngineLauncherScriptTest` 共 24 条。
+- 装机：PATH 引擎 `~/.local/libexec/cambium/cambium.bin` 同步；客户端 `package-device.sh --install` 重打，
+  捆绑引擎 = 引擎 `target/release/bin/main`（23:22 前构建）+ 同一次 post-build 的 sidecar。
+- **写给客户端的同一个教训**：① 性能批的靶子必须量，不能从代码形状上猜；② 本机负载 17+ 时绝对时间不能当基线，
+  连**比例判据**也会假红——引擎那条字符串性能判据改了三版才站稳（对照工作量要对等；间隔不够宽就「整组重量、任一次满足即过」）。
+  客户端这边 `SkinContrastAudit` 之类离屏体检同样不该在满载时跑。
