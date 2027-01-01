@@ -52,6 +52,7 @@ import canopy.ui.FluentIcon
 import canopy.ui.IconBox
 import canopy.ui.L10n
 import canopy.ui.Motion
+import canopy.ui.OverlayOpen
 import canopy.ui.Palette
 import canopy.ui.Radius
 import canopy.ui.Space
@@ -117,6 +118,8 @@ fun DesktopCommandPalette(
     onPrefs: (PrefsTab) -> Unit,
 ) {
     if (!open) return
+    // 场景内叠加层：打开期间登记，图谱页的 WebView 让位（否则面板压到它矩形上的部分被盖住，见 SceneOverlays）
+    OverlayOpen()
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }

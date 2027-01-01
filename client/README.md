@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **588 项，587 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **597 项，596 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
   `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
   当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
@@ -52,6 +52,10 @@
   以及真窗口核验抓到的既有缺陷：**捆绑引擎启动器没设仓颉运行时堆上限**，大仓库（gameflow 18MB payload）一点「刷新」就
   `OutOfMemoryError`、对外只报「内部错误」——补 `cjHeapSize` 默认 1gb（判据 `EngineLauncherScriptTest`）。
   实拍 [docs/ui-cmp/2027-01-01-engine/](../docs/ui-cmp/2027-01-01-engine/README.md)。详见 [PLAN.md](PLAN.md)「引擎强化批落地到客户端」。
+- **场景内弹层不再被图谱页的 WebView 盖住（2027-01-01）**：命令面板 / 偏好 / 模态遮罩打开期间，WebView 的互操作节点
+  停放到屏幕外、原位画它被挪走前的静帧——浏览器不重建不重载。机理（重量级 GLCanvas + Compose 挖空）、三条走过的弯路、
+  源码守卫 `OverlayOverWebViewGuardTest` 与实拍见 [docs/ui-cmp/2027-01-01-popup/](../docs/ui-cmp/2027-01-01-popup/README.md)
+  与 [PLAN.md](PLAN.md)「场景内弹层被图谱页的 WebView 盖住」。
 - **v0.5 画布重构（2026-12-19）**：仓库任务画布改为三列白板（初版 920×620：232 / 352 / 256，现 992×820：256 / 376 / 280）；
   中列整列为「操作记录」主面板（更新 / 文档 / Git / AI 聚合 + 筛选计数 + 底部 **GIT · 最新提交**
   小栏目 + 底栏），右列无 AI 时执行轨道收成 84 高、STACK/PULSE 各 196，有 AI 时为 206 + 两卡轨道

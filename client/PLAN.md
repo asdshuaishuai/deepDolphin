@@ -2847,3 +2847,33 @@ ok=false 的回执（更新的原因在 `pull.output`）。
 - 装机：`~/.local/libexec/cambium/cambium.bin` 同步到新版（旧版留 `cambium.bin.bak-20270101-pre-velocity`）；
   客户端用 `scripts/package-device.sh --install` 重打，捆绑引擎 = 引擎 `target/release/bin/main`（14:45 构建）+ 同一次 post-build 的 sidecar。
 - 门禁：禁用缓存全量 **588 项，587 passed / 1 skipped / 0 failed**（打新捆绑引擎；586 + `EngineLauncherScriptTest` 2 条）。
+
+## 场景内弹层被图谱页的 WebView 盖住（2027-01-01，用户：「这种弹窗被覆盖的问题需要修复」）
+
+真窗口（gameflow 代码图谱页）按 Ctrl+K：命令面板只露出 WebView 上沿以上的一截，遮罩只压暗了 WebView 以外的区域
+（`docs/ui-cmp/2027-01-01-popup/01`）。偏好设置同病；模态遮罩（`SheetScrim`）只压暗一半。
+
+- **机理**：WebView 走 Compose 的 SwingPanel 互操作——重量级的原生窗口（JOGL `GLCanvas`，浏览器画面由 OpenGL 直接
+  画上去），叠在宿主窗口的场景画布之上；Compose 渲染时还把它的矩形从场景里**挖空**。命令面板 / 偏好 / 遮罩是画在场景里
+  的叠加层，压到那个矩形上的部分就都看不见。M3 的下拉菜单不受影响（focusable 弹层，Compose Desktop 直接开成独立窗口）。
+- **修法**：`SceneOverlays` 登记处——三处叠加层打开时 `OverlayOpen`；WebView 那边看 `SceneOverlays.covered`，
+  叠加层打开期间用自定义 layout 把互操作节点整个**停放到屏幕外**，原位画它被挪走前的最后一帧（静帧，屏幕取色，
+  `captureStill`）；关掉即放回原位。浏览器不重建、不重载、缩放平移原样——只是平移，不是改尺寸。
+- **为什么是停放而不是藏 AWT 组件**：三条弯路各真窗口试过一次，露出来的都是同一块 31,35,38 的 Swing 面板底色——
+  ① 只藏 WebView 的 AWT 组件：互操作容器（`SwingInteropViewGroup`）不透明，底色压在场景上；② 连容器一起
+  `setVisible(false)`：下一拍再读 `visible=true`（会被改回去），而且重量级的 GLCanvas 不跟着轻量容器藏；③ 容器改不透明 +
+  让父容器重画：挖空那块不由 AWT 管。红 / 绿 / 蓝三色探针（GLCanvas / 容器 / ComposeWindowPanel 各染一色，一个都没露出来）
+  才定位到挖空；挖空跟着节点的摆放位置走，挪出屏幕就没有挖空了。
+- **静帧为什么走屏幕取色**：WebView 的组件是 GLCanvas，`paint` 到 `BufferedImage` 里什么都没有（真窗口实测全透明）。
+  取色在 EDT 上、挪走之前、只取 WebView 自己那块矩形——那块矩形在屏上永远只有 WebView 自己；取的时候叠加层还没画出来
+  （停放发生在叠加层组合的下一帧），静帧里不会带着遮罩。普通 Swing 组件仍走 paint（不碰屏幕）；两条都拿不到就只停放不画。
+- **为什么不把叠加层改成独立窗口**：定位 / 焦点 / 透明都交给窗口管理器，不同桌面各有一套脾气；停放全部发生在本窗口内。
+- 判据：`SceneOverlaysTest`（登记计数不翻负、按包名认 WebView 组件、组件树查找、静帧取到组件画面、空图 + 没在屏上如实 null）；
+  源码守卫 `OverlayOverWebViewGuardTest`（凡画 `Palette.Scrim` 的场景内叠加层必须 `OverlayOpen`；WebView 必须看登记、取静帧、
+  按 `covered` 停放到屏幕外并放回；前提守卫钉住三处叠加层都在）——层级是 AWT / X 的事，离屏证不了，只能钉源码。
+  负控两处真红：摘掉面板的登记；去掉停放。**判据的判据**：守卫第一版用正则剥字符串字面量，在长文件上栈溢出，
+  还被一个字符字面量带偏吞掉半份源码——改成逐行去注释（只会假红、不会假绿）。
+- 真窗口：面板完整盖在压暗的静帧上（`02`）、偏好的毛玻璃弹层整窗一致（`03`）；Esc 之后原生窗口回到 +233+258、画面与
+  修前逐点相同，没有重载。
+- **残留**：气泡提示（非 focusable 弹层）压进 WebView 时仍会被盖住；图谱页上只有页头那几枚按钮的提示会压进去。
+- 门禁：禁用缓存全量 **597 项，596 passed / 1 skipped / 0 failed**（588 + 本批 9 条）。实拍归档 `docs/ui-cmp/2027-01-01-popup/`。

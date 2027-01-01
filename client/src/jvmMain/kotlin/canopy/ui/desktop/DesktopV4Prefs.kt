@@ -67,6 +67,7 @@ import canopy.agent.migrateLegacyAgentSelection
 import canopy.agent.permissionKey
 import canopy.agent.resolveSelectedAgent
 import canopy.sysint.SysInt
+import canopy.ui.OverlayOpen
 import canopy.ui.AiSettingsPane
 import canopy.ui.AppLanguage
 import canopy.ui.AppModel
@@ -121,6 +122,8 @@ fun DesktopPrefsOverlay(
     onDismiss: () -> Unit,
     initialTab: PrefsTab = PrefsTab.AGENT,
 ) {
+    // 场景内叠加层：开着期间登记，图谱页的 WebView 让位（见 SceneOverlays）
+    OverlayOpen()
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
     val focus = remember { FocusRequester() }
     val appear = remember { Animatable(0f) }

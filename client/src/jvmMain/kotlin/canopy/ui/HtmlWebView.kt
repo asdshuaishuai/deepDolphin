@@ -12,6 +12,9 @@
 package canopy.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -20,9 +23,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.awt.LocalAwtWindow
 import canopy.sysint.migratedDir
 import com.multiplatform.webview.web.LoadingState
 import com.multiplatform.webview.web.rememberWebViewNavigator
@@ -59,6 +67,9 @@ internal const val DARK_SCHEME_SHIM: String =
         "{get:function(){return q.indexOf('light')<0;}});}return m;};})();"
 
 private val HEAD_OPEN = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
+
+/** 让位期间互操作节点停放处的横坐标：远在屏幕外（任何现实的显示器宽度之外）。 */
+internal const val PARK_OFFSCREEN = 1 shl 20
 
 /** 把垫片插进 <head> 的开头（没有 head 就放文档最前）——必须早于产物自己的任何脚本。 */
 internal fun withHeadScript(html: String, script: String): String {
@@ -303,6 +314,7 @@ fun HtmlWebView(
 }
 
 /** WebView 实体：单实例；源/token 变化调度重载；加载完成回事件；看门狗兜底。 */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)   // LocalAwtWindow：找宿主窗口里的 WebView AWT 组件
 @Composable
 private fun WebViewBody(
     source: HtmlSource?,
@@ -405,14 +417,51 @@ private fun WebViewBody(
         }
     }
 
-    WebView(
-        state = webViewState,
-        navigator = navigator,
-        modifier = modifier.onSizeChanged {
-            if (it.width > 0 && it.height > 0 && !laidOut) {
-                laidOut = true
-                NavTrace.mark("webview-laid-out")
-            }
-        },
-    )
+    // 场景内叠加层（命令面板 / 偏好 / 模态遮罩）打开期间：WebView 的 AWT 组件永远画在 Compose 场景之上，
+    // 叠加层压到它的矩形就被盖住——藏起组件，原位画它被藏前的静帧（机理与取舍见 SceneOverlays）。
+    val covered = SceneOverlays.covered
+    val window = LocalAwtWindow.current
+    var still by remember { mutableStateOf<ImageBitmap?>(null) }
+    DisposableEffect(covered, window) {
+        // 静帧要在挪走之前取：WebView 的组件是 GLCanvas，paint 出来是空图，取色走屏幕（见 captureStill）
+        val components = findComponents(window) { isWebViewComponent(it) }
+        if (covered && components.isNotEmpty()) {
+            still = components.firstOrNull { it.width > 0 && it.height > 0 }?.let(::captureStill)?.toComposeImageBitmap()
+        }
+        onDispose { still = null }
+    }
+    Box(modifier) {
+        WebView(
+            state = webViewState,
+            navigator = navigator,
+            modifier = Modifier
+                .matchParentSize()
+                // 让位 = 把互操作节点整个挪到屏幕外。Compose 在渲染时会把互操作组件的矩形从场景里挖空（下面是
+                // 重量级的原生窗口，挖空省得白画），所以藏它的 AWT 组件、改不透明、让父容器重画都没用：
+                // 挖空的那块露出的是更底下的 Swing 面板底色（真窗口逐个试过，三次都是同一块 31,35,38）。
+                // 挪走之后挖空的位置在屏幕外，场景里的静帧和遮罩就画得出来了；回来时原样放回，
+                // 浏览器不重建、不重载，缩放平移都在（只是平移，不是改尺寸）。
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
+                        if (covered) placeable.place(-PARK_OFFSCREEN, 0) else placeable.place(0, 0)
+                    }
+                }
+                .onSizeChanged {
+                    if (it.width > 0 && it.height > 0 && !laidOut) {
+                        laidOut = true
+                        NavTrace.mark("webview-laid-out")
+                    }
+                },
+        )
+        val frame = still
+        if (covered && frame != null) {
+            Image(
+                bitmap = frame,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+        }
+    }
 }

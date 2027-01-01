@@ -114,8 +114,11 @@ fun SheetScrim(model: AppModel) {
     val commit by model.commitSheet.collectAsState()
     val confirm by model.confirm.collectAsState()
     val aiLog by model.aiLogOpen.collectAsState()
+    val anyOpen = scan != null || agent || bulk != null || report != null || commit != null || confirm != null || aiLog
+    // 遮罩也是场景内叠加层：图谱页的 WebView 得让位，否则遮罩只压暗了 WebView 以外的区域（见 SceneOverlays）
+    OverlayOpen(anyOpen)
     AnimatedVisibility(
-        visible = scan != null || agent || bulk != null || report != null || commit != null || confirm != null || aiLog,
+        visible = anyOpen,
         enter = fadeIn(standardTween()),
         exit = fadeOut(quickTween()),
         modifier = Modifier.fillMaxSize(),
