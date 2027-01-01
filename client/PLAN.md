@@ -2918,3 +2918,21 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   数据已就位。
 - 门禁：禁用缓存全量 **606 项，605 passed / 1 skipped / 0 failed**（597 − 旧 `weekActivity` 那条判据 + 本批 10 条：
   `VelocityParseTest` 3、`VelocityOverviewTest` 6、界面 1）。实拍归档 `docs/ui-cmp/2027-01-01-velocity/`。
+
+## 捆绑引擎升到引擎 dev `bccc21a`：项目引用收紧（2027-01-01，用户：「其他的也继续推进」）
+
+引擎侧两个提交：`a15e0cb`（弱引用必须唯一命中、路径子串拆掉、名称子串至少 2 字符）+ `bccc21a`（末尾斜杠视为同一引用），
+取舍与判据在引擎 `AGENTS.md` 不变量 171，全量门禁 840/840。这里只记**对客户端的影响面**。
+
+- **契约零变化**：`findProjectIn` 只改「弱引用怎么解析」，不动任何 `--json` 键。客户端一律按引擎给的全名 / id / 精确路径
+  寻址（`status.json` 的 `name`、`id`、`path`），从不走弱引用——所以界面上没有任何行为变化。
+- 真机档判据对新引擎全绿：镜像漂移 / `EngineExecTest` / `AgentIntegrationTest` / `McpClientTest` / `EngineLocatorCandidatesTest`
+  共 22 条（MCP 那几条打的是真引擎的 `tools/call`，agent 侧按全名传参）。
+- **用户可见的变化只在命令行**：`cambium remove vtes` 在 vtest / vtest2 并存时原来静默注销 vtest，现在 `USAGE`（退出码 2）
+  并列出两个候选；`status gameflow/` 这类末尾带斜杠的写法照旧。真 store 冒烟：`velocity vtes --json` rc=2 列候选、
+  `velocity vtest --json` 正常、`status gameflow/` rc=0、`list` 三个项目都在。
+- 装机：PATH 引擎 `~/.local/libexec/cambium/cambium.bin` 同步（旧版留 `cambium.bin.bak-20270101-pre-refresolve`）；
+  客户端 `package-device.sh --install` 重打，捆绑引擎 = 引擎 `target/release/bin/main`（21:22 构建）+ 同一次 post-build 的 sidecar。
+- **I.17 下半场这轮没动，原因是要量而量不了**：`render index` 复用路径的旧产物确实读了两遍（`renderIndexCore` / `renderArchCore`
+  同一个模式：复用判定读一次、复用时 `readFileTextOr` 再读一次），改法确定；但本机负载 17+（别的构建在跑），
+  同一条命令量出 6–8 秒，对不上安静时的 3.8 秒——负载下的数字不能当「修前」基线。等机器安静再量、再改。
