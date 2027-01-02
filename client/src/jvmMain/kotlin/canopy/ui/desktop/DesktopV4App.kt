@@ -11,6 +11,7 @@ package canopy.ui.desktop
 
 import canopy.ui.d4Edge
 import canopy.ui.D4Edge
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
@@ -32,6 +33,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,8 +71,12 @@ import canopy.ui.ShortcutMap
 import canopy.ui.SidebarSearchFocus
 import canopy.ui.Space
 import canopy.ui.Type
+import canopy.ui.animateTone
+import canopy.ui.quickTween
 import canopy.ui.retainLast
 import canopy.ui.askRemoveProjectConfirm
+import canopy.ui.toneFill
+import canopy.ui.toneStroke
 import kotlinx.coroutines.flow.collect
 import java.awt.Desktop
 import java.net.URI
@@ -302,30 +309,34 @@ fun DesktopV4App(
                             // 页面容器 = 留白纪律的外框：页面里的文字到侧栏分隔线 / 内容条分隔线 / 窗口边 ≥ 24
                             Box(Modifier.weight(1f).fillMaxWidth().d4Edge(D4Edge.FRAME)) {
                                 if (graphKind == null) D4DotGrid(Modifier.matchParentSize().alpha(0.85f))
-                                when {
-                                    graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!, initialConfidenceEvaluation = graphConfidence)
-                                    section == DeskSection.OVERVIEW -> DesktopOverviewPage(
-                                        model = model,
-                                        status = status,
-                                        statusState = statusState,
-                                        projects = projects,
-                                        milestones = milestones,
-                                        pendingPermission = pendingPermission,
-                                        onOpenRepo = ::openRepo,
-                                        onOpenMilestones = ::openMilestones,
-                                    )
-                                    section == DeskSection.MILESTONES -> DesktopMilestonesPage(
-                                        model = model,
-                                        projects = projects,
-                                        onOpenRepo = ::openRepo,
-                                    )
-                                    else -> DesktopCanvasPage(
-                                        model = model,
-                                        repoName = selectedRepo,
-                                        projects = projects,
-                                        onOpenGraph = { openGraph(it, confidence = false) },
-                                        onOpenMilestones = ::openMilestones,
-                                    )
+                                val pageKey = deskPageKey(section, graphKind, selectedRepo)
+                                // 只给新页面做短促入场（淡入 + 方向位移）；图谱页保持瞬时（见 DesktopMotion）
+                                DeskPageEnter(pageKey) {
+                                    when {
+                                        graphKind != null && selectedRepo != null -> GraphPage(model, graphKind!!, selectedRepo!!, initialConfidenceEvaluation = graphConfidence)
+                                        section == DeskSection.OVERVIEW -> DesktopOverviewPage(
+                                            model = model,
+                                            status = status,
+                                            statusState = statusState,
+                                            projects = projects,
+                                            milestones = milestones,
+                                            pendingPermission = pendingPermission,
+                                            onOpenRepo = ::openRepo,
+                                            onOpenMilestones = ::openMilestones,
+                                        )
+                                        section == DeskSection.MILESTONES -> DesktopMilestonesPage(
+                                            model = model,
+                                            projects = projects,
+                                            onOpenRepo = ::openRepo,
+                                        )
+                                        else -> DesktopCanvasPage(
+                                            model = model,
+                                            repoName = selectedRepo,
+                                            projects = projects,
+                                            onOpenGraph = { openGraph(it, confidence = false) },
+                                            onOpenMilestones = ::openMilestones,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -696,8 +707,8 @@ private fun DesktopSidebar(
             color = Palette.TextTertiary,
             modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.xs),
         )
-        SideNavItem(L10n.t("cmp.d4.nav.overview"), FluentIcon.Home, selected = section == DeskSection.OVERVIEW && !graphOpen, badge = needsCount.takeIf { it > 0 }?.toString(), onClick = onOverview)
-        SideNavItem(L10n.t("nav.milestones"), FluentIcon.Target, selected = section == DeskSection.MILESTONES && !graphOpen, badge = openMs.takeIf { it > 0 }?.toString(), onClick = onMilestones)
+        SideNavItem(L10n.t("cmp.d4.nav.overview"), FluentIcon.Home, selected = section == DeskSection.OVERVIEW && !graphOpen, badge = needsCount.takeIf { it > 0 }?.toString(), onClick = onOverview, tag = "nav-overview")
+        SideNavItem(L10n.t("nav.milestones"), FluentIcon.Target, selected = section == DeskSection.MILESTONES && !graphOpen, badge = openMs.takeIf { it > 0 }?.toString(), onClick = onMilestones, tag = "nav-milestones")
         Box(Modifier.fillMaxWidth().padding(vertical = Space.xs).height(1.dp).background(Palette.Stroke))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.xs),
@@ -757,40 +768,45 @@ private fun SideNavItem(
     selected: Boolean,
     badge: String?,
     onClick: () -> Unit,
+    tag: String = "",
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Radius.controlLg)
+    // 底色 / 描边 / 选中指示条都走绘制期动画（animateTone + toneFill/toneStroke）：切换选中不硬跳，逐帧不重组
+    val bg = animateTone(
+        when {
+            selected -> Palette.Accent.copy(alpha = 0.16f)
+            hovered -> Palette.RowSurface
+            else -> Color.Transparent
+        },
+        label = "sideNavBg",
+    )
+    val stroke = animateTone(if (selected) Palette.Accent.copy(alpha = 0.35f) else Color.Transparent, label = "sideNavStroke")
+    val mark = animateTone(if (selected) Palette.Accent else Color.Transparent, label = "sideNavMark")
     Row(
         Modifier
             .d4Edge(D4Edge.CONTROL)
             .fillMaxWidth()
             .height(30.dp)
-            .clip(shape)
-            .background(
-                when {
-                    selected -> Palette.Accent.copy(alpha = 0.16f)
-                    hovered -> Palette.RowSurface
-                    else -> Color.Transparent
-                },
-            )
-            .then(if (selected) Modifier.border(Material.borderWidth, Palette.Accent.copy(alpha = 0.35f), shape) else Modifier)
+            .then(if (tag.isNotBlank()) Modifier.testTag(tag) else Modifier)
+            .toneFill(bg, Radius.controlLg)
+            .toneStroke(stroke, Material.borderWidth, Radius.controlLg)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Box(Modifier.width(2.dp).height(14.dp).clip(RoundedCornerShape(999.dp)).background(Palette.Accent))
-            Spacer(Modifier.width(Space.xs))
-        }
+        // 选中指示条的位置常驻（2dp + 4dp 间距）：原先只在选中时插入，图标和文字会被右推 6dp，
+        // 切换页面时标题整行横向跳动（2027-01-02「细节尺寸」）；这里只让颜色淡入淡出。
+        Box(Modifier.width(2.dp).height(14.dp).toneFill(mark, 999.dp))
+        Spacer(Modifier.width(Space.xs))
         IconBox(icon, size = 16.dp, tint = if (selected) Palette.AccentText else Palette.TextSecondary)
         Spacer(Modifier.width(Space.sm))
         Text(
             label,
             style = Type.label.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             color = if (selected) Palette.TextPrimary else Palette.TextSecondary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(if (tag.isNotBlank()) Modifier.testTag("$tag-label") else Modifier),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -804,18 +820,18 @@ private fun SideNavItem(
 private fun RepoMoreButton(onClick: () -> Unit, visible: Boolean) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val bg = animateTone(if (hovered) Palette.RowSurface else Color.Transparent, label = "repoMoreBg")
+    val moreAlpha = animateFloatAsState(if (hovered || visible) 1f else 0f, quickTween(), label = "repoMoreAlpha")
     Box(
         Modifier.size(22.dp)
-            .clip(RoundedCornerShape(Radius.tile))
-            .background(if (hovered) Palette.RowSurface else Color.Transparent)
+            .toneFill(bg, Radius.tile)
             .semantics { contentDescription = L10n.t("cmp.repo.actions") }
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        val alpha = if (hovered || visible) 1f else 0f
         Column(
-            Modifier.alpha(alpha),
+            Modifier.graphicsLayer { alpha = moreAlpha.value },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -829,7 +845,15 @@ internal fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, o
     var menuOpen by remember(project.name) { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Radius.controlLg)
+    val bg = animateTone(
+        when {
+            selected -> Palette.Accent.copy(alpha = 0.14f)
+            hovered -> Palette.RowSurface
+            else -> Color.Transparent
+        },
+        label = "repoRowBg",
+    )
+    val stroke = animateTone(if (selected) Palette.Accent.copy(alpha = 0.35f) else Color.Transparent, label = "repoRowStroke")
     ContextMenuArea(items = { listOf(ContextMenuItem(L10n.t("cmp.repo.remove") + "…") { onDelete() }) }, enabled = true) {
         Box(Modifier.fillMaxWidth()) {
             Row(
@@ -837,15 +861,8 @@ internal fun RepoRow(project: Project, selected: Boolean, onClick: () -> Unit, o
                     .d4Edge(D4Edge.CONTROL)
                     .fillMaxWidth()
                     .height(44.dp)
-                    .clip(shape)
-                    .background(
-                        when {
-                            selected -> Palette.Accent.copy(alpha = 0.14f)
-                            hovered -> Palette.RowSurface
-                            else -> Color.Transparent
-                        },
-                    )
-                    .then(if (selected) Modifier.border(Material.borderWidth, Palette.Accent.copy(alpha = 0.35f), shape) else Modifier)
+                    .toneFill(bg, Radius.controlLg)
+                    .toneStroke(stroke, Material.borderWidth, Radius.controlLg)
                     .hoverable(interaction)
                     .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                     .padding(horizontal = Space.xs),

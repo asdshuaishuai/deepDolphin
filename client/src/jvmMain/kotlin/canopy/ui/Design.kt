@@ -240,7 +240,9 @@ object Radius {
  * 动效令牌（对齐 macOS SwiftUI 的 DSMotion）：quick = 120ms easeOut，standard = 200ms easeInOut。
  *
  * 只保留两档：hover / press / 焦点环等即时反馈走 quick；sheet 与 agent transcript 自动滚动走 standard。
- * 页面、列表、Tab、disclosure、骨架不做自定义动画。所有一次性动效都经 [duration] 尊重减少动态效果。
+ * 2027-01-02 起桌面外壳的页面切换只做「新内容入场」（180ms easeOut 淡入 + 12dp 方向位移，图谱页因 WebView
+ * 互操作节点保持瞬时；见 `canopy.ui.desktop.DesktopMotion`），偏好页签 / 里程碑详情 120ms 淡入；旧能力页、
+ * 列表、disclosure、骨架仍不做自定义动画。所有一次性动效都经 [duration] 尊重减少动态效果。
  */
 object Motion {
     const val quick = 120

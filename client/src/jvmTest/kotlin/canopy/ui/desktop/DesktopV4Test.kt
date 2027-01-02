@@ -313,6 +313,18 @@ class DesktopV4Test {
     }
 
     @Test
+    fun pageTitleAndSegmentDimsUseSingleSources() {
+        // 综合预览 22sp / 里程碑 24sp 的页头跳字号收成一档
+        assertEquals(24f, D4Type.pageTitle.fontSize.value)
+        assertEquals(28f, D4Type.pageTitle.lineHeight.value)
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, D4Type.pageTitle.fontWeight)
+        // 分段筛选条：总高 30 = 页签 26 + 上下 2；两页共用 D4Segmented 后尺寸只在这里
+        assertEquals(26, SegmentDims.TabHeight)
+        assertEquals(30, SegmentDims.BarHeight)
+        assertEquals(2, SegmentDims.BarPadding)
+    }
+
+    @Test
     fun roundedCornerTokensFollowSkinAndKeepHardThemesSquare() {
         val prior = Skins.current
         try {

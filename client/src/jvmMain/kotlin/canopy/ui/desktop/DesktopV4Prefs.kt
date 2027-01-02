@@ -86,6 +86,9 @@ import canopy.ui.Skin
 import canopy.ui.Skins
 import canopy.ui.Space
 import canopy.ui.Type
+import canopy.ui.animateTone
+import canopy.ui.toneFill
+import canopy.ui.toneStroke
 import canopy.ui.autostartEntry
 import canopy.ui.fluentSwitchColors
 import canopy.ui.skinGloss
@@ -197,11 +200,13 @@ fun DesktopPrefsOverlay(
                 ) {
                     D4ToolButton(FluentIcon.Dismiss, onClick = onDismiss, description = L10n.t("common.close"), size = 28.dp)
                 }
-                when (tab) {
-                    PrefsTab.AGENT -> AgentPrefsPane(model)
-                    PrefsTab.APPEARANCE -> AppearancePrefsPane()
-                    PrefsTab.GENERAL -> GeneralPrefsPane(model)
-                    PrefsTab.CREDITS -> CreditsPrefsPane()
+                ContentFadeEnter(tab, Modifier.weight(1f).fillMaxWidth()) {
+                    when (tab) {
+                        PrefsTab.AGENT -> AgentPrefsPane(model)
+                        PrefsTab.APPEARANCE -> AppearancePrefsPane()
+                        PrefsTab.GENERAL -> GeneralPrefsPane(model)
+                        PrefsTab.CREDITS -> CreditsPrefsPane()
+                    }
                 }
             }
         }
@@ -212,20 +217,23 @@ fun DesktopPrefsOverlay(
 private fun PrefsTabItem(tab: PrefsTab, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Radius.controlLg)
-    val bg = when {
-        selected -> Palette.Accent.copy(alpha = 0.16f)
-        hovered -> Palette.RowSurface
-        else -> Color.Transparent
-    }
+    // 底色 / 描边走绘制期动画（120ms easeOut）：切换页签不硬闪，逐帧不重组
+    val bg = animateTone(
+        when {
+            selected -> Palette.Accent.copy(alpha = 0.16f)
+            hovered -> Palette.RowSurface
+            else -> Color.Transparent
+        },
+        label = "prefsTabBg",
+    )
+    val stroke = animateTone(if (selected) Palette.Accent.copy(alpha = 0.32f) else Color.Transparent, label = "prefsTabStroke")
     Row(
         Modifier
             .d4Edge(D4Edge.CONTROL)
             .fillMaxWidth()
             .height(30.dp)
-            .clip(shape)
-            .background(bg)
-            .then(if (selected) Modifier.border(Material.borderWidth, Palette.Accent.copy(alpha = 0.32f), shape) else Modifier)
+            .toneFill(bg, Radius.controlLg)
+            .toneStroke(stroke, Material.borderWidth, Radius.controlLg)
             .semantics(mergeDescendants = true) {
                 role = Role.Tab
                 this.selected = selected

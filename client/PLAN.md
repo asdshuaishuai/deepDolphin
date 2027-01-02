@@ -3017,3 +3017,50 @@ ok=false 的回执（更新的原因在 `pull.output`）。
   预热字形与管线（启动时把偏好页真画一遍一帧），另起一轮。`Modifier.blur(8.dp)` 仍在偏好打开期间加在整个外壳上
   （抓帧对比过：去掉它帧数不变，不是这一轮的瓶颈）。
 - 门禁：禁用缓存全量 **616 项，615 passed / 1 skipped / 0 failed**（606 + 本批 10 条；机器满载下跑的，6m20s）。
+
+## 跳转与细节尺寸批：页面入场、侧栏指示槽与共享分段控件（2027-01-02，用户：「接下来就是你找找 kotlin 相关的 skill，对他的动画和流畅度还有特效做细节优化了，主要是跳转还有一些细节尺寸」）
+
+- **先查 skill**：`review-animations`（频率表 / 入场 easeOut、子 300ms、只动 transform+opacity、方向与空间模型一致、减少动效保留
+  透明度去掉位移、绝不 scale(0)）、`animation-performance`（transform/opacity、进度只在绘制期读）、`interrupt-ui`（点击即状态、
+  不阻塞输入）、`fix-layout-shift`（先量再修）、`ui-ux-pro-max` 的 jetpack-compose 规则（无状态 Composable、remember key、
+  stable 参数、`derivedStateOf`）与 `impeccable` Android 动效参考。结论落到本仓：页面**只做新内容入场**，不做旧内容退场 /
+  交叉淡入；只动 `graphicsLayer` 的 alpha + translation，不缩放；时长短于模态的 260ms。
+- **页面跳转**（新增 `ui/desktop/DesktopMotion.kt`；`DesktopV4App.kt` 内容区接 `DeskPageEnter(pageKey)`）：
+  - `deskPageKey(section, graphKind, selectedRepo)` 给页面身份（分支顺序与内容区 `when` 一致，图谱页优先、缺仓库不成图谱键）；
+    `deskPageShift(from, to)` 按层级 综合预览 0 → 里程碑 1 → 仓库画布 2 → 图谱 3 给 ±1（前进从右滑入、后退从左滑入），
+    同级切换（仓库甲 → 仓库乙、代码图谱 ↔ 架构图）给 0（只淡入）；`deskPageEntersWithMotion(to)` 只对非图谱页为真。
+  - `rememberDeskPageEnter` / `DeskPageEnter`：进度 0→1，180ms easeOut，初移 12dp × shift，`clip = true` 防滑出内容区；
+    以 key 为 `remember` 键同步建新进度（首帧就是 0，不先闪旧状态）；首次组合直接 1（冷启动第一屏不该先空一下）；
+    `Motion.reducedMotion` 直接 1；进度只在 `graphicsLayer` 里读，逐帧不重组页面内容。
+  - **图谱页保持瞬时**（`deskPageEntersWithMotion(GRAPH) = false`）：WebView 是 Swing/AWT 互操作节点，Compose 的图层变换
+    不作用到它（平移会半页文字动、WebView 不动），交叉淡入还会双建浏览器；延续 2026-12-17 记下的边界。
+  - **对 2026-12-17「页面 / Tab 不做自定义动画」的有限修订**：只给桌面外壳的新进入内容补入场（以及偏好页签 / 里程碑详情
+    的 `ContentFadeEnter`：120ms easeOut + 4dp 上浮，key 变化才播）；旧 `Main.kt` `PageStage` 仍无动画（`MotionTest` /
+    `DesignRefinementTest` 守卫未动），`Design.kt` / `Interactions.kt` 注释同步写清两处边界。`GraphPage` 的切页仍由
+    `WebView` 瞬时换源。
+  - 里程碑详情切换时 `rememberScrollState` 的滚动位置一并 `scrollTo(0)`（原先把上一条的滚动位置带过来）。
+- **反馈与细节尺寸**：
+  - `SideNavItem` 选中指示槽（2dp 条 + 4dp 间距）常驻，只让颜色淡入淡出——原先只在选中时插入，切换页面标题与图标整行
+    右移 6dp（实测 left 50→44）；底色 / 描边 / 指示条改 `animateTone` + `toneFill/toneStroke`（120ms easeOut，绘制期读）。
+  - `RepoRow` 底色 / 描边同走 `animateTone`；`RepoMoreButton` 底色 + 显隐 alpha 改 `animateTone` + `animateFloatAsState`；
+    `PrefsTabItem` 底色 / 描边同走 `animateTone`。
+  - 新增 `DesktopV4Segmented.kt`：综合预览 `SpanTabs` 与里程碑 `MilestoneBuckets` 原先各写一份（尺寸相同、一个底色动画
+    一个瞬时切换），收成 `D4Segmented` 单一出处；`SegmentDims` 钉 26 / 30 / 2dp，选中 / 悬停底色走绘制期动画，可选计数 4dp 后。
+  - `D4Type.pageTitle`（24sp / 行高 28 / Bold）：综合预览标题 22sp、里程碑 24sp 两页跳字号，统一成同一档。
+  - 修正 `DesktopV4Milestones.kt` 文件头过期的「卡片 100dp 高」注释为 136dp（实际 `DesktopDims.MilestoneCardHeight`）。
+- **判据**：`DesktopMotionTest` 8 条（页面键与分支顺序 / 方向与同级 / 手动推帧时钟：首帧 1、切页 0→单调→14 帧内 1、
+  减少动效直落 1、图谱页瞬时 / `ContentFadeEnter` 120ms 12 帧内到位 / `D4Segmented` 30·26dp 与回调 / 源码接线守卫）；
+  `ShellSpacingTest.sidebarSelectionKeepsNavLabelsInPlace`（选中前后导航标题 left 不变，高度 30dp）；
+  `DesktopV4Test.pageTitleAndSegmentDimsUseSingleSources`（标题令牌与段控件尺寸）。
+- **负控四处真红**（每处 `--rerun-tasks --no-build-cache` 单跑并还原 md5 核对）：
+  1. `deskPageShift` 恒返回 1 → `deskPageShiftFollowsSidebarOrderAndKeepsSameLevelCentered` 红；
+  2. 去掉 `!Motion.reducedMotion` → `reducedMotionSkipsThePageEnterEntirely` 红；
+  3. 指示槽改回 `if (selected)` 包裹 → `sidebarSelectionKeepsNavLabelsInPlace` 红（Expected 50.0, actual 44.0，正好 6dp）；
+  4. `DeskPageEnter(pageKey)` 改写成 `DeskPageEnter(key = pageKey)`（接线可读性变动）→ 源码守卫
+     `shellWiringUsesPageMotionSharedSegmentedAndContentFade` 红。
+- **门禁**：禁用缓存全量 **626 项，625 passed / 1 skipped / 0 failed**（616 + 本批 10 条；4m14s）。
+- **真窗口实拍**：`docs/ui-cmp/2027-01-02-motion-detail/`（隔离实例 1270×830、Fluent、zh-CN，按窗口 ID `import -window`；
+  已确认解锁后仅点击本实例，未动用户配置与进度）。三张：综合预览 / 里程碑 / 偏好模态。
+- **边界 / 没做的**：① 1270×830 三仓库的第二行仍被仓库列表视口截半（台账上一节已知状态，本轮未动——要加滚动提示或左列整滚
+  需单独一批配判据）；② 不做旧内容退场与交叉淡入（WebView 互操作、避免双组合）；③ 图谱页保持瞬时；④ 未做逐帧 FPS 采样
+  （只动图层属性，且本机负载下绝对帧率不作数，节奏由手动推帧判据钉住）。

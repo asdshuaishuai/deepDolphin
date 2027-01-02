@@ -8,7 +8,6 @@
 package canopy.ui.desktop
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -26,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -248,13 +246,13 @@ private fun OverviewHeader(
             Column(Modifier.weight(1f)) {
                 D4Eyebrow(L10n.t("cmp.d4.eyebrow.overview"))
                 Spacer(Modifier.height(2.dp))
-                Text(L10n.t("cmp.d4.nav.overview"), style = Type.title.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold))
+                Text(L10n.t("cmp.d4.nav.overview"), style = D4Type.pageTitle)
                 Spacer(Modifier.height(2.dp))
                 Text(summary, style = Type.label, color = Palette.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (!compact) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    SpanTabs(span, onSpan)
+                    OverviewSpanTabs(span, onSpan)
                     D4PillButton(L10n.t("cmp.d4.reindex"), onReindex, enabled = !refreshing, icon = FluentIcon.ArrowSync)
                     D4PrimaryButton(L10n.t("cmp.d4.addScan"), onScan, icon = FluentIcon.Add)
                 }
@@ -263,7 +261,7 @@ private fun OverviewHeader(
         if (compact) {
             Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                SpanTabs(span, onSpan)
+                OverviewSpanTabs(span, onSpan)
                 Spacer(Modifier.weight(1f))
                 D4ToolButton(FluentIcon.ArrowSync, onClick = onReindex, enabled = !refreshing, description = L10n.t("cmp.d4.reindex"), bordered = true)
                 D4PrimaryButton(L10n.t("cmp.d4.addScan"), onScan, icon = FluentIcon.Add)
@@ -273,34 +271,13 @@ private fun OverviewHeader(
 }
 
 @Composable
-private fun SpanTabs(span: DashSpan, onSpan: (DashSpan) -> Unit) {
-    // 分段筛选是控件（带描边的切换条）：里面的页签盒各自也是控件
-    Row(
-        Modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
-            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-            .padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DashSpan.entries.forEach { s ->
-            val selected = s == span
-            val interaction = remember(s) { MutableInteractionSource() }
-            val hovered by interaction.collectIsHoveredAsState()
-            val bg by animateToneColor(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
-            Box(
-                Modifier.d4Edge(D4Edge.CONTROL).height(26.dp).clip(RoundedCornerShape(Radius.tile)).background(bg)
-                    .hoverable(interaction)
-                    .clickable(interactionSource = interaction, indication = null) { onSpan(s) }
-                    .padding(horizontal = Space.sm),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(s.label, style = Type.label.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = if (selected) Palette.TextPrimary else Palette.TextSecondary, maxLines = 1)
-            }
-        }
-    }
+private fun OverviewSpanTabs(span: DashSpan, onSpan: (DashSpan) -> Unit) {
+    D4Segmented(
+        options = DashSpan.entries.map { SegmentOption(it.name, it.label) },
+        selected = span.name,
+        onSelect = { id -> DashSpan.entries.firstOrNull { it.name == id }?.let(onSpan) },
+    )
 }
-
-@Composable
-private fun animateToneColor(target: Color): State<Color> = animateColorAsState(target, tween(120), label = "d4Tone")
 
 @Composable
 private fun OverviewKpis(

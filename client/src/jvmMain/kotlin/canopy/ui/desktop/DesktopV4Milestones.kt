@@ -1,7 +1,7 @@
 // DesktopV4Milestones.kt —— 里程碑页：左列表（筛选 / 卡片）+ 右详情面板 + 新建表单 + 达成彩纸。
 //
 // 【布局契约】与设计稿一致：页头与筛选条固定；正文 Row：左列表弹性宽、右详情 292dp 固定宽；
-// 卡片 100dp 高、选中态 accent 描边；详情面板首行元信息凹槽、描述、动作行（标记达成 / 搁置 / 删除）。
+// 卡片 136dp 高、选中态 accent 描边；详情面板首行元信息凹槽、描述、动作行（标记达成 / 搁置 / 删除）。
 // 【数据纪律】进度比例引擎未披露：不画假百分比/假完成项，用真实字段（截止 / 提交 / 标签 / 达成时间）；
 // 动作全部走引擎 CLI（done / reopen / drop / remove / add），失败原因由反馈条呈现。
 
@@ -107,7 +107,7 @@ internal fun DesktopMilestonesPage(model: AppModel, projects: List<Project>, onO
                 Column(Modifier.weight(1f)) {
                     D4Eyebrow(L10n.t("cmp.d4.eyebrow.milestones"))
                     Spacer(Modifier.height(2.dp))
-                    Text(L10n.t("ms.page.title"), style = Type.title.copy(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold))
+                    Text(L10n.t("ms.page.title"), style = D4Type.pageTitle)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         L10n.t("cmp.d4.ms.subtitle", openCount, doneCount),
@@ -238,31 +238,12 @@ private fun MilestoneBuckets(bucket: MsBucket, counts: Map<MsBucket, Int>, onPic
         MsBucket.OPEN to L10n.t("ms.filter.open"),
         MsBucket.DONE to L10n.t("ms.filter.done"),
     )
-    // 分段筛选是控件（带描边的切换条），页签盒各自也是
-    Row(
-        Modifier.d4Edge(D4Edge.CONTROL).clip(RoundedCornerShape(Radius.controlLg)).background(Palette.Panel)
-            .border(Material.borderWidth, Palette.Stroke, RoundedCornerShape(Radius.controlLg))
-            .padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tabs.forEach { (b, label) ->
-            val selected = b == bucket
-            val interaction = remember(b) { MutableInteractionSource() }
-            val hovered by interaction.collectIsHoveredAsState()
-            Row(
-                Modifier.d4Edge(D4Edge.CONTROL).height(26.dp).clip(RoundedCornerShape(Radius.tile))
-                    .background(if (selected) Palette.RowSurface else if (hovered) Palette.CardHover else Color.Transparent)
-                    .hoverable(interaction)
-                    .clickable(interactionSource = interaction, indication = null) { onPick(b) }
-                    .padding(horizontal = Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, style = Type.label.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = if (selected) Palette.TextPrimary else Palette.TextSecondary, maxLines = 1)
-                Spacer(Modifier.width(Space.xs))
-                Text("${counts[b] ?: 0}", style = Type.label.copy(fontWeight = FontWeight.Medium), color = if (selected) Palette.AccentText else Palette.TextTertiary, maxLines = 1)
-            }
-        }
-    }
+    // 尺寸 / 选中底色动画与综合预览的时间跨度共用 D4Segmented（单一出处）
+    D4Segmented(
+        options = tabs.map { (b, label) -> SegmentOption(b.name, label, counts[b] ?: 0) },
+        selected = bucket.name,
+        onSelect = { id -> MsBucket.entries.firstOrNull { it.name == id }?.let(onPick) },
+    )
 }
 
 @Composable
@@ -316,7 +297,9 @@ private fun MilestoneBody(
                 MilestoneCard(m, m.id == selected?.id, knownProjects, Modifier.fillMaxWidth(), onClick = { onSelect(m) }, onOpenRepo = onOpenRepo)
             }
             item(key = "detail") {
-                MilestoneDetail(Modifier.fillMaxWidth(), selected, selected != null && selected.projectName in knownProjects, busy, onOpenRepo, onDone, onReopen, onDrop, onRemove)
+                ContentFadeEnter(selected?.id ?: "", Modifier.fillMaxWidth()) {
+                    MilestoneDetail(Modifier.fillMaxWidth(), selected, selected != null && selected.projectName in knownProjects, busy, onOpenRepo, onDone, onReopen, onDrop, onRemove)
+                }
             }
         }
         return
@@ -338,8 +321,13 @@ private fun MilestoneBody(
                 }
             }
         }
-        Column(Modifier.width(DesktopDims.MilestoneDetailWidth.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
-            MilestoneDetail(Modifier.fillMaxWidth(), selected, selected != null && selected.projectName in knownProjects, busy, onOpenRepo, onDone, onReopen, onDrop, onRemove)
+        // 切换里程碑：详情滚回顶部（原先把上一条的滚动位置带过来），新内容淡入 + 4dp 上浮
+        val detailScroll = rememberScrollState()
+        LaunchedEffect(selected?.id) { detailScroll.scrollTo(0) }
+        Column(Modifier.width(DesktopDims.MilestoneDetailWidth.dp).fillMaxHeight().verticalScroll(detailScroll)) {
+            ContentFadeEnter(selected?.id ?: "", Modifier.fillMaxWidth()) {
+                MilestoneDetail(Modifier.fillMaxWidth(), selected, selected != null && selected.projectName in knownProjects, busy, onOpenRepo, onDone, onReopen, onDrop, onRemove)
+            }
         }
     }
 }

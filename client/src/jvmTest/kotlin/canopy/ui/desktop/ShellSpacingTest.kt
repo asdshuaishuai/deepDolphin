@@ -18,7 +18,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
@@ -174,6 +176,24 @@ class ShellSpacingTest {
             results.firstOrNull()?.multiParagraph?.didExceedMaxLines == true
         }
         assertTrue(cut.isEmpty(), "$what 的文字被截断：" + cut.joinToString { n -> n.config.getOrNull(SemanticsProperties.Text)!!.joinToString(" ") { t -> t.text }.take(48) })
+    }
+
+    @Test
+    fun sidebarSelectionKeepsNavLabelsInPlace() = withShell("dashboard") { _, _ ->
+        val overviewLabel = onNodeWithTag("nav-overview-label", useUnmergedTree = true)
+        val milestonesLabel = onNodeWithTag("nav-milestones-label", useUnmergedTree = true)
+        val overviewBefore = overviewLabel.fetchSemanticsNode().boundsInRoot
+        val milestonesBefore = milestonesLabel.fetchSemanticsNode().boundsInRoot
+        // 导航项高 30dp（选中 / 未选中同高）
+        assertEquals(30f, onNodeWithTag("nav-overview").fetchSemanticsNode().boundsInRoot.height / density.density, 0.5f)
+        onNodeWithTag("nav-milestones").performClick()
+        settle()
+        val overviewAfter = overviewLabel.fetchSemanticsNode().boundsInRoot
+        val milestonesAfter = milestonesLabel.fetchSemanticsNode().boundsInRoot
+        // 原实现只在选中项前面插 2dp 指示条 + 4dp 间隔，切换页面时图标与文字整行右移 6dp。
+        // 指示槽常驻后，选中 / 取消选中都不应改变标题左缘（2027-01-02「细节尺寸」）。
+        assertEquals(overviewBefore.left, overviewAfter.left, 0.5f, "取消选中后导航标题左缘不能移动（指示槽常驻）")
+        assertEquals(milestonesBefore.left, milestonesAfter.left, 0.5f, "选中后导航标题左缘不能移动（指示槽常驻）")
     }
 
     @Test

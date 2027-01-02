@@ -116,6 +116,11 @@ fun d4SkinFlavor(id: String = Skins.current.id): D4SkinFlavor = when (id) {
     else -> D4SkinFlavor.FLUENT
 }
 
+/** 外壳页面标题：综合预览 / 里程碑共用一档（24sp / 行高 28 / Bold）。原先两页各写 22sp / 24sp，切换时页头跳字号。 */
+object D4Type {
+    val pageTitle = Type.title.copy(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+}
+
 /** 粗野主义 / 铬面类的硬边皮肤：直角、粗描边、不画扫光（保持硬朗语义）。 */
 fun D4SkinFlavor.isHard(): Boolean = this == D4SkinFlavor.NEOBRUTAL || this == D4SkinFlavor.BRUTAL || this == D4SkinFlavor.VERNACULAR || this == D4SkinFlavor.Y2K
 fun D4SkinFlavor.isGlassy(): Boolean = this == D4SkinFlavor.GLASS || this == D4SkinFlavor.LIQUID || this == D4SkinFlavor.AERO

@@ -11,7 +11,7 @@
 
 - 工具链：**Kotlin 2.5.0 / Gradle 9.8.1 / Compose Multiplatform 1.13.0 / Ktor 3.3.3 / compose-webview-multiplatform 1.9.40（钉住，2.0.3 有 WebView 布局回归）**；
   仓库已带 Gradle Wrapper，构建脚本默认走 `./gradlew`。
-- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **616 项，615 passed / 1 skipped / 0 failed**
+- 判据门禁绿：`gradle jvmTest --rerun-tasks --no-build-cache` → **626 项，625 passed / 1 skipped / 0 failed**
   （1 skipped = 只手动触发的皮肤对比度体检；体检需另行执行，且它读环境变量、不是任务输入——换环境变量必须
   `--rerun-tasks`，否则 UP-TO-DATE 直接跳过）。门禁脚本读的是 test-results XML，增量构建下会读到陈旧结果——
   当证据用的数字必须来自禁用缓存的那次。体检现有 `dashboard / board / milestones / confidence / patchcheck / settings /
@@ -70,6 +70,13 @@
   的淡入被冷首帧吞掉；GC 换 ZGC（G1 停顿实测 15–163ms → 0.2ms）。判据 `WindowlessFrameRateTest` / `OverlayMotionTest` /
   `MotionWiringGuardTest`。实拍与量法见 [docs/ui-cmp/2027-01-02-motion/](../docs/ui-cmp/2027-01-02-motion/README.md)
   与 [PLAN.md](PLAN.md)「动画流畅度」。
+- **跳转与细节尺寸（2027-01-02）**：页面切换只给**新内容**做 180ms easeOut 淡入 + 12dp 方向位移（方向按侧栏顺序：
+  综合预览 → 里程碑 → 仓库画布 → 图谱；同级仓库切换只淡入；图谱页因 WebView 互操作节点保持瞬时，不做双组合）；
+  偏好页签 / 里程碑详情切换 120ms 淡入 + 4dp 上浮并重置详情滚动；侧栏选中指示槽常驻（消除选中时标题右移 6dp），
+  导航项 / 仓库行 / 偏好页签底色与描边、仓库更多按钮改为绘制期 120ms 动画；综合预览与里程碑页标题统一 24sp
+  （`D4Type.pageTitle`）；两页分段筛选收成一个 `D4Segmented`（26 / 30 / 2dp，单一出处）。判据 `DesktopMotionTest`（8）/
+  `ShellSpacingTest.sidebarSelectionKeepsNavLabelsInPlace` / `DesktopV4Test.pageTitleAndSegmentDimsUseSingleSources`，
+  实拍 [docs/ui-cmp/2027-01-02-motion-detail/](../docs/ui-cmp/2027-01-02-motion-detail/README.md)，详见 [PLAN.md](PLAN.md)「跳转与细节尺寸批」。
 - **场景内弹层不再被图谱页的 WebView 盖住（2027-01-01）**：命令面板 / 偏好 / 模态遮罩打开期间，WebView 的互操作节点
   停放到屏幕外、原位画它被挪走前的静帧——浏览器不重建不重载。机理（重量级 GLCanvas + Compose 挖空）、三条走过的弯路、
   源码守卫 `OverlayOverWebViewGuardTest` 与实拍见 [docs/ui-cmp/2027-01-01-popup/](../docs/ui-cmp/2027-01-01-popup/README.md)
@@ -400,6 +407,8 @@ src/jvmTest/kotlin/
   engine/ContractTest.kt        fixtures 契约回归（真实引擎输出，缺必知键=契约过旧）
   ui/ConfidencePagesTest.kt     置信度/补丁体检判据（17 条：含覆盖面摘要、按类别筛）
   ui/TypeScaleTest.kt           字号档判据（2 条：最小字号 ≥ 12sp、display 档等宽数字）
+  ui/desktop/DesktopMotionTest.kt  桌面跳转与共享分段控件判据（8 条：页面键与方向、手动推帧入场 180ms、减少动效、
+                                图谱页瞬时、局部淡入 120ms、段控件尺寸与回调、源码接线守卫）
   ui/MotionTest.kt              动效令牌与层反馈判据（19 条：macOS 两档时长曲线、预乘插值不经过半透明黑、按下色逐皮肤保 4.5、
                                 页签区间、骨架静态、解析缓存、确认框只执行一次、页面舞台无过渡、水波纹两道守卫、
                                 动画层上不许再叠静态底色）

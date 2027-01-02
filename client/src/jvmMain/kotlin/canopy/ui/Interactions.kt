@@ -2,7 +2,9 @@
 //
 // 【为什么有一节】调用点只说「静置 / 悬停 / 按下各是什么色」，时长、曲线与「动画值只在绘制期读」
 // 由这里保证。2026-12-17 起对齐 macOS：hover / press / 焦点环走 120ms easeOut，sheet 走
-// 200ms easeInOut 进入 / 120ms easeOut 退出；页面、列表、Tab、disclosure 不再由这里提供结构动画。
+// 200ms easeInOut 进入 / 120ms easeOut 退出；旧能力页、列表、Tab、disclosure 不再由这里提供结构动画。
+// 2027-01-02 桌面外壳的跳转入场另立 `canopy.ui.desktop.DesktopMotion`（只做新内容淡入 + 方向位移，不做旧内容退场 /
+// 交叉淡入；图谱页保持瞬时）。
 //
 // 【层反馈的纪律】按下色只有两种出处，不许裸写：
 //   · 皮肤令牌 Palette.CardPressed——卡片、描边按钮、透明层（导航项 / chip / 文字动作）的按下一律用它。
